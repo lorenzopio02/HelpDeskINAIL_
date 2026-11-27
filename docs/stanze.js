@@ -875,6 +875,14 @@ window.ROOMS = (function () {
       $("roPL").querySelectorAll(".pk").forEach(c => c.onclick = () => doAssign(uid, c.dataset.k, back));
       if ($("roNewU")) $("roNewU").onclick = async () => {
         const b = edifici.find(x => x.uid === r.edificio_uid) || {};
+        if (window.CTRL) {                                   /* forse c'è già, scritto in un altro modo: lo chiedo prima di creare un doppione */
+          const sim = CTRL.persone(users, raw, "");
+          if (sim.length) {
+            const sc = await CTRL.chiediPersona(raw, sim);
+            if (sc.azione === "annulla") return;
+            if (sc.azione === "usa") return doAssign(uid, sc.user.key, back);
+          }
+        }
         await put("utenti", { key: keyOf(raw), nome: raw, ufficio: "", dotazione: [], matricola: "", sede: b.sede || "", telefono: "", seriale_pc: "", imei: "", modificato: nowIso() });
         await loadUsers(); doAssign(uid, keyOf(raw), back);
       };

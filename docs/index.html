@@ -11,7 +11,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Help Desk INAIL</title>
+<script>try{if(localStorage.getItem("hdLock")==="1")document.documentElement.classList.add("locked")}catch(e){}</script>
 <style>
+html.locked body>*:not(#lockov):not(.sec-ov){visibility:hidden!important}
 :root{--navy:#002D5C;--navy2:#001f40;--green:#2c954b;--red:#d12233;--light:#f2f9fd;--grey:#5b6b7d;--border:#c5d3e0;--text:#1c2733;--white:#fff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--light);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
@@ -35,8 +37,19 @@ textarea{min-height:76px;resize:vertical}
 .row{display:flex;gap:10px}.row>div{flex:1;min-width:0}
 button.btn{font:inherit;font-weight:700;border:0;border-radius:10px;padding:13px 16px;background:#dde8f3;color:var(--navy);width:100%;margin-top:10px}
 button.btn.green{background:var(--green);color:#fff}button.btn.navy{background:var(--navy);color:#fff}button.btn.red{background:var(--red);color:#fff}
+label.btn{display:block;position:relative;overflow:hidden;text-align:center;font:inherit;font-weight:700;border-radius:10px;padding:13px 16px;margin-top:10px;background:#dde8f3;color:var(--navy);cursor:pointer;-webkit-tap-highlight-color:transparent}
+label.btn.navy{background:var(--navy);color:#fff}
+label.btn input[type=file]{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;font-size:200px;cursor:pointer}
 button.sm{width:auto;padding:8px 12px;margin:0;font-size:14px}
 .hint{font-size:13px;color:var(--grey);margin:6px 0}
+.chips.lk{margin:2px 0 8px}.chips.lk a,.chips.lk button{font:inherit;font-size:14px;font-weight:700;border:1px solid var(--border);background:#fff;color:var(--navy);border-radius:18px;padding:8px 13px;text-decoration:none;display:inline-block;width:auto;margin:0}
+.chips.lk a.sn{background:var(--navy);color:#fff;border-color:var(--navy)}
+.chips.fr button{background:#fff}.chips.fr button.ed{background:none;border-style:dashed;color:var(--grey)}
+.chips.hidden{display:none}
+.chips .lbl{align-self:center;font-size:12px;font-weight:700;color:var(--grey)}
+.tag.tk{text-decoration:underline;cursor:pointer;background:#cfe0f5}
+.frRow{border:1px solid var(--border);border-radius:10px;padding:2px 10px 10px;margin:10px 0;background:#f7fafd}
+.xfBox{border:1px solid #d0d7e2;border-radius:8px;padding:2px 10px 10px;margin:10px 0;background:#f7f9fc}.xfT{font-size:13px;font-weight:700;color:var(--grey);margin-top:8px}
 .card{background:var(--white);border:1px solid var(--border);border-radius:12px;padding:12px;margin:10px 0}
 .card h3{margin:0 0 2px;font-size:16px;color:var(--navy)}
 .meta{font-size:13px;color:var(--grey)}
@@ -213,23 +226,30 @@ input[type=date]::-webkit-date-and-time-value,input[type=datetime-local]::-webki
  <!-- NUOVO INTERVENTO -->
  <section id="p-new">
   <h2 id="newTitle">Nuovo intervento</h2>
+  <div id="linkBar" class="chips lk"></div>
   <div class="stats"><div class="link" id="sOpenBox"><b id="sOpen">0</b><span>Da seguire</span></div><div><b id="sOggi">0</b><span>Oggi</span></div><div><b id="sMese">0</b><span>Mese</span></div><div><b id="sTot">0</b><span>Totale</span></div></div>
   <label for="fDt">Data e ora</label><input id="fDt" type="datetime-local">
   <div class="row"><div style="flex:2"><label for="fUser">Utente *</label><input id="fUser" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" placeholder="Nome e cognome"></div><div><label for="fMat">Matricola</label><input id="fMat" autocapitalize="characters" autocomplete="off"></div></div>
   <div class="hint" id="userHint"></div>
+  <div class="chips fr" id="lastUsers"></div>
   <label for="fSede">Sede</label><input id="fSede" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" placeholder="Firenze, Livorno, DR Toscana…">
   <div class="row"><div><label for="fTel">Telefono</label><input id="fTel" inputmode="tel"></div><div><label for="fImei">IMEI cellulare</label><input id="fImei" inputmode="numeric" data-scan="imei"></div></div>
   <label for="fSn">Seriale del PC</label><input id="fSn" autocapitalize="characters" data-scan="serial">
   <button class="btn" type="button" id="btnCopy">📋 Copia dati utente</button>
   <div class="row"><div><label for="fTicket">N. ticket (facoltativo)</label><input id="fTicket" autocapitalize="characters"></div><div><label for="fStato">Stato</label><select id="fStato"><option>Risolto</option><option>In attesa</option><option>Aperto</option></select></div></div>
   <div class="hint">Aperto o In attesa = lo ritrovi in «Da seguire» (in alto).</div>
+  <div class="row"><div><button class="btn" type="button" id="btnTkOpen">🔗 Apri in ServiceNow</button></div><div><button class="btn" type="button" id="btnTkCopy">📋 Copia per ServiceNow</button></div></div>
   <label for="fReq">Per cosa mi hanno chiamato *</label><textarea id="fReq"></textarea>
+  <div class="chips fr" id="chReq"></div>
   <label for="fSol">Come ho risolto</label><textarea id="fSol"></textarea>
+  <div class="chips fr" id="chSol"></div>
   <label for="fNote">Note</label><textarea id="fNote" style="min-height:56px"></textarea>
+  <div id="fExtra"></div>
   <label>Foto</label>
   <input id="fFoto" type="file" accept="image/*" multiple class="hidden">
   <button class="btn" type="button" id="btnFoto">📷 Scatta o scegli foto</button>
   <div class="thumbs" id="thumbs"></div>
+  <div class="hint" id="draftHint"></div>
   <button class="btn green" type="button" id="btnSave">Salva intervento</button>
   <button class="btn" type="button" id="btnCancelEdit" style="display:none">Annulla modifica</button>
   <div id="newMsg"></div>
@@ -260,6 +280,7 @@ input[type=date]::-webkit-date-and-time-value,input[type=datetime-local]::-webki
  <section id="p-usr" class="hidden">
   <h2>Utenti</h2>
   <div class="row"><div><button class="btn green" type="button" id="uNew">＋ Nuovo utente</button></div><div><button class="btn navy" type="button" id="uExport">⬇ Esporta dati</button></div></div>
+  <button class="btn" type="button" id="uCheck">🔎 Controllo dati</button>
   <label for="uSearch">Cerca</label><input id="uSearch" type="search" data-scan="any" placeholder="Nome, matricola, telefono, email, seriale, IMEI…">
   <label for="uSede">Sede</label><select id="uSede"></select>
   <div class="hint" id="uCount"></div>
@@ -345,6 +366,11 @@ input[type=date]::-webkit-date-and-time-value,input[type=datetime-local]::-webki
  <section id="p-ex" class="hidden">
   <h2>Scambio con il PC</h2>
   <div class="card">
+   <h3>🔒 Sicurezza</h3>
+   <div class="hint" id="secStato"></div>
+   <button class="btn navy" type="button" id="btnSec">Blocco con Face ID e password dei file…</button>
+  </div>
+  <div class="card">
    <h3>Dal telefono al PC</h3>
    <div class="hint">Crea un file con gli interventi, le foto, i cambi toner, gli interventi del tecnico, i verbali (con foto e firme) e gli utenti nuovi o modificati. Mandalo al PC (posta aziendale, AirDrop…) e nel programma usa File › Importa dati dal telefono.</div>
    <label for="exMode">Cosa invio</label>
@@ -355,14 +381,13 @@ input[type=date]::-webkit-date-and-time-value,input[type=datetime-local]::-webki
   <div class="card">
    <h3>Dal PC al telefono</h3>
    <div class="hint">Nel programma del PC usa File › Esporta dati per il telefono, poi scegli qui quel file. Arrivano utenti (con la matricola), interventi, verbali, edificio, stampanti, cambi toner, interventi del tecnico e scorta toner del PC (con le foto, se le hai incluse). Quello che c'è già sul telefono non viene duplicato; se c'è una modifica più recente vince quella.</div>
-   <input id="imFile" type="file" accept=".json,application/json" class="hidden">
-   <button class="btn navy" type="button" id="btnImport">Ricevi dal PC</button>
+   <label class="btn navy" id="btnImport">Ricevi dal PC<input id="imFile" type="file" accept=".json,application/json"></label>
+   <div class="hint">Se chiudi il menu senza scegliere il file, non succede niente: tocca di nuovo «Ricevi dal PC» e riparte, quante volte vuoi.</div>
   </div>
   <div class="card">
    <h3>Ripristina da una copia</h3>
    <div class="hint">Se hai perso i dati del telefono, scegli qui un file «Tutto» creato in precedenza.</div>
-   <input id="rsFile" type="file" accept=".json,application/json" class="hidden">
-   <button class="btn" type="button" id="btnRestore">Ripristina da file</button>
+   <label class="btn" id="btnRestore">Ripristina da file<input id="rsFile" type="file" accept=".json,application/json"></label>
   </div>
   <div id="exMsg"></div>
   <div class="hint">I dati restano solo su questo telefono, finché non crei un file. Fai ogni tanto un invio «Tutto» al PC: se cancelli l'app o resetti l'iPhone, i dati non inviati si perdono. Per i file con dati dei dipendenti usa i canali consentiti dall'INAIL.</div>
@@ -380,6 +405,9 @@ input[type=date]::-webkit-date-and-time-value,input[type=datetime-local]::-webki
 </nav>
 
 <script src="export.js"></script>
+<script src="controlli.js"></script>
+<script src="rapidi.js"></script>
+<script src="sicurezza.js"></script>
 <script>
 "use strict";
 /* ================== Database (IndexedDB) ================== */
@@ -413,8 +441,49 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 /* dotazione di una persona: elenco libero di apparecchi {tipo, modello, seriale} */
 const TIPI_DOT_PERS = ["Notebook", "PC fisso", "Monitor", "Cellulare", "Smartphone", "Telefono Teams", "Tablet", "Scheda SIM", "Cuffie", "Telefono fisso", "Token / smart card", "Stampante personale", "Altro"];
 const oneLine = v => String(v ?? "").split(/\s+/).filter(Boolean).join(" ");
+/* «Campi tuoi»: i campi in più decisi sul PC (File › Campi tuoi). Definizioni = {id, per, nome, tipo}; valori = {id: testo} */
+let CAMPI = [];
+const campiDi = per => CAMPI.filter(c => c.per === per);
+const cleanCampi = l => (Array.isArray(l) ? l : []).filter(c => c && typeof c === "object" && c.id && c.nome && ["persona", "apparato", "intervento"].includes(c.per))
+  .map(c => ({ id: oneLine(c.id).slice(0, 40), per: c.per, nome: oneLine(c.nome).slice(0, 60), tipo: ["testo", "numero", "data", "si_no"].includes(c.tipo) ? c.tipo : "testo" }));
+const cleanExtra = v => { const o = {}; if (v && typeof v === "object" && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) { const kk = oneLine(k).slice(0, 40), vv = oneLine(x ?? "").slice(0, 200); if (kk && vv) o[kk] = vv; } return o; };
+function parseDataIt(t) {
+  const p = String(t || "").trim().replace(/[-.]/g, "/").split("/");
+  if (p.length !== 3 || !p.every(x => /^\d+$/.test(x))) return "";
+  let y = p[2]; if (y.length === 4) y = +y; else if (y.length === 2) y = +y >= 69 ? 1900 + +y : 2000 + +y; else return "";
+  const d = +p[0], m = +p[1], dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return "";
+  return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
+}
+/* controlla e sistema il valore di un campo → [valore, errore] (stesse regole del PC) */
+function campoValore(tipo, testo) {
+  const t = oneLine(testo); if (!t) return ["", ""];
+  if (tipo === "numero") return /^-?\d+([.,]\d+)?$/.test(t) ? [t, ""] : [t, "deve essere un numero (per esempio 12 oppure 3,5)"];
+  if (tipo === "data") { const d = parseDataIt(t); return d ? [d, ""] : [t, "deve essere una data scritta gg/mm/aaaa"]; }
+  if (tipo === "si_no") { const k = t.toLowerCase(); if (["si", "sì", "s", "yes", "y"].includes(k)) return ["Sì", ""]; if (["no", "n"].includes(k)) return ["No", ""]; return [t, "deve essere Sì oppure No"]; }
+  return [t, ""];
+}
+/* caselle dei campi di un tipo di cosa (persone / apparati / interventi); vuoto se non ne hai creati */
+function campiHtml(per, values) {
+  const defs = campiDi(per); if (!defs.length) return "";
+  const v = cleanExtra(values);
+  return `<div class="xfBox"><div class="xfT">Campi tuoi</div>` + defs.map(c => `<label>${esc(c.nome)}${c.tipo === "data" ? " (gg/mm/aaaa)" : ""}</label>` + (c.tipo === "si_no"
+    ? `<select data-cid="${esc(c.id)}"><option value=""></option><option${v[c.id] === "Sì" ? " selected" : ""}>Sì</option><option${v[c.id] === "No" ? " selected" : ""}>No</option></select>`
+    : `<input data-cid="${esc(c.id)}"${c.tipo === "numero" ? ' inputmode="decimal"' : ""} autocomplete="off" value="${esc(v[c.id] || "")}">`)).join("") + `</div>`;
+}
+/* legge e controlla le caselle: {valori} oppure {errore}. I valori di campi tolti sul PC (non più in elenco) restano com'erano. */
+function campiLeggi(root, per, vecchi) {
+  const defs = campiDi(per), inp = {}, out = {};
+  if (root) root.querySelectorAll("[data-cid]").forEach(e => { inp[e.dataset.cid] = e.value; });
+  for (const c of defs) { const [val, err] = campoValore(c.tipo, inp[c.id]); if (err) return { errore: `«${c.nome}» ${err}.` }; if (val) out[c.id] = val; }
+  const ids = new Set(defs.map(c => c.id));
+  for (const [k, v] of Object.entries(cleanExtra(vecchi))) if (!ids.has(k)) out[k] = v;
+  return { valori: out };
+}
+/* «Nome: valore» per i campi che hanno un valore (nell'ordine deciso sul PC) */
+const campiTesto = (per, values) => { const v = cleanExtra(values); return campiDi(per).filter(c => v[c.id]).map(c => `${c.nome}: ${v[c.id]}`); };
 const cleanDot = list => (Array.isArray(list) ? list : []).filter(r => r && typeof r === "object")
-  .map(r => ({ tipo: oneLine(r.tipo).slice(0, 40), modello: oneLine(r.modello).slice(0, 80), seriale: oneLine(r.seriale).slice(0, 40) }))
+  .map(r => { const o = { tipo: oneLine(r.tipo).slice(0, 40), modello: oneLine(r.modello).slice(0, 80), seriale: oneLine(r.seriale).slice(0, 40) }, ex = cleanExtra(r.extra); if (Object.keys(ex).length) o.extra = ex; return o; })
   .filter(r => r.tipo || r.modello || r.seriale);
 const dotText = (list, sep = "; ") => cleanDot(list).map(r => { const t = [r.tipo, r.modello].filter(Boolean).join(" "); return r.seriale ? (t ? `${t} (${r.seriale})` : r.seriale) : t; }).join(sep);
 const nowIso = () => new Date().toISOString();
@@ -466,6 +535,8 @@ function shrink(file, max = 1800) {
 
 /* ================== Stato ================== */
 let users = [], editUid = null, photos = [], autoFor = null, sediList = [...SEDI];
+/* Versione 2: indirizzi dei link rapidi e frasi pronte (si scrivono nell'app; PC e telefono si scambiano l'elenco più recente) */
+let LINKCFG = RAP.puliscLink(null), FRASICFG = RAP.puliscFrasi(null), RAPPC = {};      /* RAPPC: la versione arrivata dal PC (non va rimandata indietro se non la cambi) */
 /* persone unite (o rinominate) sul PC: «nome vecchio (chiave)» -> «nome che resta». Serve a non far tornare i doppioni */
 let uniU = {};
 /* dalla chiave di un nome vecchio alla persona che resta (segue anche più unioni di fila); null se non è un nome unito */
@@ -509,8 +580,10 @@ async function applyUnions() {
 
 async function loadUsers() {
   uniU = (await getMeta("utentiUniti")) || {};
+  CAMPI = cleanCampi(await getMeta("campi"));
+  if (!$("fExtra").querySelector("[data-cid]") && campiDi("intervento").length) $("fExtra").innerHTML = campiHtml("intervento", {});
   users = (await getAll("utenti")).sort((a, b) => (a.ordine || a.nome).localeCompare(b.ordine || b.nome, "it"));   /* per COGNOME: «ordine» = «Cognome Nome» dalla lista INAIL */
-  const sedi = new Set(SEDI); users.forEach(u => u.sede && sedi.add(u.sede));
+  const sedi = new Set((await getMeta("sediLista")) || SEDI); users.forEach(u => u.sede && sedi.add(u.sede));
   (await getAll("interventi")).forEach(i => i.sede && sedi.add(i.sede));
   edifici.forEach(e => e.sede && sedi.add(e.sede));
   const list = sediList = [...sedi].sort((a, b) => a.localeCompare(b, "it"));
@@ -519,6 +592,8 @@ async function loadUsers() {
     $(id).innerHTML = `<option value="">Tutte</option>` + list.map(s => `<option>${esc(s)}</option>`).join("");
     $(id).value = list.includes(cur) ? cur : "";
   }
+  LINKCFG = RAP.puliscLink(await getMeta("rapLink")); FRASICFG = RAP.puliscFrasi(await getMeta("rapFrasi")); RAPPC = (await getMeta("rapPC")) || {};
+  renderLinks(); renderChips(); await renderLast();
   renderSync();
 }
 async function stats() {
@@ -557,6 +632,7 @@ function userHint() {
     autoFor = null; $("fMat").value = $("fSede").value = $("fTel").value = $("fSn").value = $("fImei").value = "";
   }
   $("userHint").textContent = !t ? "" : m ? "Utente già in lista: dati compilati." : "Nuovo utente: verrà aggiunto alla lista quando salvi.";
+  $("lastUsers").classList.toggle("hidden", !!t);
 }
 $("fUser").addEventListener("input", userHint);
 $("fUser").addEventListener("change", userHint);
@@ -640,7 +716,7 @@ autoComplete($("rUser"), userItems);
 
 function renderThumbs() {
   $("thumbs").innerHTML = photos.map((p, i) => `<div><img src="${p.data}" alt=""><button class="x" data-i="${i}" type="button">×</button></div>`).join("");
-  $("thumbs").querySelectorAll(".x").forEach(b => b.onclick = () => { photos.splice(+b.dataset.i, 1); renderThumbs(); });
+  $("thumbs").querySelectorAll(".x").forEach(b => b.onclick = () => { photos.splice(+b.dataset.i, 1); renderThumbs(); draftSchedule(); });
 }
 $("btnFoto").onclick = () => $("fFoto").click();
 $("fFoto").onchange = async e => {
@@ -648,38 +724,66 @@ $("fFoto").onchange = async e => {
     const data = await shrink(f);
     photos.push({ nome: `foto_${Date.now()}_${photos.length + 1}.jpg`, data });
   }
-  e.target.value = ""; renderThumbs();
+  e.target.value = ""; renderThumbs(); draftSchedule();
 };
 
 function clearForm() {
   editUid = null; autoFor = null; photos = [];
   $("fDt").value = localInput();
   ["fUser", "fMat", "fSede", "fTel", "fImei", "fSn", "fTicket", "fReq", "fSol", "fNote"].forEach(i => $(i).value = "");
-  $("fStato").value = "Risolto";
+  $("fStato").value = "Risolto"; $("fExtra").innerHTML = campiHtml("intervento", {});
   $("newTitle").textContent = "Nuovo intervento"; $("btnSave").textContent = "Salva intervento"; $("btnCancelEdit").style.display = "none"; $("btnCancelEdit").textContent = "Annulla modifica";
-  userHint(); renderThumbs();
+  userHint(); renderThumbs(); snap();
 }
-$("btnCancelEdit").onclick = () => { clearForm(); show($("newMsg"), ""); };
+$("btnCancelEdit").onclick = async () => { await draftClear(); clearForm(); show($("newMsg"), ""); };
 
 $("btnSave").onclick = async () => {
-  const typed = normName($("fUser").value), nome = canonUser(typed), req_ = $("fReq").value.trim();
+  const typed = normName($("fUser").value), req_ = $("fReq").value.trim();
+  let nome = canonUser(typed);
+  const unito = nome !== typed;                       /* il nome scritto era già unito sul PC a un'altra persona */
   if (!$("fDt").value) return show($("newMsg"), "Controlla data e ora.", true);
   if (!nome) return show($("newMsg"), "Scrivi il nome dell'utente.", true);
   if (!req_) return show($("newMsg"), "Scrivi per cosa ti hanno chiamato.", true);
+  const prev = editUid ? await getKey("interventi", editUid) : null;
+  const ex = campiLeggi($("fExtra"), "intervento", prev && prev.extra);
+  if (ex.errore) return show($("newMsg"), ex.errore, true);
+  /* numero INC già registrato? meglio aprire quell'intervento che farne un doppione */
+  const dup = await ticketDoppio($("fTicket").value, editUid);
+  if (dup === "torna") return show($("newMsg"), "Non ho salvato: controlla il numero del ticket.", true);
+  if (dup === "aperto") return;
   const sede = normName($("fSede").value), mod = nowIso();
-  const k = keyOf(nome), old = users.find(u => u.key === k);
+  let k = keyOf(nome), old = users.find(u => u.key === k), stessa = false;
   const fields = { matricola: $("fMat").value.trim(), sede, telefono: $("fTel").value.trim(), seriale_pc: $("fSn").value.trim(), imei: $("fImei").value.trim() };
-  if (old && nome !== typed) for (const f of Object.keys(fields)) fields[f] = fields[f] || old[f] || "";      /* nome vecchio unito a un'altra persona: i campi lasciati vuoti non cancellano i suoi dati */
+  if (window.CTRL) {
+    /* IMEI e seriale: li controllo solo se li hai scritti o cambiati adesso (quelli già salvati non te li richiedo ogni volta) */
+    const nuovoImei = fields.imei !== ((old && old.imei) || ""), nuovoSn = fields.seriale_pc !== ((old && old.seriale_pc) || "");
+    if (nuovoImei || nuovoSn) {
+      const c = await CTRL.chiediCodici(nuovoImei ? fields.imei : "", nuovoSn ? fields.seriale_pc : "");
+      if (!c.continua) return show($("newMsg"), "Non ho salvato: controlla IMEI e seriale.", true);
+      if (nuovoImei) fields.imei = c.imei;
+      if (nuovoSn) fields.seriale_pc = c.seriale;
+    }
+    /* nome nuovo: forse c'è già, scritto in un altro modo (Mario Rossi / Rossi Mario, una lettera diversa...) */
+    if (!old) {
+      const sim = CTRL.persone(users, nome, fields.matricola);
+      if (sim.length) {
+        const r = await CTRL.chiediPersona(nome, sim);
+        if (r.azione === "annulla") return show($("newMsg"), "Non ho salvato: scrivi di nuovo il nome o scegli la persona.", true);
+        if (r.azione === "usa") { nome = r.user.nome; k = keyOf(nome); old = users.find(u => u.key === k) || r.user; stessa = true; }
+      }
+    }
+  }
+  if (old && (unito || stessa)) for (const f of Object.keys(fields)) fields[f] = fields[f] || old[f] || "";      /* nome vecchio unito a un'altra persona, o scelta di una persona già in lista: i campi lasciati vuoti non cancellano i suoi dati */
   const changed = !old || ["matricola", "sede", "telefono", "seriale_pc", "imei"].some(f => (old[f] || "") !== fields[f]);
   if (changed) await put("utenti", { ...(old || {}), key: k, nome: old ? old.nome : nome, ...fields, modificato: mod });   /* ...old: ufficio, dotazione e ordine non si perdono */
-  const prev = editUid ? await getKey("interventi", editUid) : null;
   await put("interventi", {
     uid: editUid || uuid(), data_ora: toDataOra($("fDt").value), utente: old ? old.nome : nome, sede,
     richiesta: req_, soluzione: $("fSol").value.trim(), note: $("fNote").value.trim(), ticket: $("fTicket").value.trim(),
-    stato: $("fStato").value, foto: photos, creato: prev ? prev.creato : mod, modificato: mod
+    stato: $("fStato").value, foto: photos, creato: prev ? prev.creato : mod, modificato: mod,
+    ...((prev && "extra" in prev) || campiDi("intervento").length ? { extra: ex.valori } : {})
   });
-  const msg = (editUid ? "Modifiche salvate." : "Intervento salvato.") + (nome !== typed ? ` «${typed}» è già unito a «${nome}» sul PC: ho usato «${nome}».` : "") + (old ? "" : " Nuovo utente aggiunto: " + nome + ".") + (photos.length ? ` Foto: ${photos.length}.` : "") + ($("fStato").value !== "Risolto" ? ` Resta da seguire (${$("fStato").value}).` : "");
-  clearForm(); await loadUsers(); await stats(); show($("newMsg"), msg);
+  const msg = (editUid ? "Modifiche salvate." : "Intervento salvato.") + (unito ? ` «${typed}» è già unito a «${nome}» sul PC: ho usato «${nome}».` : stessa ? ` «${typed}» è la stessa persona di «${nome}»: ho usato «${nome}».` : "") + (old ? "" : " Nuovo utente aggiunto: " + nome + ".") + (photos.length ? ` Foto: ${photos.length}.` : "") + ($("fStato").value !== "Risolto" ? ` Resta da seguire (${$("fStato").value}).` : "");
+  await draftClear(); clearForm(); await loadUsers(); await stats(); show($("newMsg"), msg);
 };
 
 /* ================== Appunti: copia dati utente ================== */
@@ -700,6 +804,186 @@ $("btnCopy").onclick = async () => {
   const ok = await copyText(t);
   show($("newMsg"), ok ? "Dati dell'utente copiati: ora puoi incollarli nel ticket." : "Non sono riuscito a copiare: tieni premuto sul testo per copiarlo a mano.", !ok);
 };
+
+/* ================== Versione 2: ticket, frasi pronte, link rapidi, bozze ================== */
+/* Mai password INAIL o ServiceNow in questa app: qui si scrivono solo indirizzi; il sito ti chiede l'accesso come sempre. */
+function msgBox(titolo, corpo, bottoni) {
+  return CTRL.dialogo({ titolo, corpo, bottoni: bottoni || [{ v: "ok", testo: "OK", stile: "navy" }] });
+}
+/* apre un indirizzo in una nuova scheda (da un tocco: l'iPhone lo permette) */
+function apriUrl(u) {
+  const l = document.createElement("a"); l.href = u; l.target = "_blank"; l.rel = "noopener"; l.style.display = "none"; document.body.appendChild(l); l.click(); l.remove();
+}
+const snHome = () => RAP.homeServicenow(LINKCFG.servicenow);
+function renderLinks() {
+  const voci = [];
+  if (LINKCFG.servicenow && snHome()) voci.push({ nome: "ServiceNow", url: snHome(), sn: true });
+  LINKCFG.lista.filter(x => x.url).forEach(x => voci.push(x));
+  $("linkBar").innerHTML = voci.map(x => `<a${x.sn ? ' class="sn"' : ""} href="${esc(x.url)}" target="_blank" rel="noopener">🔗 ${esc(x.nome)}</a>`).join("") + `<button type="button" id="lkEdit">${voci.length ? "✎ Link" : "＋ Aggiungi i link rapidi"}</button>`;
+  $("lkEdit").onclick = editLink;
+}
+/* il numero del ticket si può toccare: apre ServiceNow su quel ticket */
+const tkTag = t => { const k = RAP.ticketPrincipale(t); return k ? `<span class="tag tk" data-tk="${esc(k)}">Ticket ${esc(t)}</span>` : `<span class="tag">Ticket ${esc(t)}</span>`; };
+async function openTicket(tok) {
+  if (!tok) return msgBox("Numero del ticket", "<p>Non riconosco il numero: scrivilo come <b>INC0012345</b> (le lettere e poi le cifre).</p>");
+  if (!LINKCFG.servicenow) {
+    const r = await msgBox("Manca l'indirizzo di ServiceNow", "<p>Per aprire il ticket scrivi una volta sola l'indirizzo di ServiceNow. Non serve nessuna password: il sito te la chiede come sempre.</p>", [{ v: "si", testo: "Scrivilo adesso", stile: "navy" }, { v: "no", testo: "Annulla" }]);
+    if (r.btn === "si") editLink();
+    return;
+  }
+  const u = RAP.ticketUrl(LINKCFG.servicenow, tok);
+  if (!u) return msgBox("Indirizzo di ServiceNow", "<p>L'indirizzo di ServiceNow non è scritto bene. Correggilo da «✎ Link».</p>");
+  apriUrl(u);
+}
+async function copiaSN(r, s, n, el) {
+  const t = RAP.testoPerServicenow(r, s, n);
+  if (!t) return show(el, "Non c'è ancora niente da copiare.", true);
+  const ok = await copyText(t);
+  show(el, ok ? "Testo copiato, già sistemato (spazi, maiuscole, punto finale): ora incollalo in ServiceNow.\n\n" + t : "Non sono riuscito a copiare: tieni premuto sul testo qui sotto per copiarlo a mano.\n\n" + t, !ok);
+}
+$("btnTkOpen").onclick = () => openTicket(RAP.ticketPrincipale($("fTicket").value));
+$("btnTkCopy").onclick = () => copiaSN($("fReq").value, $("fSol").value, $("fNote").value, $("newMsg"));
+
+/* pulsanti rapidi e frasi pronte */
+function renderChips() {
+  const fa = (id, voci, campo, kind) => {
+    $(id).innerHTML = voci.map((v, i) => `<button type="button" data-i="${i}">${esc(v.t)}</button>`).join("") + `<button type="button" class="ed" data-ed="1">✎ Modifica</button>`;
+    $(id).querySelectorAll("button[data-i]").forEach(b => b.onclick = () => { const el = $(campo); el.value = RAP.unisciTesti(el.value, voci[+b.dataset.i].x); el.dispatchEvent(new Event("input", { bubbles: true })); });
+    $(id).querySelector("[data-ed]").onclick = () => editFrasi(kind);
+  };
+  fa("chReq", FRASICFG.richieste, "fReq", "richieste"); fa("chSol", FRASICFG.soluzioni, "fSol", "soluzioni");
+}
+/* le ultime persone a cui hai fatto un intervento (in ordine di cognome), per sceglierle con un tocco */
+async function renderLast() {
+  const viste = new Map();
+  for (const i of (await getAll("interventi")).sort((a, b) => b.data_ora.localeCompare(a.data_ora))) { const k = keyOf(i.utente); if (!viste.has(k)) viste.set(k, i.utente); if (viste.size >= 6) break; }
+  const ut = [...viste.entries()].map(([k, nome]) => { const u = users.find(x => x.key === k); return { nome: u ? u.nome : nome, ord: (u && (u.ordine || u.nome)) || nome }; }).sort((a, b) => a.ord.localeCompare(b.ord, "it"));
+  $("lastUsers").innerHTML = ut.length ? `<span class="lbl">Ultimi:</span>` + ut.map((u, i) => `<button type="button" data-i="${i}">${esc(u.nome)}</button>`).join("") : "";
+  $("lastUsers").querySelectorAll("button").forEach(b => b.onclick = () => { $("fUser").value = ut[+b.dataset.i].nome; $("fUser").dispatchEvent(new Event("input", { bubbles: true })); $("fUser").dispatchEvent(new Event("change", { bubbles: true })); });
+}
+
+/* «questo ticket è già registrato»: apri l'intervento che c'è già invece di farne un doppione → "ok" | "torna" | "aperto" */
+async function ticketDoppio(valore, selfUid) {
+  const toks = RAP.ticketTokens(valore); if (!toks.length) return "ok";
+  const trovati = (await getAll("interventi")).filter(x => x.uid !== selfUid && RAP.ticketTokens(x.ticket).some(t => toks.includes(t))).sort((a, b) => b.data_ora.localeCompare(a.data_ora));
+  if (!trovati.length) return "ok";
+  const riga = x => `<b>${esc(RAP.ticketTokens(x.ticket).filter(t => toks.includes(t)).join(", "))}</b> · ${esc(fmtDt(x.data_ora))} · ${esc(x.utente)} (${esc(stOf(x))})<span class="ctrl-sub">${esc((x.richiesta || "").slice(0, 100))}</span>`;
+  const editing = !!selfUid;
+  const r = await CTRL.dialogo({
+    titolo: "Questo ticket è già registrato",
+    corpo: `<p>${trovati.length === 1 ? "C'è già un intervento" : `Ci sono già ${trovati.length} interventi`} con questo numero:</p><p>${trovati.slice(0, 3).map(riga).join("<br><br>")}</p>` + (editing ? "<p>Se è lo stesso ticket, vai a quello che c'è già.</p>" : "<p>Se è lo stesso ticket, apro quello che c'è già e ci aggiungo quello che hai scritto: così non hai due interventi per lo stesso ticket.</p>"),
+    bottoni: [{ v: "apri", testo: editing ? "Vai a quello esistente (questo non lo salvo)" : "Apri quello esistente e modificalo", stile: "navy" }, { v: "ok", testo: "È un altro intervento: salva lo stesso" }, { v: "torna", testo: "Torno a scrivere" }]
+  });
+  if (r.btn === "ok") return "ok";
+  if (r.btn === "torna") return "torna";
+  await apriEsistente(trovati[0], !editing);
+  return "aperto";
+}
+async function apriEsistente(x, porta) {
+  const t = porta ? { req: $("fReq").value, sol: $("fSol").value, note: $("fNote").value, stato: $("fStato").value, foto: photos.map(p => ({ ...p })) } : null;
+  loadInForm(x, users.find(v => v.key === keyOf(x.utente)) || {}, false);
+  let txt = `Ho aperto l'intervento già registrato (${fmtDt(x.data_ora)}, ${x.utente}${x.ticket ? ", ticket " + x.ticket : ""}).`;
+  if (t) {
+    $("fReq").value = RAP.unisciTesti(x.richiesta, t.req); $("fSol").value = RAP.unisciTesti(x.soluzione || "", t.sol); $("fNote").value = RAP.unisciTesti(x.note || "", t.note);
+    $("fStato").value = t.stato; photos = [...photos, ...t.foto]; renderThumbs();
+    txt += ` Ci ho aggiunto quello che avevi scritto adesso (stato: ${t.stato}). Controlla e tocca «Salva modifiche».`;
+  } else txt += " Controlla e tocca «Salva modifiche».";
+  show($("newMsg"), txt); draftSchedule();
+}
+
+/* ---- modifica delle frasi pronte ---- */
+function editFrasi(kind) {
+  const m = $("modal"), tit = kind === "richieste" ? "Pulsanti: per cosa mi hanno chiamato" : "Pulsanti: come ho risolto";
+  let lista = FRASICFG[kind].map(v => ({ ...v }));
+  const leggi = () => { lista = [...m.querySelectorAll(".frRow")].map(r => ({ t: r.querySelector("[data-t]").value, x: r.querySelector("[data-x]").value })); };
+  const disegna = () => {
+    m.innerHTML = `<div class="card full"><h3>${esc(tit)}</h3><div class="hint">Ogni pulsante scrive la sua frase nel campo (se ce n'è già una, la aggiunge sotto). Il nome è quello che vedi sul pulsante. Massimo ${RAP.MAX_FRASI}.</div>` +
+      lista.map((v, i) => `<div class="frRow"><label>Nome del pulsante</label><input data-t maxlength="28" value="${esc(v.t)}"><label>Frase che si scrive</label><textarea data-x maxlength="400" style="min-height:56px">${esc(v.x)}</textarea><button class="btn red sm" type="button" data-del="${i}" style="margin-top:8px">Togli</button></div>`).join("") +
+      `<button class="btn" type="button" id="frAdd"${lista.length >= RAP.MAX_FRASI ? " disabled" : ""}>＋ Aggiungi una frase</button><button class="btn" type="button" id="frDef">Rimetti quelle di partenza</button>
+      <button class="btn green" type="button" id="frOk">Salva</button><button class="btn" type="button" id="frNo">Annulla</button><div id="frMsg"></div></div>`;
+    m.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { leggi(); lista.splice(+b.dataset.del, 1); disegna(); });
+    $("frAdd").onclick = () => { leggi(); lista.push({ t: "", x: "" }); disegna(); m.querySelectorAll("[data-x]")[lista.length - 1].focus(); };
+    $("frDef").onclick = () => { lista = RAP.puliscFrasi(null)[kind]; disegna(); };
+    $("frNo").onclick = () => m.classList.add("hidden");
+    $("frOk").onclick = async () => {
+      leggi();
+      const cfg = RAP.puliscFrasi({ ...FRASICFG, [kind]: lista, modificato: nowIso() });
+      await setMeta("rapFrasi", cfg); FRASICFG = cfg; renderChips(); m.classList.add("hidden");
+    };
+  };
+  disegna(); m.classList.remove("hidden"); m.scrollTop = 0;
+}
+
+/* ---- modifica degli indirizzi (ServiceNow e link rapidi) ---- */
+function editLink() {
+  const m = $("modal");
+  let lista = LINKCFG.lista.map(v => ({ ...v })), sn = LINKCFG.servicenow;
+  const leggi = () => { sn = $("lkSn").value; lista = [...m.querySelectorAll(".frRow")].map(r => ({ nome: r.querySelector("[data-n]").value, url: r.querySelector("[data-u]").value })); };
+  const disegna = () => {
+    m.innerHTML = `<div class="card full"><h3>Link rapidi</h3><div class="hint"><b>Scrivi qui solo gli indirizzi dei siti. Non scrivere nessuna password</b>: l'app non le chiede e non le salva; il sito te le chiede come sempre.</div>
+      <label for="lkSn">Indirizzo di ServiceNow</label><input id="lkSn" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://nome-del-sito.it" value="${esc(sn)}">
+      <div class="hint">Serve per aprire un ticket toccando il suo numero INC. Se il tuo ServiceNow apre i ticket con un indirizzo diverso, scrivilo per intero mettendo <b>{INC}</b> dove va il numero.</div>` +
+      lista.map((v, i) => `<div class="frRow"><label>Nome</label><input data-n maxlength="30" value="${esc(v.nome)}"><label>Indirizzo</label><input data-u inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(v.url)}"><button class="btn red sm" type="button" data-del="${i}" style="margin-top:8px">Togli</button></div>`).join("") +
+      `<button class="btn" type="button" id="lkAdd"${lista.length >= RAP.MAX_LINK ? " disabled" : ""}>＋ Aggiungi un link</button>
+      <button class="btn green" type="button" id="lkOk">Salva</button><button class="btn" type="button" id="lkNo">Annulla</button><div id="lkMsg"></div></div>`;
+    m.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { leggi(); lista.splice(+b.dataset.del, 1); disegna(); });
+    $("lkAdd").onclick = () => { leggi(); lista.push({ nome: "", url: "" }); disegna(); m.querySelectorAll("[data-n]")[lista.length - 1].focus(); };
+    $("lkNo").onclick = () => m.classList.add("hidden");
+    $("lkOk").onclick = async () => {
+      leggi();
+      const male = "non va bene: deve essere un indirizzo web (per esempio https://sito.it/pagina), senza nome utente e password dentro.";
+      if (sn.trim() && !RAP.puliscUrl(sn)) return show($("lkMsg"), "L'indirizzo di ServiceNow " + male, true);
+      for (const v of lista) {
+        if (v.url.trim() && !RAP.puliscUrl(v.url)) return show($("lkMsg"), `L'indirizzo di «${v.nome.trim() || "senza nome"}» ` + male, true);
+        if (v.url.trim() && !v.nome.trim()) return show($("lkMsg"), "C'è un indirizzo senza nome: scrivi anche il nome.", true);
+      }
+      const cfg = RAP.puliscLink({ servicenow: sn, lista, modificato: nowIso() });
+      await setMeta("rapLink", cfg); LINKCFG = cfg; renderLinks(); m.classList.add("hidden");
+    };
+  };
+  disegna(); m.classList.remove("hidden"); m.scrollTop = 0;
+}
+
+/* ---- bozze: quello che scrivi nel modulo «Nuovo intervento» si salva da solo, anche se esci o l'app si chiude ---- */
+const DRAFT_IDS = ["fUser", "fMat", "fSede", "fTel", "fImei", "fSn", "fTicket", "fStato", "fReq", "fSol", "fNote"];
+let formBase = "", draftTimer = null, draftReady = false;
+function formState() {
+  const st = {}; DRAFT_IDS.forEach(i => { st[i] = $(i).value; });
+  st.extra = {}; $("fExtra").querySelectorAll("[data-cid]").forEach(e => { st.extra[e.dataset.cid] = e.value; });
+  st.foto = photos.map(p => p.nome);
+  return st;
+}
+const snap = () => { formBase = JSON.stringify(formState()); };
+async function draftFlush() {
+  clearTimeout(draftTimer); draftTimer = null;
+  if (!draftReady) return;
+  try {
+    const st = formState();
+    if (JSON.stringify(st) === formBase) { if (await getMeta("bozza")) await del("meta", "bozza"); $("draftHint").textContent = ""; return; }
+    await setMeta("bozza", { v: 1, editUid, dt: $("fDt").value, st, foto: photos, salvata: nowIso() });
+    $("draftHint").textContent = "✓ Bozza salvata sul telefono: se esci o l'app si chiude la ritrovi.";
+  } catch (e) { $("draftHint").textContent = "Non riesco a salvare la bozza (poco spazio sul telefono?)."; }
+}
+function draftSchedule() { clearTimeout(draftTimer); draftTimer = setTimeout(draftFlush, 600); }
+async function draftClear() { clearTimeout(draftTimer); draftTimer = null; try { await del("meta", "bozza"); } catch (e) {} $("draftHint").textContent = ""; }
+async function draftRestore() {
+  let d = null;
+  try { d = await getMeta("bozza"); } catch (e) {}
+  draftReady = true;
+  if (!d || !d.st) return;
+  const rec = d.editUid ? await getKey("interventi", d.editUid) : null;
+  if (rec) loadInForm(rec, users.find(u => u.key === keyOf(rec.utente)) || {}, false);
+  for (const id of DRAFT_IDS) if (id in d.st) $(id).value = d.st[id];
+  if (d.dt) $("fDt").value = d.dt;
+  if (d.st.extra && Object.keys(d.st.extra).length) $("fExtra").innerHTML = campiHtml("intervento", d.st.extra);
+  photos = Array.isArray(d.foto) ? d.foto : []; autoFor = keyOf($("fUser").value) || null; userHint(); renderThumbs();
+  $("newMsg").innerHTML = `<div class="msg">Ho ripristinato la bozza che stavi scrivendo${rec ? " (modifica di un intervento)" : ""}. Continua pure oppure <button class="btn sm" id="draftDrop" type="button">Scarta la bozza</button></div>`;
+  $("draftDrop").onclick = async () => { await draftClear(); clearForm(); show($("newMsg"), "Bozza scartata."); };
+  draftSchedule();
+}
+$("p-new").addEventListener("input", draftSchedule); $("p-new").addEventListener("change", draftSchedule);
+document.addEventListener("visibilitychange", () => { if (document.hidden) draftFlush(); });
+window.addEventListener("pagehide", () => { draftFlush(); });
 
 /* ================== Registro ================== */
 let regCache = [], regFiltered = [];
@@ -752,9 +1036,10 @@ async function renderReg() {
   $("rCount").textContent = `Interventi trovati: ${regFiltered.length} su ${regCache.length} · Utenti diversi: ${nu}`;
   $("rList").innerHTML = regFiltered.map(i => `<div class="card" data-u="${esc(i.uid)}"><h3>${esc(i.utente)}${matOf(i.utente) ? ` <span class="tag">${esc(matOf(i.utente))}</span>` : ""}</h3>
     <div class="meta">${fmtDt(i.data_ora)}${i.sede ? " · " + esc(i.sede) : ""}</div>
-    <div style="margin:4px 0">${stTag(stOf(i))}${i.ticket ? `<span class="tag">Ticket ${esc(i.ticket)}</span>` : ""}${i.foto && i.foto.length ? `<span class="tag">📷 ${i.foto.length}</span>` : ""}</div>
+    <div style="margin:4px 0">${stTag(stOf(i))}${i.ticket ? tkTag(i.ticket) : ""}${i.foto && i.foto.length ? `<span class="tag">📷 ${i.foto.length}</span>` : ""}</div>
     <div>${esc(i.richiesta).slice(0, 140)}${i.richiesta.length > 140 ? "…" : ""}</div></div>`).join("") || `<div class="hint">Nessun intervento.</div>`;
   $("rList").querySelectorAll(".card").forEach(c => c.onclick = () => openDetail(c.dataset.u));
+  $("rList").querySelectorAll("[data-tk]").forEach(b => b.onclick = e => { e.stopPropagation(); openTicket(b.dataset.tk); });
 }
 ["rUser", "rSede", "rTicket", "rTicketNo", "rDal", "rAl", "rSearch", "rStato"].forEach(id => { $(id).addEventListener("input", renderReg); $(id).addEventListener("change", renderReg); });
 $("rQuick").querySelectorAll("button").forEach(b => b.onclick = () => quick(b.dataset.q));
@@ -765,14 +1050,18 @@ async function openDetail(uid) {
   const i = await getKey("interventi", uid); if (!i) return;
   const u = users.find(x => x.key === keyOf(i.utente)) || {};
   const m = $("modal");
-  m.innerHTML = `<div class="card full"><h3>${esc(i.utente)}</h3><div class="meta">${fmtDt(i.data_ora)}${i.sede ? " · " + esc(i.sede) : ""}${i.ticket ? " · Ticket " + esc(i.ticket) : ""}</div>
+  m.innerHTML = `<div class="card full"><h3>${esc(i.utente)}</h3><div class="meta">${fmtDt(i.data_ora)}${i.sede ? " · " + esc(i.sede) : ""}${i.ticket ? " · " + tkTag(i.ticket) : ""}</div>
     <div style="margin:6px 0">${stTag(stOf(i))}</div>
     ${u.matricola || u.telefono || u.email || u.seriale_pc || u.imei ? `<div class="meta" style="margin-top:6px">${u.matricola ? "Matr. " + esc(u.matricola) + " · " : ""}${u.telefono ? "Tel " + esc(u.telefono) + " · " : ""}${u.email ? `<a class="mailLink" href="mailto:${esc(u.email)}">${esc(u.email)}</a> · ` : ""}${u.seriale_pc ? "SN " + esc(u.seriale_pc) + " · " : ""}${u.imei ? "IMEI " + esc(u.imei) : ""}</div>` : ""}
+    ${campiTesto("persona", u.extra).length ? `<div class="meta">${campiTesto("persona", u.extra).map(esc).join(" · ")}</div>` : ""}
     <label>Per cosa mi hanno chiamato</label><div style="white-space:pre-wrap">${esc(i.richiesta)}</div>
     ${i.soluzione ? `<label>Come ho risolto</label><div style="white-space:pre-wrap">${esc(i.soluzione)}</div>` : ""}
     ${i.note ? `<label>Note</label><div style="white-space:pre-wrap">${esc(i.note)}</div>` : ""}
+    ${campiTesto("intervento", i.extra).length ? `<label>Campi tuoi</label>${campiTesto("intervento", i.extra).map(t => `<div>${esc(t)}</div>`).join("")}` : ""}
     ${(i.foto || []).map(f => `<img src="${f.data}" alt="">`).join("")}
-    <button class="btn" id="dCopy" type="button">📋 Copia dati utente</button><div id="dMsg"></div>
+    <button class="btn" id="dCopy" type="button">📋 Copia dati utente</button>
+    <button class="btn" id="dSN" type="button">📋 Copia per ServiceNow</button>
+    ${RAP.ticketPrincipale(i.ticket) ? `<button class="btn" id="dOpenTk" type="button">🔗 Apri il ticket in ServiceNow</button>` : ""}<div id="dMsg"></div>
     ${stOf(i) !== "Risolto" ? `<button class="btn green" id="dDone" type="button">✔ Segna come risolto</button>` : ""}
     <button class="btn navy" id="dEdit" type="button">Modifica</button>
     <button class="btn" id="dDup" type="button">⧉ Duplica intervento</button>
@@ -781,6 +1070,9 @@ async function openDetail(uid) {
     <div class="hint">L'eliminazione vale solo qui: se l'intervento è già stato importato nel PC, nel PC resta.</div></div>`;
   m.classList.remove("hidden");
   $("dClose").onclick = () => m.classList.add("hidden");
+  $("dSN").onclick = () => copiaSN(i.richiesta, i.soluzione, i.note, $("dMsg"));
+  if ($("dOpenTk")) $("dOpenTk").onclick = () => openTicket(RAP.ticketPrincipale(i.ticket));
+  m.querySelectorAll("[data-tk]").forEach(b => b.onclick = () => openTicket(b.dataset.tk));
   if ($("dDone")) $("dDone").onclick = async () => { i.stato = "Risolto"; i.modificato = nowIso(); await put("interventi", i); m.classList.add("hidden"); await stats(); renderReg(); };
   $("dCopy").onclick = async () => { const ok = await copyText(userLines({ nome: i.utente, mat: u.matricola, sede: i.sede, tel: u.telefono, email: u.email, sn: u.seriale_pc, imei: u.imei })); show($("dMsg"), ok ? "Dati dell'utente copiati: ora puoi incollarli nel ticket." : "Copia non riuscita.", !ok); };
   $("dDel").onclick = async () => { if (confirm("Eliminare questo intervento dal telefono?")) { await del("interventi", uid); m.classList.add("hidden"); await stats(); renderReg(); } };
@@ -794,10 +1086,11 @@ function loadInForm(i, u, copia) {
   $("fDt").value = copia ? localInput() : fromDataOra(i.data_ora); $("fUser").value = i.utente; $("fMat").value = u.matricola || ""; $("fStato").value = stOf(i); $("fSede").value = i.sede || "";
   $("fTel").value = u.telefono || ""; $("fSn").value = u.seriale_pc || ""; $("fImei").value = u.imei || "";
   $("fTicket").value = i.ticket || ""; $("fReq").value = i.richiesta; $("fSol").value = i.soluzione || ""; $("fNote").value = i.note || "";
+  $("fExtra").innerHTML = campiHtml("intervento", i.extra);
   $("newTitle").textContent = copia ? "Nuovo intervento (copia)" : "Modifica intervento";
   $("btnSave").textContent = copia ? "Salva la copia" : "Salva modifiche";
   $("btnCancelEdit").textContent = copia ? "Annulla copia" : "Annulla modifica"; $("btnCancelEdit").style.display = "block";
-  userHint(); renderThumbs(); go("new");
+  userHint(); renderThumbs(); snap(); go("new");
   show($("newMsg"), copia ? "Copia pronta: data e ora sono quelle di adesso e le foto non vengono copiate. Cambia ciò che serve e salva." : "");
 }
 
@@ -807,7 +1100,7 @@ async function renderUsers() {
   const all = await getAll("interventi"), count = {}, last = {};
   all.forEach(i => { const k = keyOf(i.utente); count[k] = (count[k] || 0) + 1; if (!last[k] || i.data_ora > last[k]) last[k] = i.data_ora; });
   const q = words($("uSearch").value), sede = $("uSede").value;
-  usrFiltered = users.filter(u => { const h = [u.nome, u.ufficio, u.matricola, u.sede, u.telefono, u.email, u.seriale_pc, u.imei, dotText(u.dotazione)].join(" ").toLowerCase(); return (!sede || u.sede === sede) && q.every(t => h.includes(t)); })
+  usrFiltered = users.filter(u => { const h = [u.nome, u.ufficio, u.matricola, u.sede, u.telefono, u.email, u.seriale_pc, u.imei, dotText(u.dotazione), Object.values(cleanExtra(u.extra)).join(" ")].join(" ").toLowerCase(); return (!sede || u.sede === sede) && q.every(t => h.includes(t)); })
     .map(u => ({ ...u, n: count[u.key] || 0, ultimo: last[u.key] || "" }));
   $("uCount").textContent = `Utenti: ${usrFiltered.length} su ${users.length}`;
   $("uList").innerHTML = usrFiltered.map(u => `<div class="card" data-k="${esc(u.key)}"><h3>${esc(u.nome)}</h3>
@@ -815,7 +1108,8 @@ async function renderUsers() {
     ${u.ufficio ? `<div class="meta">${esc(u.ufficio)}</div>` : ""}
     ${u.email ? `<div class="meta">✉ ${esc(u.email)}</div>` : ""}
     <div class="meta">${u.telefono ? "Tel " + esc(u.telefono) + " · " : ""}${u.seriale_pc ? "SN " + esc(u.seriale_pc) + " · " : ""}${u.imei ? "IMEI " + esc(u.imei) : ""}</div>
-    ${cleanDot(u.dotazione).length ? `<div class="meta">Dotazione: ${esc(dotText(u.dotazione))}</div>` : ""}</div>`).join("") || `<div class="hint">Nessun utente. Si aggiungono da soli quando salvi un intervento.</div>`;
+    ${cleanDot(u.dotazione).length ? `<div class="meta">Dotazione: ${esc(dotText(u.dotazione))}</div>` : ""}
+    ${campiTesto("persona", u.extra).length ? `<div class="meta">${campiTesto("persona", u.extra).map(esc).join(" · ")}</div>` : ""}</div>`).join("") || `<div class="hint">Nessun utente. Si aggiungono da soli quando salvi un intervento.</div>`;
   $("uList").querySelectorAll(".card").forEach(c => c.onclick = () => editUser(c.dataset.k));
 }
 $("uSearch").addEventListener("input", renderUsers);
@@ -838,6 +1132,7 @@ function editUser(k) {
     <button class="btn" id="eMailTo" type="button">✉ Scrivi mail</button>
     <label>Seriale PC</label><input id="eSn" data-scan="serial" value="${esc(u.seriale_pc)}">
     <label>IMEI cellulare</label><input id="eImei" inputmode="numeric" data-scan="imei" value="${esc(u.imei)}">
+    <div id="eExtra">${campiHtml("persona", u.extra)}</div>
     <label>Dotazione</label><div id="eDot"></div>
     <button class="btn" id="eDotAdd" type="button">+ Aggiungi un apparecchio</button>
     ${isNew ? "" : `<label>Dove si siede</label><div id="eDove"></div>`}
@@ -847,12 +1142,18 @@ function editUser(k) {
   m.classList.remove("hidden");
   autoComplete($("eSede"), sedeItems);
   autoComplete($("eUff"), () => [...new Set(users.map(x => x.ufficio).filter(Boolean))].sort((a, b) => a.localeCompare(b, "it")).map(t => ({ text: t })));
-  const readDot = () => [...$("eDot").querySelectorAll(".dotRow")].map(r => ({ tipo: r.querySelector(".dT").value, modello: r.querySelector(".dM").value, seriale: r.querySelector(".dS").value }));
+  /* ogni riga tiene anche i valori dei «Campi tuoi» degli apparecchi (grezzi: li controllo solo al salvataggio) */
+  const readDot = () => [...$("eDot").querySelectorAll(".dotRow")].map(r => {
+    const n = +r.dataset.n, ex = { ...cleanExtra((dot[n] || {}).extra) };
+    r.querySelectorAll("[data-cid]").forEach(e => { ex[e.dataset.cid] = e.value; });
+    return { tipo: r.querySelector(".dT").value, modello: r.querySelector(".dM").value, seriale: r.querySelector(".dS").value, extra: ex };
+  });
   const drawDot = () => {
     $("eDot").innerHTML = dot.map((r, n) => `<div class="dotRow" data-n="${n}" style="border:1px solid #d0d7e2;border-radius:8px;padding:6px;margin:4px 0">
       <input class="dT" id="dT${n}" list="tipiDot" placeholder="Apparecchio (es. Smartphone)" value="${esc(r.tipo)}">
       <input class="dM" placeholder="Modello" value="${esc(r.modello)}">
       <input class="dS" id="dS${n}" placeholder="Seriale o IMEI" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(r.seriale)}" data-scan="serial" data-scan-imei-field="dT${n}" data-scan-imei-re="^(cellulare|smartphone|sim|scheda sim|imei)">
+      ${campiHtml("apparato", r.extra)}
       <button class="btn red dX" type="button">Togli</button></div>`).join("") + `<datalist id="tipiDot">${TIPI_DOT_PERS.map(t => `<option value="${esc(t)}">`).join("")}</datalist>`;
     $("eDot").querySelectorAll(".dX").forEach(b => b.onclick = () => { dot = readDot(); dot.splice(+b.closest(".dotRow").dataset.n, 1); drawDot(); });
   };
@@ -881,7 +1182,37 @@ function editUser(k) {
     if (nk !== u.key && users.some(x => x.key === nk)) return show($("eMsg"), "Esiste già un utente con questo nome.", true);
     const mail = cleanMail($("eMail").value);
     if (mail && !validMail(mail)) return show($("eMsg"), "L'email non sembra valida (manca la @ o il dominio).", true);
-    const nu = { key: nk, nome, ufficio: oneLine($("eUff").value), dotazione: cleanDot(readDot()), matricola: $("eMat").value.trim(), sede: normName($("eSede").value), telefono: $("eTel").value.trim(), email: mail, seriale_pc: $("eSn").value.trim(), imei: $("eImei").value.trim(), ordine: (!isNew && sameWords(u.nome, nome)) ? (u.ordine || "") : "", modificato: nowIso() };
+    let sn_ = $("eSn").value.trim(), imei_ = $("eImei").value.trim();
+    if (window.CTRL) {
+      /* IMEI e seriale: li controllo solo se li hai scritti o cambiati adesso */
+      const nI = imei_ !== (u.imei || ""), nS = sn_ !== (u.seriale_pc || "");
+      if (nI || nS) {
+        const c = await CTRL.chiediCodici(nI ? imei_ : "", nS ? sn_ : "");
+        if (!c.continua) return show($("eMsg"), "Non ho salvato: controlla IMEI e seriale.", true);
+        if (nI) imei_ = c.imei;
+        if (nS) sn_ = c.seriale;
+      }
+      /* persona nuova: forse c'è già, scritta in un altro modo → apro la sua scheda invece di crearne una doppia */
+      if (isNew) {
+        const sim = CTRL.persone(users, nome, $("eMat").value.trim());
+        if (sim.length) {
+          const r = await CTRL.chiediPersona(nome, sim);
+          if (r.azione === "annulla") return show($("eMsg"), "Non ho salvato: scrivi di nuovo il nome.", true);
+          if (r.azione === "usa") { m.classList.add("hidden"); return editUser(r.user.key); }
+        }
+      }
+    }
+    /* «Campi tuoi»: li controllo prima di salvare qualsiasi cosa */
+    const exP = campiLeggi($("eExtra"), "persona", u.extra);
+    if (exP.errore) return show($("eMsg"), exP.errore, true);
+    const rowsDot = readDot();
+    for (let n = 0; n < rowsDot.length; n++) {
+      const r = $("eDot").querySelectorAll(".dotRow")[n], e = campiLeggi(r, "apparato", (dot[n] || {}).extra);
+      if (e.errore) return show($("eMsg"), `Apparecchio ${n + 1}: ${e.errore}`, true);
+      rowsDot[n].extra = e.valori;
+    }
+    const nu = { key: nk, nome, ufficio: oneLine($("eUff").value), dotazione: cleanDot(rowsDot), matricola: $("eMat").value.trim(), sede: normName($("eSede").value), telefono: $("eTel").value.trim(), email: mail, seriale_pc: sn_, imei: imei_, ordine: (!isNew && sameWords(u.nome, nome)) ? (u.ordine || "") : "", modificato: nowIso() };
+    if ("extra" in u || campiDi("persona").length) nu.extra = exP.valori;
     if (uniU[nk]) { delete uniU[nk]; await setMeta("utentiUniti", uniU); }      /* lo scrivo di nuovo apposta: non è più un nome da rimandare */
     if (!isNew && nk !== u.key) {
       await del("utenti", u.key);
@@ -891,6 +1222,30 @@ function editUser(k) {
     await put("utenti", nu); m.classList.add("hidden"); await loadUsers(); renderUsers();
   };
 }
+
+/* ================== Controllo dati: cosa manca o non torna (solo elenco, non cambia niente) ================== */
+async function openControllo() {
+  if (!window.CTRL) return;
+  if (window.ROOMS) await ROOMS.load();
+  const ints = await getAll("interventi");
+  const ut = users.map(u => ({ rif: u.key, nome: u.nome, ordine: u.ordine, seriale_pc: u.seriale_pc, imei: u.imei, telefono: u.telefono, dotazione: cleanDot(u.dotazione) }));
+  const seated = new Set(users.filter(u => window.ROOMS && ROOMS.seatOf(u.key)).map(u => u.key));
+  const sez = CTRL.controlloDati(ut, ints.map(i => ({ rif: i.uid, data_ora: i.data_ora, utente: i.utente, ticket: i.ticket, richiesta: i.richiesta })), seated);
+  const tot = sez.reduce((n, s) => n + s.voci.length, 0), m = $("modal");
+  m.innerHTML = `<div class="card"><h3>Controllo dati</h3>
+    <div class="hint">${tot ? `Ci sono ${tot} cose da controllare. Tocca una riga per aprirla e sistemarla. Niente cambia da solo.` : "Tutto in ordine: non ho trovato niente da controllare."}</div>
+    ${sez.map(s => `<h3 style="margin-top:14px">${esc(s.titolo)} <span class="tag">${s.voci.length}</span></h3><div class="hint">${esc(s.spiega)}</div>` +
+      s.voci.slice(0, 60).map((v, n) => `<div class="card pk" data-s="${esc(s.chiave)}" data-n="${n}" style="margin:6px 0"><b>${esc(v.testo)}</b>${v.dett ? `<div class="meta">${esc(v.dett)}</div>` : ""}</div>`).join("") +
+      (s.voci.length > 60 ? `<div class="hint">…e altre ${s.voci.length - 60}.</div>` : "")).join("")}
+    <button class="btn" id="cdClose" type="button">Chiudi</button></div>`;
+  m.classList.remove("hidden"); m.scrollTop = 0;
+  $("cdClose").onclick = () => m.classList.add("hidden");
+  m.querySelectorAll(".pk").forEach(c => c.onclick = () => {
+    const s = sez.find(x => x.chiave === c.dataset.s), v = s.voci[+c.dataset.n];
+    if (s.chiave === "senza_ticket" || s.chiave === "ticket_doppio") openDetail(v.rif); else editUser(v.rif);
+  });
+}
+$("uCheck").onclick = openControllo;
 
 /* ================== Stampanti e cambi toner ================== */
 let edifici = [], stampanti = [], tonerAll = [], bSel = null, prnTab = "a", tonFiltered = [], manutAll = [], scortaAll = [], scortaAgg = "", manFiltered = [];
@@ -1290,6 +1645,7 @@ async function renderEx() {
     $("storInfo").textContent = `Spazio usato dall'app: ${((e.usage || 0) / 1048576).toFixed(1)} MB. Archivio protetto: ${p ? "sì" : "non garantito"}.`;
   }
 }
+const cfgNuova = (c, mode, last, pcMod) => !!c.modificato && (mode === "all" || (c.modificato > (last || "") && c.modificato !== pcMod));
 async function buildExport(mode) {
   const last = await getMeta("lastSent"), all = await getAll("interventi"), ton = await getAll("toner"), man = await getAll("manut");
   const items = mode === "all" ? all : all.filter(i => isNew(i, last));
@@ -1300,23 +1656,26 @@ async function buildExport(mode) {
   const usersOut = [...us, ...users.filter(u => needed.has(u.key) && !us.includes(u))];
   return {
     tipo: "helpdesk-telefono", versione: 6, creato: nowIso(),
-    utenti: usersOut.map(u => ({ nome: u.nome, ufficio: u.ufficio || "", matricola: u.matricola || "", sede: u.sede || "", telefono: u.telefono || "", email: u.email || "", seriale_pc: u.seriale_pc || "", imei: u.imei || "", dotazione: cleanDot(u.dotazione), ordine: u.ordine || "", modificato: u.modificato || nowIso() })),
-    interventi: items.map(i => ({ uid: i.uid, data_ora: i.data_ora, utente: i.utente, sede: i.sede || "", richiesta: i.richiesta, soluzione: i.soluzione || "", note: i.note || "", ticket: i.ticket || "", stato: stOf(i), modificato: i.modificato, foto: (i.foto || []).map(f => ({ nome: f.nome, data: f.data })) })),
+    utenti: usersOut.map(u => ({ nome: u.nome, ufficio: u.ufficio || "", matricola: u.matricola || "", sede: u.sede || "", telefono: u.telefono || "", email: u.email || "", seriale_pc: u.seriale_pc || "", imei: u.imei || "", dotazione: cleanDot(u.dotazione), ordine: u.ordine || "", ...("extra" in u ? { extra: cleanExtra(u.extra) } : {}), modificato: u.modificato || nowIso() })),
+    interventi: items.map(i => ({ uid: i.uid, data_ora: i.data_ora, utente: i.utente, sede: i.sede || "", richiesta: i.richiesta, soluzione: i.soluzione || "", note: i.note || "", ticket: i.ticket || "", stato: stOf(i), ...("extra" in i ? { extra: cleanExtra(i.extra) } : {}), modificato: i.modificato, foto: (i.foto || []).map(f => ({ nome: f.nome, data: f.data })) })),
     toner: tons.map(t => ({ uid: t.uid, stampante_uid: t.stampante_uid, colore: t.colore, data_ora: t.data_ora, note: t.note || "", bolla_uid: t.bolla_uid || "", modificato: t.modificato })),
     bolle: window.BOL ? BOL.exportItems(mode, last) : [],
     manutenzioni: mans.map(m => ({ uid: m.uid, stampante_uid: m.stampante_uid, data_ora: m.data_ora, data_tecnico: m.data_tecnico || "", ticket: m.ticket || "", tecnico: m.tecnico || "", problema: m.problema || "", intervento: m.intervento || "", stato: m.stato, modificato: m.modificato })),
     verbali: await VER.exportItems(mode, last),
     ...(window.ROOMS ? await ROOMS.exportItems(mode, last) : {}),
     edifici: mode === "all" ? edifici : [], stampanti: mode === "all" ? stampanti : [],
+    ...(cfgNuova(LINKCFG, mode, last, RAPPC.link) ? { link_rapidi: LINKCFG } : {}), ...(cfgNuova(FRASICFG, mode, last, RAPPC.frasi) ? { frasi_pronte: FRASICFG } : {}),
     ...(mode === "all" && scortaAll.length ? { scorta: scortaAll.map(r => ({ modello: r.modello, colore: r.colore, quantita: r.quantita, soglia: r.soglia })), scorta_aggiornata: scortaAgg } : {})
   };
 }
 $("btnExport").onclick = async () => {
   const mode = $("exMode").value, data = await buildExport(mode);
-  if (!data.interventi.length && !data.utenti.length && !data.toner.length && !(data.bolle || []).length && !data.manutenzioni.length && !data.verbali.length && !(data.stanze || []).length && !(data.stanze_foto || []).length && !(data.piante || []).length && !(data.postazioni || []).length) return show($("exMsg"), "Non c'è niente di nuovo da inviare.", true);
+  if (!data.interventi.length && !data.utenti.length && !data.toner.length && !(data.bolle || []).length && !data.manutenzioni.length && !data.verbali.length && !(data.stanze || []).length && !(data.stanze_foto || []).length && !(data.piante || []).length && !(data.postazioni || []).length && !data.link_rapidi && !data.frasi_pronte) return show($("exMsg"), "Non c'è niente di nuovo da inviare.", true);
   const name = `dati_telefono_${localInput().replace(/[-:T]/g, "").slice(0, 12)}.json`;
-  const file = new File([JSON.stringify(data)], name, { type: "application/json" });
-  const done = async () => { if (mode === "new") await setMeta("lastSent", data.creato); await setMeta("lastExport", data.creato); show($("exMsg"), `File creato: ${data.interventi.length} interventi, ${data.toner.length} cambi toner, ${data.manutenzioni.length} interventi del tecnico, ${data.verbali.length} verbali, ${data.utenti.length} utenti.` + ((data.stanze || []).length + (data.postazioni || []).length + (data.piante || []).length + (data.stanze_foto || []).length ? `\nStanze: ${(data.stanze || []).length}, postazioni: ${(data.postazioni || []).length}, foto di stanze: ${(data.stanze_foto || []).filter(f => f.data).length}, piante: ${(data.piante || []).length}.` : "") + `\nNel PC: File › Importa dati dal telefono.`); renderEx(); };
+  let payload = data, protetto = false;
+  if (window.SEC) { try { payload = await SEC.proteggi(data); protetto = payload !== data; } catch (e) { return show($("exMsg"), "Non sono riuscito a proteggere il file: " + e.message, true); } }
+  const file = new File([JSON.stringify(payload)], name, { type: "application/json" });
+  const done = async () => { if (mode === "new") await setMeta("lastSent", data.creato); await setMeta("lastExport", data.creato); show($("exMsg"), (protetto ? "🔒 File PROTETTO con la password dei file.\n" : "") + `File creato: ${data.interventi.length} interventi, ${data.toner.length} cambi toner, ${data.manutenzioni.length} interventi del tecnico, ${data.verbali.length} verbali, ${data.utenti.length} utenti.` + ((data.stanze || []).length + (data.postazioni || []).length + (data.piante || []).length + (data.stanze_foto || []).length ? `\nStanze: ${(data.stanze || []).length}, postazioni: ${(data.postazioni || []).length}, foto di stanze: ${(data.stanze_foto || []).filter(f => f.data).length}, piante: ${(data.piante || []).length}.` : "") + `\nNel PC: File › Importa dati dal telefono.`); renderEx(); };
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Dati Help Desk" }); return done(); }
   } catch (e) { if (e && e.name === "AbortError") return show($("exMsg"), "Invio annullato: niente è stato segnato come inviato.", true); }
@@ -1326,7 +1685,8 @@ $("btnExport").onclick = async () => {
 
 const toInt = v => { const n = parseInt(v, 10); return Number.isNaN(n) ? 0 : n; };
 async function mergeFile(file, restore) {
-  const data = JSON.parse(await file.text());
+  let data = JSON.parse(await file.text());
+  if (window.SEC && SEC.eCifrato(data)) data = await SEC.leggiFile(data);       /* file protetto dal PC (o da un altro telefono): lo apro con la password */
   if (!data || !["helpdesk-pc", "helpdesk-telefono"].includes(data.tipo)) throw new Error("Questo non è un file dell'app Help Desk.");
   if (restore && data.tipo !== "helpdesk-telefono") throw new Error("Per ripristinare serve un file creato da questa app (non quello che arriva dal PC).");
   const fromPc = data.tipo === "helpdesk-pc";
@@ -1337,12 +1697,38 @@ async function mergeFile(file, restore) {
     for (const m of data.utenti_uniti) { const da = keyOf(m && m.da), a = normName(m && m.a); if (da && a && da !== keyOf(a)) nm_[da] = a; }
     uniU = nm_; await setMeta("utentiUniti", uniU);
   }
+  /* elenco delle sedi deciso sul PC (File › Sedi e piani): lo sostituisco; quelle già usate restano comunque */
+  let sediAgg = [], sediTolte = [];
+  if (fromPc && Array.isArray(data.sedi) && data.sedi.length) {
+    const nuove = data.sedi.map(x => String(x).trim()).filter(Boolean), vecchie = (await getMeta("sediLista")) || SEDI;
+    await setMeta("sediLista", nuove);
+    sediTolte = vecchie.filter(x => !nuove.some(n => n.toLowerCase() === x.toLowerCase()));
+    sediAgg = nuove.filter(n => !vecchie.some(x => x.toLowerCase() === n.toLowerCase()));
+  }
+  /* «Campi tuoi» deciso sul PC (File › Campi tuoi): il PC manda ogni volta l'elenco completo, quindi lo sostituisco */
+  let campiMsg = "";
+  if (fromPc && Array.isArray(data.campi)) {
+    const prima = cleanCampi(await getMeta("campi")), dopo = cleanCampi(data.campi);
+    if (JSON.stringify(prima) !== JSON.stringify(dopo)) {
+      await setMeta("campi", dopo); CAMPI = dopo;
+      campiMsg = dopo.length ? `\nCampi tuoi aggiornati dal PC: ${dopo.map(c => c.nome).join(", ")}.` : "\nCampi tuoi: sul PC non ce ne sono più.";
+      const fx = $("fExtra"), cur = {}; fx.querySelectorAll("[data-cid]").forEach(e => { cur[e.dataset.cid] = e.value; });
+      fx.innerHTML = campiHtml("intervento", cur);       /* il modulo aperto non perde quello che avevi già scritto */
+    }
+  }
+  /* link rapidi e frasi pronte: vale l'ultima modifica (fatta sul PC o sul telefono) */
+  let rapMsg = "";
+  if (fromPc || restore) {
+    if (data.link_rapidi) { const [win, nuovo] = RAP.ilPiuRecente(LINKCFG, RAP.puliscLink(data.link_rapidi)); if (nuovo) { LINKCFG = win; await setMeta("rapLink", win); if (fromPc) { RAPPC.link = win.modificato; await setMeta("rapPC", RAPPC); } renderLinks(); rapMsg += "\nLink rapidi aggiornati (" + (restore ? "dal backup" : "dal PC") + ")."; } }
+    if (data.frasi_pronte) { const [win, nuovo] = RAP.ilPiuRecente(FRASICFG, RAP.puliscFrasi(data.frasi_pronte)); if (nuovo) { FRASICFG = win; await setMeta("rapFrasi", win); if (fromPc) { RAPPC.frasi = win.modificato; await setMeta("rapPC", RAPPC); } renderChips(); rapMsg += "\nFrasi pronte aggiornate (" + (restore ? "dal backup" : "dal PC") + ")."; } }
+  }
   let nu = 0, au = 0, ni = 0, ai = 0, sk = 0, ne = 0, ns = 0, nt = 0, pt = 0, skt = 0, nm = 0, am = 0, pm = 0, skm = 0, nsc = 0;
   for (const u of data.utenti || []) {
     const nome = normName(u.nome || ""); if (!nome) continue;
     if (uniU[keyOf(nome)]) continue;      /* unita a un'altra persona sul PC: non la faccio tornare */
     const k = keyOf(nome), cur = users.find(x => x.key === k), mod = u.modificato || "";
     const rec = { key: k, nome: cur ? cur.nome : nome, ufficio: "ufficio" in u ? oneLine(u.ufficio) : (cur ? cur.ufficio || "" : ""), dotazione: "dotazione" in u ? cleanDot(u.dotazione) : (cur ? cleanDot(cur.dotazione) : []), matricola: "matricola" in u ? String(u.matricola || "").trim() : (cur ? cur.matricola || "" : ""), sede: normName(u.sede || ""), telefono: String(u.telefono || "").trim(), seriale_pc: String(u.seriale_pc || "").trim(), imei: String(u.imei || "").trim(), ordine: "ordine" in u ? String(u.ordine || "").trim() : (cur ? cur.ordine || "" : ""), email: "email" in u ? (validMail(cleanMail(u.email)) ? cleanMail(u.email) : "") : (cur ? cur.email || "" : ""), modificato: mod || nowIso() };
+    if ("extra" in u) rec.extra = cleanExtra(u.extra); else if (cur && cur.extra) rec.extra = cur.extra;
     if (fromPc) rec.daPC = rec.modificato;   /* arrivato dal PC: non conta come «da inviare» finché non lo modifichi */
     if (!cur) { await put("utenti", rec); nu++; }
     else if (mod && mod > (cur.modificato || "")) { await put("utenti", rec); au++; }
@@ -1353,6 +1739,7 @@ async function mergeFile(file, restore) {
     const cur = await getKey("interventi", i.uid);
     if (cur && !(i.modificato > cur.modificato)) { sk++; continue; }
     const rec = { uid: i.uid, data_ora: i.data_ora, utente: canonUser(i.utente), sede: i.sede || "", richiesta: i.richiesta || "", soluzione: i.soluzione || "", note: i.note || "", ticket: i.ticket || "", stato: STATI.includes(i.stato) ? i.stato : (cur ? stOf(cur) : "Risolto"), foto: i.foto || [], creato: i.modificato, modificato: i.modificato || nowIso() };
+    if ("extra" in i) rec.extra = cleanExtra(i.extra); else if (cur && cur.extra) rec.extra = cur.extra;
     if (fromPc) rec.daPC = rec.modificato;   /* arrivato dal PC: non va rimandato indietro finché non lo modifichi */
     await put("interventi", rec);
     cur ? ai++ : ni++;
@@ -1429,25 +1816,46 @@ async function mergeFile(file, restore) {
   if (rr && rr.msg) msg += "\n" + rr.msg;
   if (Array.isArray(data.scorta)) msg += `\nScorta toner: ${nsc} voci aggiornate`;
   if (ne || ns) msg += `\nEdifici nuovi: ${ne}, stampanti nuove: ${ns}`;
+  if (sediAgg.length || sediTolte.length) {
+    const usate = sediTolte.filter(x => users.some(u => (u.sede || "").toLowerCase() === x.toLowerCase()));
+    msg += `\nSedi aggiornate dal PC${sediAgg.length ? ": nuove " + sediAgg.join(", ") : ""}${sediTolte.length ? (sediAgg.length ? "; " : ": ") + "tolte " + sediTolte.join(", ") : ""}.` + (usate.length ? `\nAttenzione: sul telefono ${usate.join(", ")} è ancora scritta su qualche persona: puoi cambiarla dalla scheda utente.` : "");
+  }
+  msg += campiMsg + rapMsg;
   if (un.np || un.ni) msg += `\nPersone già unite sul PC: ${un.np}` + (un.ni ? ` (interventi spostati: ${un.ni})` : "");
   if (nun) msg += `\nStampanti doppie unite: ${nun} (lo storico è passato alla stampante col seriale)`;
   return msg;
 }
 function wire(btn, inp, restore) {
-  $(btn).onclick = () => $(inp).click();
-  $(inp).onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-    try { const t = await mergeFile(f, restore); await loadUsers(); await loadPrn(); await stats(); show($("exMsg"), t); renderEx(); }
-    catch (err) { show($("exMsg"), "Non riesco a leggere il file: " + err.message, true); }
+  /* il campo per scegliere il file sta dentro al pulsante: si tocca direttamente lui (niente click() da codice),
+     e dopo ogni scelta o annullamento ne metto uno nuovo, così il menu si riapre sempre */
+  let busy = false;
+  const arm = () => {
+    const old = $(inp), fresh = old.cloneNode(false);
+    fresh.value = "";
+    old.replaceWith(fresh);
+    fresh.onchange = async e => {
+      const f = e.target.files && e.target.files[0];
+      arm();
+      if (!f) { show($("exMsg"), "Nessun file scelto: tocca di nuovo il pulsante e riprova.", true); return; }
+      if (busy) { show($("exMsg"), "Sto ancora leggendo il file di prima: aspetta un attimo e riprova.", true); return; }
+      busy = true;
+      try { const t = await mergeFile(f, restore); await loadUsers(); await loadPrn(); await stats(); show($("exMsg"), t); renderEx(); }
+      catch (err) { show($("exMsg"), "Non riesco a leggere il file: " + err.message, true); }
+      busy = false;
+    };
+    fresh.addEventListener("cancel", () => { arm(); show($("exMsg"), "Nessun file scelto: tocca di nuovo il pulsante e riprova.", true); });
   };
+  arm();
 }
 wire("btnImport", "imFile", false); wire("btnRestore", "rsFile", true);
 
 /* ================== Avvio ================== */
 (async () => {
   try { await openDb(); } catch (e) { document.body.innerHTML = "<p style='padding:20px'>Impossibile aprire l'archivio del telefono. Esci dalla navigazione privata e riprova.</p>"; return; }
+  if (window.SEC) { $("btnSec").onclick = () => SEC.impostazioni(); await SEC.avvia(); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await loadPrn(); await loadUsers(); await stats(); clearForm();
+  await draftRestore();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
 </script>

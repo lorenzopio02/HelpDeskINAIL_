@@ -53,6 +53,21 @@ try:
 except ImportError:
     SN = None
 
+try:
+    import controlli as CT        # controllo di IMEI e numeri di serie scritti a mano
+except ImportError:
+    CT = None
+
+try:
+    import sicurezza as SEC       # password per aprire il programma e file di scambio protetti
+except ImportError:
+    SEC = None
+
+try:
+    import rapidi as RP           # ticket: apertura di ServiceNow, frasi pronte, collegamenti rapidi
+except ImportError:
+    RP = None
+
 APP_NAME = "Help Desk INAIL"
 
 # Colori presi dal logo INAIL
@@ -182,6 +197,68 @@ TIPI_DOTAZIONE_PERSONA = ["Notebook", "PC fisso", "Monitor", "Cellulare", "Smart
                           "Token / smart card", "Stampante personale", "Altro"]
 
 
+CAMPI_PER = (("persona", "Persone"), ("apparato", "Apparecchi della dotazione"),
+             ("intervento", "Interventi"))
+CAMPI_TIPI = (("testo", "Testo"), ("numero", "Numero"), ("data", "Data"), ("si_no", "Sì / No"))
+CAMPI_DEFS = []        # i «Campi tuoi» definiti (li aggiorna il programma): [{id, per, nome, tipo}]
+
+
+def clean_extra(value):
+    """I valori dei «Campi tuoi» di una cosa: {id del campo: testo}. Accetta anche il testo JSON
+    salvato nel database; scarta i valori vuoti."""
+    if isinstance(value, (str, bytes)):
+        try:
+            value = json.loads(value or "{}")
+        except ValueError:
+            value = {}
+    out = {}
+    for k, v in (value.items() if isinstance(value, dict) else ()):
+        k = " ".join(str(k).split())[:40]
+        v = " ".join(str(v if v is not None else "").split())[:200]
+        if k and v:
+            out[k] = v
+    return out
+
+
+def _unisci_extra(vecchi, nuovi):
+    """Applica i valori «nuovi» sopra i «vecchi»: un valore vuoto cancella il campo."""
+    out = dict(vecchi)
+    for k, v in (nuovi or {}).items():
+        v = " ".join(str(v if v is not None else "").split())[:200]
+        k = " ".join(str(k).split())[:40]
+        if not k:
+            continue
+        if v:
+            out[k] = v
+        else:
+            out.pop(k, None)
+    return out
+
+
+def campo_valore(tipo, testo):
+    """Controlla e sistema il valore di un campo. Ritorna (valore, errore): errore è "" se va bene."""
+    t = " ".join(str(testo or "").split())
+    if not t:
+        return "", ""
+    if tipo == "numero":
+        if not re.fullmatch(r"-?\d+([.,]\d+)?", t):
+            return t, "deve essere un numero (per esempio 12 oppure 3,5)"
+        return t, ""
+    if tipo == "data":
+        d = parse_date(t)
+        if not d:
+            return t, "deve essere una data scritta gg/mm/aaaa"
+        return d.strftime("%d/%m/%Y"), ""
+    if tipo == "si_no":
+        k = t.casefold()
+        if k in ("si", "sì", "s", "yes", "y"):
+            return "Sì", ""
+        if k in ("no", "n"):
+            return "No", ""
+        return t, "deve essere Sì oppure No"
+    return t, ""
+
+
 def clean_dotazione(value):
     """Elenco apparecchi di una persona: [{"tipo", "modello", "seriale"}]. Accetta anche il testo
     JSON salvato nel database; scarta le righe vuote e quelle non valide."""
@@ -198,6 +275,9 @@ def clean_dotazione(value):
                "modello": " ".join(str(r.get("modello") or "").split())[:80],
                "seriale": clean_serial(r.get("seriale"))}
         if any(row.values()):
+            extra = clean_extra(r.get("extra"))
+            if extra:
+                row["extra"] = extra
             out.append(row)
     return out
 
@@ -218,6 +298,9 @@ def merge_dotazione(old, new):
         for k in ("seriale", "modello"):
             if not same[k] and r[k]:
                 same[k] = r[k]
+        for k, v in (r.get("extra") or {}).items():
+            if k not in (same.get("extra") or {}):
+                same.setdefault("extra", {})[k] = v
     return rows
 
 
@@ -528,7 +611,8 @@ def staging_dir():
 # ---------------------------------------------------------------------------
 SETTINGS_DEFAULT = {"tecnico": "", "sede_citta": "Firenze", "indirizzo": "Via Delle Porte Nuove, 61",
                     "cap": "50144", "cartella_verbali": "", "mappa_pos": "",
-                    "modelli_rinomina_chiesto": ""}
+                    "modelli_rinomina_chiesto": "", "file_protetti": "",
+                    "link_rapidi": "", "frasi_pronte": ""}
 
 
 def settings_path():
@@ -554,6 +638,49 @@ def save_settings(s):
         return True
     except OSError:
         return False
+
+
+# ---------------------------------------------------------------------------
+# Versione 2 - Ticket: collegamenti rapidi e frasi pronte (si scrivono nel programma e stanno in
+# impostazioni.json come testo JSON); PC e telefono si scambiano l'elenco modificato per ultimo.
+# Nel programma non c'è nessun indirizzo e nessuna password: gli indirizzi li scrivi tu.
+# ---------------------------------------------------------------------------
+def _cfg_load(settings, chiave, pulisci):
+    try:
+        d = json.loads((settings or {}).get(chiave) or "null")
+    except ValueError:
+        d = None
+    return pulisci(d)
+
+
+def link_cfg_from(settings):
+    if RP is None:
+        return {"servicenow": "", "lista": [], "modificato": ""}
+    return _cfg_load(settings, "link_rapidi", RP.pulisci_link)
+
+
+def frasi_cfg_from(settings):
+    if RP is None:
+        return {"richieste": [], "soluzioni": [], "modificato": ""}
+    return _cfg_load(settings, "frasi_pronte", RP.pulisci_frasi)
+
+
+def merge_rapidi(settings, data):
+    """Da un file del telefono: collegamenti rapidi e frasi pronte, se quelli del telefono sono stati
+    modificati dopo i tuoi. Cambia `settings` (poi vanno salvate) e ritorna le righe da mostrare."""
+    righe = []
+    if RP is None or not isinstance(data, dict):
+        return righe
+    for chiave, pulisci, mio, msg in (
+            ("link_rapidi", RP.pulisci_link, link_cfg_from, "Collegamenti rapidi aggiornati (dal telefono)."),
+            ("frasi_pronte", RP.pulisci_frasi, frasi_cfg_from, "Frasi pronte aggiornate (dal telefono).")):
+        if not isinstance(data.get(chiave), dict):
+            continue
+        nuovo, dal_telefono = RP.il_piu_recente(mio(settings), pulisci(data[chiave]))
+        if dal_telefono:
+            settings[chiave] = json.dumps(nuovo, ensure_ascii=False)
+            righe.append(msg)
+    return righe
 
 
 # ---------------------------------------------------------------------------
@@ -1401,7 +1528,7 @@ CREATE INDEX IF NOT EXISTS idx_verbali_data ON verbali(data);
 
 SELECT_INTERVENTI = (
     "SELECT i.id, i.data_ora, u.nome AS utente, i.sede, i.richiesta, i.soluzione, "
-    "i.note, i.ticket, i.stato, u.telefono, u.seriale_pc, u.imei, u.matricola, "
+    "i.note, i.ticket, i.stato, u.telefono, u.seriale_pc, u.imei, u.matricola, i.extra, "
     "(SELECT COUNT(*) FROM allegati a WHERE a.intervento_id = i.id) AS n_foto "
     "FROM interventi i JOIN utenti u ON u.id = i.utente_id"
 )
@@ -1474,9 +1601,21 @@ class Database:
             self.conn.execute(
                 "ALTER TABLE interventi ADD COLUMN stato TEXT NOT NULL DEFAULT 'Risolto'")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_man_uid ON manutenzioni(uid)")
+        for table in ("utenti", "interventi"):
+            if "extra" not in self._columns(table):
+                self.conn.execute("ALTER TABLE %s ADD COLUMN extra TEXT NOT NULL DEFAULT ''" % table)
+        self.conn.execute("CREATE TABLE IF NOT EXISTS campi (id TEXT PRIMARY KEY, per TEXT NOT NULL, "
+                          "nome TEXT NOT NULL, tipo TEXT NOT NULL DEFAULT 'testo', "
+                          "ordine INTEGER NOT NULL DEFAULT 0)")
         if "word_il" not in self._columns("verbali"):
             self.conn.execute("ALTER TABLE verbali ADD COLUMN word_il TEXT NOT NULL DEFAULT ''")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_verbali_uid ON verbali(uid)")
+        if not self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                 "AND name='sedi_lista'").fetchone():
+            # elenco delle sedi modificabile dal programma: la prima volta parte da quelle della Toscana
+            self.conn.execute("CREATE TABLE sedi_lista (nome TEXT PRIMARY KEY COLLATE NOCASE)")
+            for sede in SEDI_TOSCANA:
+                self.conn.execute("INSERT OR IGNORE INTO sedi_lista(nome) VALUES (?)", (sede,))
         self.conn.commit()
 
     def _seed(self):
@@ -1499,7 +1638,7 @@ class Database:
     def users_with_counts(self):
         rows = self.conn.execute(
             "SELECT u.id, u.nome, u.matricola, u.sede, u.telefono, u.seriale_pc, u.imei, "
-            "u.modificato, u.ufficio, u.dotazione, u.ordine, u.email, "
+            "u.modificato, u.ufficio, u.dotazione, u.ordine, u.email, u.extra, "
             "COUNT(i.id) AS n, "
             "MAX(i.data_ora) AS ultimo "
             "FROM utenti u LEFT JOIN interventi i ON i.utente_id = u.id "
@@ -1513,25 +1652,101 @@ class Database:
         d = dict(row)
         if "dotazione" in d:
             d["dotazione"] = clean_dotazione(d["dotazione"])
+        if "extra" in d:
+            d["extra"] = clean_extra(d["extra"])
         return d
 
-    def set_user_extra(self, user_id, ufficio=None, dotazione=None, modificato=None):
-        """Imposta ufficio e/o dotazione di una persona (None = lascia com'è). Con valori uguali
-        a quelli già salvati non cambia nulla, nemmeno la data di modifica."""
-        row = self.conn.execute("SELECT ufficio, dotazione FROM utenti WHERE id = ?",
+    def set_user_extra(self, user_id, ufficio=None, dotazione=None, modificato=None, extra=None):
+        """Imposta ufficio, dotazione e/o «campi tuoi» di una persona (None = lascia com'è). Con valori
+        uguali a quelli già salvati non cambia nulla, nemmeno la data di modifica. In «extra» un
+        valore vuoto cancella quel campo; i campi non nominati restano."""
+        row = self.conn.execute("SELECT ufficio, dotazione, extra FROM utenti WHERE id = ?",
                                 (user_id,)).fetchone()
         if not row:
             return False
         new_uff = row["ufficio"] if ufficio is None else " ".join(str(ufficio).split())[:120]
         old_dot = clean_dotazione(row["dotazione"])
         new_dot = old_dot if dotazione is None else clean_dotazione(dotazione)
-        if new_uff == row["ufficio"] and new_dot == old_dot:
+        old_ex = clean_extra(row["extra"])
+        new_ex = old_ex if extra is None else _unisci_extra(old_ex, extra)
+        if new_uff == row["ufficio"] and new_dot == old_dot and new_ex == old_ex:
             return False
         with self.conn:
-            self.conn.execute("UPDATE utenti SET ufficio = ?, dotazione = ?, modificato = ? "
+            self.conn.execute("UPDATE utenti SET ufficio = ?, dotazione = ?, extra = ?, modificato = ? "
                               "WHERE id = ?", (new_uff, json.dumps(new_dot, ensure_ascii=False)
-                                               if new_dot else "", modificato or now_utc_iso(),
-                                               user_id))
+                                               if new_dot else "",
+                                               json.dumps(new_ex, ensure_ascii=False) if new_ex else "",
+                                               modificato or now_utc_iso(), user_id))
+        return True
+
+    # ----- «Campi tuoi»: campi in più che aggiungi tu a persone, apparecchi e interventi -----
+    def campi(self):
+        """[{id, per, nome, tipo}] nell'ordine in cui compaiono."""
+        ordine = {k: i for i, (k, _) in enumerate(CAMPI_PER)}
+        rows = [dict(r) for r in self.conn.execute("SELECT id, per, nome, tipo, ordine FROM campi")]
+        rows.sort(key=lambda r: (ordine.get(r["per"], 9), r["ordine"], r["nome"].casefold()))
+        return rows
+
+    def campo_add(self, per, nome, tipo="testo"):
+        nome = " ".join(str(nome or "").split())[:40]
+        if per not in dict(CAMPI_PER):
+            raise ValueError("Scegli a cosa serve il campo (persone, apparecchi o interventi).")
+        if tipo not in dict(CAMPI_TIPI):
+            tipo = "testo"
+        if not nome:
+            raise ValueError("Scrivi il nome del campo.")
+        if any(c["per"] == per and c["nome"].casefold() == nome.casefold() for c in self.campi()):
+            raise ValueError("C'è già un campo «%s» per questa voce." % nome)
+        cid = "c" + uuid.uuid4().hex[:8]
+        n = self.conn.execute("SELECT COALESCE(MAX(ordine), 0) + 1 FROM campi").fetchone()[0]
+        with self.conn:
+            self.conn.execute("INSERT INTO campi(id, per, nome, tipo, ordine) VALUES (?,?,?,?,?)",
+                              (cid, per, nome, tipo, n))
+        return cid
+
+    def campo_rename(self, cid, nome):
+        nome = " ".join(str(nome or "").split())[:40]
+        if not nome:
+            raise ValueError("Scrivi il nome del campo.")
+        row = self.conn.execute("SELECT per FROM campi WHERE id = ?", (cid,)).fetchone()
+        if not row:
+            raise ValueError("Questo campo non c'è più.")
+        if any(c["id"] != cid and c["per"] == row["per"] and c["nome"].casefold() == nome.casefold()
+               for c in self.campi()):
+            raise ValueError("C'è già un campo «%s» per questa voce." % nome)
+        with self.conn:
+            self.conn.execute("UPDATE campi SET nome = ? WHERE id = ?", (nome, cid))
+
+    def campo_remove(self, cid):
+        """Toglie il campo dall'elenco. I valori già scritti restano salvati ma non si vedono più."""
+        with self.conn:
+            self.conn.execute("DELETE FROM campi WHERE id = ?", (cid,))
+
+    def campo_usi(self, cid):
+        """Quante persone, interventi e apparecchi hanno un valore in questo campo."""
+        like = '%"' + cid + '"%'
+        n = {"persone": self.conn.execute("SELECT COUNT(*) FROM utenti WHERE extra LIKE ?",
+                                          (like,)).fetchone()[0]}
+        n["interventi"] = self.conn.execute("SELECT COUNT(*) FROM interventi WHERE extra LIKE ?",
+                                            (like,)).fetchone()[0]
+        n["apparecchi"] = self.conn.execute("SELECT COUNT(*) FROM utenti WHERE dotazione LIKE ?",
+                                            (like,)).fetchone()[0]
+        return n
+
+    def set_intervento_extra(self, iid, extra, modificato=None):
+        """Scrive i «campi tuoi» di un intervento (un valore vuoto cancella il campo, gli altri
+        restano). Con valori uguali non cambia nulla. True se è cambiato qualcosa."""
+        row = self.conn.execute("SELECT extra FROM interventi WHERE id = ?", (iid,)).fetchone()
+        if not row:
+            return False
+        old = clean_extra(row["extra"])
+        new = _unisci_extra(old, extra)
+        if new == old:
+            return False
+        with self.conn:
+            self.conn.execute("UPDATE interventi SET extra = ?, modificato = ? WHERE id = ?",
+                              (json.dumps(new, ensure_ascii=False) if new else "",
+                               modificato or now_utc_iso(), iid))
         return True
 
     def set_user_codes(self, user_id, seriale_pc=None, imei=None, matricola=None, modificato=None):
@@ -1617,7 +1832,7 @@ class Database:
     def find_user(self, name):
         row = self.conn.execute(
             "SELECT id, nome, matricola, sede, telefono, seriale_pc, imei, modificato, "
-            "ufficio, dotazione, ordine, email FROM utenti WHERE nome = ?",
+            "ufficio, dotazione, ordine, email, extra FROM utenti WHERE nome = ?",
             (normalize_name(name),)
         ).fetchone()
         return self._user_dict(row) if row else None
@@ -1640,19 +1855,40 @@ class Database:
             "ufficio, dotazione, ordine, email FROM utenti WHERE id = ?", (hits[0],)).fetchone()
         return self._user_dict(row)
 
+    def fill_user_blanks(self, user_id, sede="", telefono="", seriale_pc="", imei="", matricola="",
+                         ufficio="", email=""):
+        """Scrive i dati solo nei campi ancora vuoti della persona: quello che c'è già non cambia."""
+        row = self.conn.execute(
+            "SELECT sede, telefono, seriale_pc, imei, matricola, ufficio, email FROM utenti "
+            "WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            return False
+        new = {"sede": sede, "telefono": telefono, "seriale_pc": seriale_pc, "imei": imei,
+               "matricola": matricola, "ufficio": ufficio, "email": email}
+        sets = {k: v for k, v in new.items() if v and not (row[k] or "").strip()}
+        if not sets:
+            return False
+        with self.conn:
+            self.conn.execute("UPDATE utenti SET " + ", ".join("%s = ?" % k for k in sets)
+                              + ", modificato = ? WHERE id = ?",
+                              list(sets.values()) + [now_utc_iso(), user_id])
+        return True
+
     def find_user_by_matricola(self, matricola):
         m = (matricola or "").strip()
         if not m:
             return None
         row = self.conn.execute(
             "SELECT id, nome, matricola, sede, telefono, seriale_pc, imei, modificato, "
-            "ufficio, dotazione, ordine, email FROM utenti WHERE matricola = ? COLLATE NOCASE "
+            "ufficio, dotazione, ordine, email, extra FROM utenti WHERE matricola = ? COLLATE NOCASE "
             "ORDER BY nome LIMIT 1", (m,)
         ).fetchone()
         return self._user_dict(row) if row else None
 
     def sedi(self):
-        found = list(SEDI_TOSCANA)
+        """Le sedi: quelle dell'elenco (File › Sedi e piani) più quelle già usate da persone,
+        interventi o edifici, in ordine alfabetico."""
+        found = [r[0] for r in self.conn.execute("SELECT nome FROM sedi_lista")]
         for q in ("SELECT DISTINCT sede FROM utenti", "SELECT DISTINCT sede FROM interventi",
                   "SELECT DISTINCT sede FROM edifici"):
             found += [r[0].strip() for r in self.conn.execute(q) if r[0] and r[0].strip()]
@@ -1660,6 +1896,68 @@ class Database:
         for v in found:
             unique.setdefault(v.casefold(), v)
         return sorted(unique.values(), key=str.casefold)
+
+    def sedi_dettaglio(self):
+        """[{nome, persone, interventi, edifici}] per ogni sede, in ordine alfabetico."""
+        out = []
+        for nome in self.sedi():
+            c = lambda t: self.conn.execute(
+                "SELECT COUNT(*) FROM %s WHERE sede = ? COLLATE NOCASE" % t, (nome,)).fetchone()[0]
+            out.append({"nome": nome, "persone": c("utenti"), "interventi": c("interventi"),
+                        "edifici": c("edifici")})
+        return out
+
+    @staticmethod
+    def _sede_pulita(nome):
+        return " ".join(str(nome or "").split())
+
+    def sede_add(self, nome):
+        """Aggiunge una sede all'elenco. ValueError se è vuota o c'è già."""
+        nome = self._sede_pulita(nome)
+        if not nome:
+            raise ValueError("Scrivi il nome della sede.")
+        if nome.casefold() in {x.casefold() for x in self.sedi()}:
+            raise ValueError("La sede «%s» c'è già." % nome)
+        with self.conn:
+            self.conn.execute("INSERT INTO sedi_lista(nome) VALUES (?)", (nome,))
+        return nome
+
+    def sede_rename(self, vecchio, nuovo):
+        """Cambia il nome di una sede ovunque (persone, interventi, edifici). Se «nuovo» è già una
+        sede, le due si uniscono. Persone e interventi toccati ricevono una data di modifica nuova,
+        così il telefono riceve il nome giusto. Ritorna {persone, interventi, edifici, uniti}."""
+        vecchio, nuovo = self._sede_pulita(vecchio), self._sede_pulita(nuovo)
+        if not nuovo:
+            raise ValueError("Scrivi il nuovo nome della sede.")
+        esistente = next((x for x in self.sedi() if x.casefold() == nuovo.casefold()), None)
+        uniti = bool(esistente) and esistente.casefold() != vecchio.casefold()
+        if uniti:
+            nuovo = esistente
+        now = now_utc_iso()
+        n = {}
+        with self.conn:
+            for t in ("utenti", "interventi"):
+                n[t] = self.conn.execute(
+                    "UPDATE %s SET sede = ?, modificato = ? WHERE sede = ? COLLATE NOCASE "
+                    "AND sede != ?" % t, (nuovo, now, vecchio, nuovo)).rowcount
+            n["edifici"] = self.conn.execute(
+                "UPDATE edifici SET sede = ? WHERE sede = ? COLLATE NOCASE AND sede != ?",
+                (nuovo, vecchio, nuovo)).rowcount
+            self.conn.execute("DELETE FROM sedi_lista WHERE nome = ? COLLATE NOCASE", (vecchio,))
+            self.conn.execute("INSERT OR IGNORE INTO sedi_lista(nome) VALUES (?)", (nuovo,))
+        return {"persone": n["utenti"], "interventi": n["interventi"], "edifici": n["edifici"],
+                "uniti": uniti}
+
+    def sede_remove(self, nome):
+        """Toglie una sede dall'elenco, solo se nessuno la usa. ValueError con i numeri se è in uso."""
+        nome = self._sede_pulita(nome)
+        d = next((x for x in self.sedi_dettaglio() if x["nome"].casefold() == nome.casefold()), None)
+        if d and (d["persone"] or d["interventi"] or d["edifici"]):
+            raise ValueError("«%s» è usata da %d persone, %d interventi e %d edifici: non si può "
+                             "togliere. Rinominala con il nome di un'altra sede per unirle."
+                             % (d["nome"], d["persone"], d["interventi"], d["edifici"]))
+        with self.conn:
+            self.conn.execute("DELETE FROM sedi_lista WHERE nome = ? COLLATE NOCASE", (nome,))
 
     def _get_or_create_user(self, name, sede="", telefono="", seriale_pc="", imei="",
                             matricola="", update=True, modificato=None):
@@ -1748,7 +2046,7 @@ class Database:
         if source_id == target_id:
             raise ValueError("Sono la stessa persona.")
         cols = ("nome, sede, telefono, seriale_pc, imei, matricola, ufficio, dotazione, ordine, "
-                "email")
+                "email, extra")
         src = self.conn.execute("SELECT %s FROM utenti WHERE id = ?" % cols, (source_id,)).fetchone()
         tgt = self.conn.execute("SELECT %s FROM utenti WHERE id = ?" % cols, (target_id,)).fetchone()
         if not src or not tgt:
@@ -1767,6 +2065,12 @@ class Database:
         if dot != dot_t:
             new["dotazione"] = json.dumps(dot, ensure_ascii=False)
             presi.append("dotazione")
+        ex_t, ex_s = clean_extra(tgt["extra"]), clean_extra(src["extra"])
+        ex = dict(ex_s)
+        ex.update(ex_t)                                   # il bersaglio tiene i suoi valori
+        if ex != ex_t:
+            new["extra"] = json.dumps(ex, ensure_ascii=False)
+            presi.append("campi tuoi")
         if not tgt["ordine"] and src["ordine"] and key_name(src["ordine"]) != key_name(tgt["nome"]):
             new["ordine"] = src["ordine"]
         if self.posto_of_user(source_id):
@@ -1994,6 +2298,37 @@ class Database:
                 if matches_all(terms, r["richiesta"] + " " + r["soluzione"] + " " + r["note"])
             ]
         return rows
+
+    def get_intervento_row(self, iid):
+        """Un intervento (con i dati della persona), come le righe del Registro; None se non c'è."""
+        r = self.conn.execute(SELECT_INTERVENTI + " WHERE i.id = ?", (iid,)).fetchone()
+        return dict(r) if r else None
+
+    def find_by_ticket(self, testo, exclude_id=None):
+        """Gli interventi che hanno lo stesso numero di ticket scritto in `testo` («inc 0012345» e
+        «INC0012345» sono lo stesso numero), il più recente per primo."""
+        if RP is None:
+            return []
+        cercati = set(RP.ticket_tokens(testo))
+        if not cercati:
+            return []
+        out = []
+        for r in self.conn.execute(SELECT_INTERVENTI + " WHERE i.ticket <> '' "
+                                   "ORDER BY i.data_ora DESC, i.id DESC"):
+            if exclude_id is not None and r["id"] == exclude_id:
+                continue
+            if cercati & set(RP.ticket_tokens(r["ticket"])):
+                out.append(dict(r))
+        return out
+
+    def ultimi_utenti(self, n=6):
+        """Le ultime persone per cui hai fatto un intervento (senza ripetizioni), in ordine A-Z per cognome."""
+        rows = self.conn.execute(
+            "SELECT u.nome AS nome, COALESCE(NULLIF(u.ordine, ''), u.nome) AS ord FROM interventi i "
+            "JOIN utenti u ON u.id = i.utente_id GROUP BY u.id "
+            "ORDER BY MAX(i.data_ora) DESC, MAX(i.id) DESC LIMIT ?", (n,)).fetchall()
+        out = sorted(((r["ord"], r["nome"]) for r in rows), key=lambda x: x[0].casefold())
+        return [nome for _, nome in out]
 
     def stats(self):
         today = date.today()
@@ -2992,13 +3327,15 @@ def export_excel(path, rows, filtri_desc):
     wb = Workbook()
     ws = wb.active
     ws.title = "Interventi"
+    mie = [d for d in CAMPI_DEFS if d["per"] == "intervento"]       # i «Campi tuoi» degli interventi
     _excel_sheet(
         ws,
         ["Data e ora", "Utente", "Matricola", "Sede", "N. ticket", "Stato",
-         "Per cosa mi hanno chiamato", "Come ho risolto", "Note"],
+         "Per cosa mi hanno chiamato", "Come ho risolto", "Note"] + [d["nome"] for d in mie],
         [[fmt_dt(r["data_ora"]), r["utente"], r["matricola"], r["sede"], r["ticket"], r["stato"],
-          r["richiesta"], r["soluzione"], r["note"]] for r in rows],
-        [17, 24, 12, 14, 14, 11, 50, 50, 35], text_cols=(3, 5))
+          r["richiesta"], r["soluzione"], r["note"]]
+         + [clean_extra(r.get("extra")).get(d["id"], "") for d in mie] for r in rows],
+        [17, 24, 12, 14, 14, 11, 50, 50, 35] + [18] * len(mie), text_cols=(3, 5))
     per_user = [[nome, cnt] for nome, cnt in Counter(r["utente"] for r in rows).most_common()]
     per_sede = [[(sede or "(non indicata)"), cnt]
                 for sede, cnt in Counter(r["sede"] for r in rows).most_common()]
@@ -3286,22 +3623,29 @@ def import_phone_data(db, data):
         mail = clean_email(u.get("email")) if "email" in u else None
         if mail is not None and not EMAIL_RE.match(mail):
             mail = ""
+        # «campi tuoi»: il telefono manda tutti i valori; quelli che non ci sono più si cancellano
+        ex_new = clean_extra(u.get("extra")) if "extra" in u else None
         if not cur:
             uid, _ = db.add_user(nome, *fields, modificato=mod or now_utc_iso())
-            db.set_user_extra(uid, uff, dot, modificato=mod or now_utc_iso())
+            db.set_user_extra(uid, uff, dot, modificato=mod or now_utc_iso(), extra=ex_new)
             if mail:
                 db.set_user_email(uid, mail, modificato=mod or now_utc_iso())
             res["utenti_nuovi"] += 1
         elif mod and mod > (cur.get("modificato") or ""):
             same_extra = (uff is None or uff == cur["ufficio"]) and \
                          (dot is None or dot == cur["dotazione"]) and \
+                         (ex_new is None or ex_new == cur.get("extra", {})) and \
                          (mail is None or mail == cur["email"])
             same_fields = fields == (cur["sede"], cur["telefono"], cur["seriale_pc"],
                                      cur["imei"], cur["matricola"])
             if not (same_fields and same_extra):
                 if not same_fields:
                     db.update_user(cur["id"], cur["nome"], *fields, modificato=mod)
-                db.set_user_extra(cur["id"], uff, dot, modificato=mod)
+                ex_full = None
+                if ex_new is not None:
+                    ex_full = {k: "" for k in cur.get("extra", {})}
+                    ex_full.update(ex_new)
+                db.set_user_extra(cur["id"], uff, dot, modificato=mod, extra=ex_full)
                 if mail is not None:
                     db.set_user_email(cur["id"], mail, modificato=mod)
                 res["utenti_aggiornati"] += 1
@@ -3336,6 +3680,12 @@ def import_phone_data(db, data):
             normalize_name(_clean(it.get("sede"))), _clean(it.get("richiesta")),
             _clean(it.get("soluzione")), _clean(it.get("note")), _clean(it.get("ticket")), mod,
             stato)
+        if "extra" in it:
+            old_ex = clean_extra(db.conn.execute("SELECT extra FROM interventi WHERE id = ?",
+                                                 (iid,)).fetchone()["extra"])
+            full = {k: "" for k in old_ex}
+            full.update(clean_extra(it.get("extra")))
+            db.set_intervento_extra(iid, full, modificato=mod)
         res["interventi_aggiornati" if existing else "interventi_nuovi"] += 1
 
         have = {a["nome"] for a in db.allegati_of(iid)}
@@ -4010,6 +4360,29 @@ def find_duplicate_users(users):
     return out
 
 
+def similar_users(users, nome, matricola="", exclude_id=None):
+    """Le persone già in lista che sembrano la stessa di «nome» (stesse parole in ordine diverso,
+    nome scritto quasi uguale, stessa matricola...). users: come db.users_with_counts().
+    Restituisce [{"user": persona, "why": testo, "sure": bool}], prima le sicure, in ordine di
+    cognome. Non scrive niente."""
+    cand = {"id": -1, "nome": normalize_name(nome), "ordine": "", "matricola": matricola or "",
+            "n": 0, "dotazione": []}
+    kc = key_name(cand["nome"])
+    if not kc:
+        return []
+    out = []
+    for u in users:
+        if exclude_id is not None and u["id"] == exclude_id:
+            continue
+        if key_name(u["nome"]) == kc:
+            continue                              # è proprio lei (stesso nome): non è un caso simile
+        groups = find_duplicate_users([cand, u])
+        if groups:
+            out.append({"user": u, "why": "; ".join(groups[0]["why"]), "sure": bool(groups[0]["sure"])})
+    out.sort(key=lambda r: (not r["sure"], (r["user"].get("ordine") or r["user"]["nome"]).casefold()))
+    return out
+
+
 ELENCO_TIPO = "helpdesk-elenco-stanze"
 
 
@@ -4211,16 +4584,17 @@ def build_phone_export(db, with_photos=False, settings=None):
     now = now_utc_iso()
     db.ensure_sync_ids()
     users = [{k: u[k] for k in ("nome", "matricola", "sede", "telefono", "seriale_pc", "imei",
-                                "ufficio", "dotazione", "ordine", "email", "modificato")}
+                                "ufficio", "dotazione", "ordine", "email", "extra", "modificato")}
              for u in db.users_with_counts()]
     rows = db.conn.execute(
         "SELECT i.id, i.uid, i.data_ora, u.nome AS utente, i.sede, i.richiesta, i.soluzione, "
-        "i.note, i.ticket, i.stato, i.modificato FROM interventi i "
+        "i.note, i.ticket, i.stato, i.extra, i.modificato FROM interventi i "
         "JOIN utenti u ON u.id = i.utente_id ORDER BY i.data_ora, i.id").fetchall()
     items, n_foto = [], 0
     for r in rows:
         item = {k: r[k] for k in ("uid", "data_ora", "utente", "sede", "richiesta", "soluzione",
                                   "note", "ticket", "stato", "modificato")}
+        item["extra"] = clean_extra(r["extra"])
         item["foto"] = []
         if with_photos:
             for a in db.allegati_of(r["id"]):
@@ -4257,10 +4631,14 @@ def build_phone_export(db, with_photos=False, settings=None):
            "interventi": items, "edifici": edifici, "stampanti": stampanti,
            "stampanti_unite": db.printer_merges(), "utenti_uniti": db.user_merges(),
            "toner": toner, "bolle": bolle, "manutenzioni": manutenzioni, "scorta": db.scorta_all(),
-           "scorta_aggiornata": now, "verbali": verbali,
+           "scorta_aggiornata": now, "verbali": verbali, "sedi": db.sedi(),
+           "campi": [{k: c[k] for k in ("id", "per", "nome", "tipo")} for c in db.campi()],
            "impostazioni_verbali": {k: _clean((settings or {}).get(k))
                                     for k in ("tecnico", "sede_citta", "indirizzo", "cap")}}
     out.update(piani)
+    if RP is not None:                    # collegamenti rapidi e frasi pronte: vince la modifica più recente
+        out["link_rapidi"] = link_cfg_from(settings or {})
+        out["frasi_pronte"] = frasi_cfg_from(settings or {})
     return out, n_foto + n_foto_v + n_foto_s + n_foto_b
 
 
@@ -5114,7 +5492,15 @@ def verbali_for_phone(db, with_photos):
     return out, n_foto
 
 
+def user_columns():
+    """Le colonne dell'esportazione utenti: quelle fisse più i «Campi tuoi» delle persone."""
+    return USER_COLUMNS + [("x_" + d["id"], d["nome"], False, 30, 18)
+                           for d in CAMPI_DEFS if d["per"] == "persona"]
+
+
 def user_cell(u, key):
+    if key.startswith("x_"):
+        return (u.get("extra") or {}).get(key[2:], "")
     if key == "n":
         return u["n"]
     if key == "dotazione":
@@ -5127,7 +5513,7 @@ def user_cell(u, key):
 def export_users_excel(path, users, keys, filtri_desc):
     from openpyxl import Workbook
 
-    cols = [c for c in USER_COLUMNS if c[0] in keys]
+    cols = [c for c in user_columns() if c[0] in keys]
     wb = Workbook()
     ws = wb.active
     ws.title = "Utenti"
@@ -5141,7 +5527,7 @@ def export_users_excel(path, users, keys, filtri_desc):
 
 
 def export_users_pdf(path, users, keys, filtri_desc):
-    cols = [c for c in USER_COLUMNS if c[0] in keys]
+    cols = [c for c in user_columns() if c[0] in keys]
     total = sum(c[3] for c in cols)
     widths = [c[3] * 267.0 / total for c in cols]
     build_pdf(path, "Estrazione dati utenti", filtri_desc, "Utenti",
@@ -5370,6 +5756,399 @@ class ModalDialog(tk.Toplevel):
             pass
 
 
+class ExtraFields(ttk.Frame):
+    """I «Campi tuoi» di un tipo di cosa (persone, apparecchi, interventi): una riga con etichetta e
+    casella per ogni campo. Non c'è niente da vedere se non hai creato campi per quel tipo."""
+
+    def __init__(self, parent, per, titolo="Campi tuoi"):
+        super().__init__(parent)
+        self.per = per
+        self.titolo = titolo
+        self.defs = []
+        self.vars = {}
+        self.rebuild()
+
+    def rebuild(self):
+        for w in self.winfo_children():
+            w.destroy()
+        self.defs = [d for d in CAMPI_DEFS if d["per"] == self.per]
+        old = {k: v.get() for k, v in self.vars.items()}
+        self.vars = {}
+        if not self.defs:
+            self.grid_remove()
+            return
+        self.grid()
+        ttk.Label(self, text=self.titolo, style="Hint.TLabel").grid(row=0, column=0, columnspan=2,
+                                                                    sticky="w", pady=(4, 0))
+        for i, d in enumerate(self.defs, start=1):
+            self.vars[d["id"]] = tk.StringVar(value=old.get(d["id"], ""))
+            ttk.Label(self, text=d["nome"]).grid(row=i, column=0, sticky="w", pady=3, padx=(0, 14))
+            if d["tipo"] == "si_no":
+                w = ttk.Combobox(self, textvariable=self.vars[d["id"]], values=["", "Sì", "No"],
+                                 width=8, state="readonly")
+            else:
+                w = ttk.Entry(self, textvariable=self.vars[d["id"]],
+                              width=14 if d["tipo"] in ("data", "numero") else 36)
+            w.grid(row=i, column=1, sticky="w", pady=3)
+            if d["tipo"] == "data":
+                ttk.Label(self, text="gg/mm/aaaa", style="Hint.TLabel").grid(row=i, column=2,
+                                                                             sticky="w", padx=(8, 0))
+
+    def get(self):
+        return {k: v.get().strip() for k, v in self.vars.items()}
+
+    def set(self, values):
+        values = clean_extra(values)
+        for k, v in self.vars.items():
+            v.set(values.get(k, ""))
+
+    def clear(self):
+        for v in self.vars.values():
+            v.set("")
+
+    def check(self):
+        """(valori sistemati, errore). Errore è "" se tutto va bene."""
+        out = {}
+        for d in self.defs:
+            val, err = campo_valore(d["tipo"], self.vars[d["id"]].get())
+            if err:
+                return out, "«%s» %s." % (d["nome"], err)
+            out[d["id"]] = val
+        return out, ""
+
+
+class CampoNuovoDialog(ModalDialog):
+    """Un campo nuovo: a cosa serve, come si chiama e di che tipo è."""
+
+    def __init__(self, parent, on_ok):
+        super().__init__(parent, "Nuovo campo")
+        self.resizable(False, False)
+        self.on_ok = on_ok
+        self.v_per = tk.StringVar(value=CAMPI_PER[0][1])
+        self.v_tipo = tk.StringVar(value=CAMPI_TIPI[0][1])
+        self.v_nome = tk.StringVar()
+        body = ttk.Frame(self, padding=16)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="Serve per").grid(row=0, column=0, sticky="w", pady=5, padx=(0, 14))
+        ttk.Combobox(body, textvariable=self.v_per, values=[t for _, t in CAMPI_PER], width=30,
+                     state="readonly").grid(row=0, column=1, sticky="w")
+        ttk.Label(body, text="Nome del campo").grid(row=1, column=0, sticky="w", pady=5, padx=(0, 14))
+        e = ttk.Entry(body, textvariable=self.v_nome, width=32)
+        e.grid(row=1, column=1, sticky="w")
+        e.focus_set()
+        ttk.Label(body, text="Tipo").grid(row=2, column=0, sticky="w", pady=5, padx=(0, 14))
+        ttk.Combobox(body, textvariable=self.v_tipo, values=[t for _, t in CAMPI_TIPI], width=30,
+                     state="readonly").grid(row=2, column=1, sticky="w")
+        ttk.Label(body, style="Hint.TLabel", wraplength=380, justify="left",
+                  text="Esempi: «Badge» (testo), «Data consegna» (data), «Ha la VPN» (Sì / No), "
+                       "«Costo» (numero).").grid(row=3, column=0, columnspan=2, sticky="w",
+                                                pady=(8, 0))
+        btns = ttk.Frame(body)
+        btns.grid(row=4, column=0, columnspan=2, sticky="e", pady=(14, 0))
+        ttk.Button(btns, text="Annulla", command=self.destroy).pack(side="right")
+        ttk.Button(btns, text="Crea", style="Save.TButton", command=self.ok).pack(
+            side="right", padx=(0, 8))
+        self.bind("<Return>", lambda ev: self.ok())
+
+    def ok(self):
+        per = next((k for k, t in CAMPI_PER if t == self.v_per.get()), "")
+        tipo = next((k for k, t in CAMPI_TIPI if t == self.v_tipo.get()), "testo")
+        if self.on_ok(per, self.v_nome.get(), tipo):
+            self.destroy()
+
+
+class CampiDialog(ModalDialog):
+    """«Campi tuoi»: i campi in più che aggiungi tu a persone, apparecchi della dotazione e interventi.
+    Compaiono da soli nelle schede e nel modulo, e viaggiano nel file per il telefono."""
+
+    def __init__(self, app):
+        super().__init__(app, "Campi tuoi")
+        self.app = app
+        self.geometry("620x420")
+        outer = ttk.Frame(self, padding=14)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(outer, style="Hint.TLabel", wraplength=580, justify="left",
+                  text="Aggiungi qui i campi che ti servono (per esempio «Badge», «Data consegna»). "
+                       "Compaiono nelle schede e nel modulo dell'intervento e arrivano anche sul "
+                       "telefono con «Esporta dati per il telefono».").pack(anchor="w", pady=(0, 8))
+        bar = ttk.Frame(outer)
+        bar.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(bar, text="Chiudi", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="Nuovo campo…", style="Save.TButton", command=self.add).pack(side="left")
+        ttk.Button(bar, text="Rinomina…", command=self.rename).pack(side="left", padx=6)
+        ttk.Button(bar, text="Togli", command=self.remove).pack(side="left")
+        self.lbl = ttk.Label(outer, style="Hint.TLabel", wraplength=580, justify="left")
+        self.lbl.pack(side="bottom", anchor="w")
+        self.tree = ttk.Treeview(outer, columns=("per", "tipo"), show="headings", selectmode="browse")
+        self.tree.heading("per", text="Serve per")
+        self.tree.heading("tipo", text="Tipo")
+        self.tree.column("per", width=230)
+        self.tree.column("tipo", width=100)
+        self.tree.configure(show="tree headings")
+        self.tree.heading("#0", text="Nome del campo")
+        self.tree.column("#0", width=230)
+        self.tree.pack(fill="both", expand=True)
+        self.fill()
+
+    def fill(self):
+        self.tree.delete(*self.tree.get_children())
+        per_t, tipo_t = dict(CAMPI_PER), dict(CAMPI_TIPI)
+        for d in self.app.db.campi():
+            self.tree.insert("", "end", iid=d["id"], text=d["nome"],
+                             values=(per_t.get(d["per"], d["per"]), tipo_t.get(d["tipo"], d["tipo"])))
+        if not self.tree.get_children():
+            self.lbl.configure(text="Non hai ancora creato nessun campo.")
+        else:
+            self.lbl.configure(text="")
+
+    def _scelto(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showinfo(APP_NAME, "Seleziona prima un campo.", parent=self)
+            return None
+        return next((d for d in self.app.db.campi() if d["id"] == sel[0]), None)
+
+    def add(self):
+        def ok(per, nome, tipo):
+            try:
+                self.app.db.campo_add(per, nome, tipo)
+            except ValueError as e:
+                messagebox.showwarning(APP_NAME, str(e), parent=self)
+                return False
+            self.app.refresh_campi()
+            self.fill()
+            return True
+        CampoNuovoDialog(self, ok)
+
+    def rename(self):
+        d = self._scelto()
+        if not d:
+            return
+
+        def ok(testo):
+            try:
+                self.app.db.campo_rename(d["id"], testo)
+            except ValueError as e:
+                messagebox.showwarning(APP_NAME, str(e), parent=self)
+                return False
+            self.app.refresh_campi()
+            self.fill()
+            return True
+        TextPromptDialog(self, "Rinomina campo", "Nuovo nome del campo «%s»" % d["nome"],
+                         value=d["nome"], on_ok=ok,
+                         hint="I valori già scritti restano: cambia solo il nome.")
+
+    def remove(self):
+        d = self._scelto()
+        if not d:
+            return
+        n = self.app.db.campo_usi(d["id"])
+        usati = n["persone"] + n["interventi"] + n["apparecchi"]
+        msg = "Togliere il campo «%s»?" % d["nome"]
+        if usati:
+            msg += ("\n\nHa dei valori scritti (%d persone, %d apparecchi, %d interventi). "
+                    "I valori restano salvati ma non si vedono più." % (
+                        n["persone"], n["apparecchi"], n["interventi"]))
+        if messagebox.askyesno(APP_NAME, msg, parent=self):
+            self.app.db.campo_remove(d["id"])
+            self.app.refresh_campi()
+            self.fill()
+
+
+def chiedi_testo(parent, titolo, testo, segreto=False):
+    """Una riga da scrivere (password, codice di recupero). Ritorna il testo o None se annulla."""
+    from tkinter import simpledialog
+    return simpledialog.askstring(titolo, testo, parent=parent, show="\u2022" if segreto else "")
+
+
+class LoginDialog(tk.Toplevel):
+    """Accesso: la password per aprire il programma. Non è «transient» perché la finestra
+    principale è nascosta finché non entri."""
+
+    def __init__(self, parent, sec):
+        super().__init__(parent)
+        self.sec = sec
+        self.password = None            # la password scritta, se è giusta
+        self.reset = False              # True se hai tolto la password col codice di recupero
+        self.errori = 0
+        self._bloccato = False
+        self.title("%s - Accesso" % APP_NAME)
+        self.configure(bg=LIGHT)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self.esci)
+        body = ttk.Frame(self, padding=22)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=APP_NAME, font=("Segoe UI", 15, "bold")).pack(anchor="w")
+        ttk.Label(body, text="Scrivi la password per aprire il programma.").pack(
+            anchor="w", pady=(8, 8))
+        self.var = tk.StringVar()
+        self.entry = ttk.Entry(body, textvariable=self.var, show="\u2022", width=34)
+        self.entry.pack(fill="x")
+        self.entry.focus_set()
+        self.msg = ttk.Label(body, text="", foreground="#b00020", wraplength=330, justify="left")
+        self.msg.pack(anchor="w", pady=(8, 0))
+        btns = ttk.Frame(body)
+        btns.pack(fill="x", pady=(14, 0))
+        ttk.Button(btns, text="Esci", command=self.esci).pack(side="right")
+        self.btn_entra = ttk.Button(btns, text="Entra", style="Save.TButton", command=self.entra)
+        self.btn_entra.pack(side="right", padx=(0, 8))
+        ttk.Button(btns, text="Password dimenticata…", command=self.dimenticata).pack(side="left")
+        self.bind("<Return>", lambda e: self.entra())
+        try:
+            self.update_idletasks()
+            w, h = 420, 220
+            x = (self.winfo_screenwidth() - w) // 2
+            y = (self.winfo_screenheight() - h) // 3
+            self.geometry("%dx%d+%d+%d" % (w, h, x, y))
+            self.lift()
+            self.attributes("-topmost", True)
+            self.focus_force()
+            self.grab_set()
+        except tk.TclError:
+            pass
+
+    def entra(self):
+        if self._bloccato:
+            return
+        scritta = self.var.get()
+        if self.sec.verifica(scritta):
+            self.password = scritta
+            self.destroy()
+            return
+        self.errori += 1
+        self.var.set("")
+        secondi = SEC.attesa(self.errori)
+        if secondi:
+            self._attendi(secondi)
+        else:
+            self.msg.configure(text="Password sbagliata.")
+
+    def _attendi(self, secondi):
+        self._bloccato = True
+        self.msg.configure(text="Password sbagliata. Riprova tra %d secondi." % secondi)
+        self.after(secondi * 1000, self._sblocca)
+
+    def _sblocca(self):
+        self._bloccato = False
+        self.msg.configure(text="Puoi riprovare.")
+
+    def dimenticata(self):
+        codice = chiedi_testo(self, "Password dimenticata",
+                              "Scrivi il codice di recupero (20 caratteri, ti è stato mostrato\n"
+                              "quando hai messo la password):")
+        if codice is None:
+            return
+        if self.sec.reset_con_recupero(codice):
+            self.reset = True
+            self.destroy()
+        else:
+            self.errori += 1
+            messagebox.showwarning(APP_NAME, "Il codice di recupero non è giusto.", parent=self)
+
+    def esci(self):
+        self.password = None
+        self.destroy()
+
+
+class CodiceRecuperoDialog(ModalDialog):
+    """Mostra UNA volta il codice di recupero della password."""
+
+    def __init__(self, parent, codice):
+        super().__init__(parent, "Codice di recupero")
+        self.resizable(False, False)
+        self.codice = codice
+        body = ttk.Frame(self, padding=20)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="Scrivi questo codice su un foglio e conservalo.",
+                  font=("Segoe UI", 11, "bold")).pack(anchor="w")
+        ttk.Label(body, style="Hint.TLabel", wraplength=420, justify="left",
+                  text="Serve solo se dimentichi la password: con questo codice togli la password "
+                       "(i tuoi dati restano). Non viene mostrato di nuovo. Non apre i file di "
+                       "scambio protetti con la vecchia password.").pack(anchor="w", pady=(6, 12))
+        tk.Label(body, text=codice, font=("Consolas", 20, "bold"), fg=NAVY, bg=WHITE,
+                 padx=16, pady=10, relief="solid", bd=1).pack(fill="x")
+        self.lbl = ttk.Label(body, text="", style="Hint.TLabel")
+        self.lbl.pack(anchor="w", pady=(6, 0))
+        btns = ttk.Frame(body)
+        btns.pack(fill="x", pady=(14, 0))
+        ttk.Button(btns, text="Ho scritto il codice", style="Save.TButton",
+                   command=self.destroy).pack(side="right")
+        ttk.Button(btns, text="Copia", command=self.copia).pack(side="right", padx=(0, 8))
+
+    def copia(self):
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(self.codice)
+            self.lbl.configure(text="Copiato. Incollalo in un posto sicuro, non in un file del PC.")
+        except tk.TclError:
+            self.lbl.configure(text="Copia non riuscita: scrivilo a mano.")
+
+
+class SicurezzaDialog(ModalDialog):
+    """Password e sicurezza: metti, cambia o togli la password; codice di recupero; file protetti."""
+
+    def __init__(self, app):
+        super().__init__(app, "Password e sicurezza")
+        self.app = app
+        self.resizable(False, False)
+        self.body = ttk.Frame(self, padding=18)
+        self.body.pack(fill="both", expand=True)
+        self.v_file = tk.BooleanVar(value=False)
+        self.refresh()
+
+    def refresh(self):
+        for w in self.body.winfo_children():
+            w.destroy()
+        app = self.app
+        attiva = app.sec_attiva()
+        ttk.Label(self.body, font=("Segoe UI", 11, "bold"),
+                  text="Password del programma: %s" % ("ATTIVA" if attiva else "non impostata")
+                  ).pack(anchor="w")
+        ttk.Label(self.body, style="Hint.TLabel", wraplength=470, justify="left",
+                  text="La password si chiede quando apri il programma. Blocca l'apertura, ma non "
+                       "cifra il database sul disco: per proteggere anche i file di Windows serve "
+                       "BitLocker.").pack(anchor="w", pady=(4, 10))
+        bar = ttk.Frame(self.body)
+        bar.pack(fill="x")
+        if attiva:
+            ttk.Button(bar, text="Cambia password…", command=lambda: self._do(app.sec_cambia)
+                       ).pack(side="left")
+            ttk.Button(bar, text="Nuovo codice di recupero…",
+                       command=lambda: self._do(app.sec_nuovo_recupero)).pack(side="left", padx=6)
+            ttk.Button(bar, text="Togli la password…", command=lambda: self._do(app.sec_togli)
+                       ).pack(side="left")
+        else:
+            ttk.Button(bar, text="Imposta una password…", style="Save.TButton",
+                       command=lambda: self._do(app.sec_imposta)).pack(side="left")
+        ttk.Separator(self.body).pack(fill="x", pady=14)
+        self.v_file.set(app.settings.get("file_protetti") == "1")
+        c = ttk.Checkbutton(self.body, text="Proteggi con la password i file di scambio col telefono",
+                            variable=self.v_file, command=self.cambia_file)
+        c.pack(anchor="w")
+        if not attiva:
+            ttk.Label(self.body, style="Hint.TLabel", text="Prima imposta una password.").pack(
+                anchor="w")
+            c.state(["disabled"])
+        elif SEC is None or not SEC.libreria_ok():
+            ttk.Label(self.body, style="Hint.TLabel", wraplength=470, justify="left",
+                      text="Manca la libreria «cryptography»: i file non si possono proteggere "
+                           "con questa copia del programma.").pack(anchor="w")
+        else:
+            ttk.Label(self.body, style="Hint.TLabel", wraplength=470, justify="left",
+                      text="Il file per il telefono si apre solo con la password. Sul telefono, in "
+                           "Scambio, scrivi la stessa password la prima volta: poi la ricorda "
+                           "(se vuoi).").pack(anchor="w")
+        ttk.Button(self.body, text="Chiudi", command=self.destroy).pack(anchor="e", pady=(16, 0))
+
+    def _do(self, azione):
+        azione()
+        self.refresh()
+
+    def cambia_file(self):
+        self.app.sec_file_protetti(self.v_file.get())
+        self.refresh()
+
+
 class UserDialog(ModalDialog):
     """Scheda di una persona: nome, ufficio, sede, dati della postazione e dotazione."""
 
@@ -5409,6 +6188,10 @@ class UserDialog(ModalDialog):
             if i == 0:
                 w.focus_set()
         nrow = len(self.FIELDS)
+        self.ef_p = ExtraFields(body, "persona")
+        self.ef_p.grid(row=nrow, column=0, columnspan=3, sticky="w")
+        self.ef_p.set(data.get("extra"))
+        nrow += 1
         self._build_dotazione(body, nrow, data.get("dotazione"))
         nrow += 1
         if user:
@@ -5457,6 +6240,8 @@ class UserDialog(ModalDialog):
             self.tree_d.column(col, width=w, anchor="w")
         self.tree_d.grid(row=0, column=0, columnspan=4, sticky="ew")
         self.tree_d.bind("<<TreeviewSelect>>", lambda e: self.dot_pick())
+        self.ef_a = ExtraFields(box, "apparato", titolo="Campi tuoi dell'apparecchio")
+        self.ef_a.grid(row=4, column=0, columnspan=4, sticky="w")
         ttk.Combobox(box, textvariable=self.v_dt, values=TIPI_DOTAZIONE_PERSONA, width=16).grid(
             row=1, column=0, sticky="w", pady=(6, 0))
         ttk.Entry(box, textvariable=self.v_dm, width=16).grid(row=1, column=1, sticky="w",
@@ -5486,6 +6271,7 @@ class UserDialog(ModalDialog):
         self.dot_idx = None
         for v in (self.v_dt, self.v_dm, self.v_ds):
             v.set("")
+        self.ef_a.clear()
         self.btn_dot.configure(text="Aggiungi alla dotazione")
 
     def dot_pick(self):
@@ -5497,11 +6283,16 @@ class UserDialog(ModalDialog):
         self.v_dt.set(r["tipo"])
         self.v_dm.set(r["modello"])
         self.v_ds.set(r["seriale"])
+        self.ef_a.set(r.get("extra"))
         self.btn_dot.configure(text="Salva la riga")
 
     def dot_add(self):
+        extra, err = self.ef_a.check()
+        if err:
+            messagebox.showwarning(APP_NAME, err, parent=self)
+            return
         rows = clean_dotazione([{"tipo": self.v_dt.get(), "modello": self.v_dm.get(),
-                                 "seriale": self.v_ds.get()}])
+                                 "seriale": self.v_ds.get(), "extra": extra}])
         if not rows:
             messagebox.showinfo(APP_NAME, "Scrivi almeno il tipo, il modello o il seriale "
                                           "dell'apparecchio.", parent=self)
@@ -5524,8 +6315,17 @@ class UserDialog(ModalDialog):
 
     def save(self):
         data = {k: v.get() for k, v in self.vars.items()}
+        extra_p, err = self.ef_p.check()
+        if err:
+            messagebox.showwarning(APP_NAME, err, parent=self)
+            return
+        data["extra"] = extra_p
+        extra_a, err = self.ef_a.check()
+        if err:
+            messagebox.showwarning(APP_NAME, err, parent=self)
+            return
         pending = clean_dotazione([{"tipo": self.v_dt.get(), "modello": self.v_dm.get(),
-                                    "seriale": self.v_ds.get()}])
+                                    "seriale": self.v_ds.get(), "extra": extra_a}])
         dot = list(self.dotazione)
         if pending and self.dot_idx is None:      # riga scritta ma non ancora aggiunta: non si perde
             dot += pending
@@ -5537,13 +6337,13 @@ class UserDialog(ModalDialog):
 
 
 class BuildingDialog(ModalDialog):
-    def __init__(self, parent, building, sedi, on_save):
+    def __init__(self, parent, building, sedi, on_save, sede=""):
         super().__init__(parent, "Nuovo edificio" if building is None else "Modifica edificio")
         self.resizable(False, False)
         self.on_save = on_save
         b = building or {}
         self.v_nome = tk.StringVar(value=b.get("nome", ""))
-        self.v_sede = tk.StringVar(value=b.get("sede", ""))
+        self.v_sede = tk.StringVar(value=b.get("sede", sede))
         self.v_min = tk.StringVar(value=str(b.get("piano_min", 0)))
         self.v_max = tk.StringVar(value=str(b.get("piano_max", 5)))
         body = ttk.Frame(self, padding=16)
@@ -5586,6 +6386,207 @@ class BuildingDialog(ModalDialog):
                 "piano_min": pmin, "piano_max": pmax}
         if self.on_save(data):
             self.destroy()
+
+
+class TextPromptDialog(ModalDialog):
+    """Una riga di testo da scrivere (nome di una sede, di un campo...). on_ok(testo) deve
+    restituire True per chiudere la finestra, False per lasciarla aperta."""
+
+    def __init__(self, parent, title, label, value="", on_ok=None, hint=""):
+        super().__init__(parent, title)
+        self.resizable(False, False)
+        self.on_ok = on_ok
+        self.var = tk.StringVar(value=value)
+        body = ttk.Frame(self, padding=16)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=label).pack(anchor="w")
+        e = ttk.Entry(body, textvariable=self.var, width=44)
+        e.pack(fill="x", pady=(6, 0))
+        e.focus_set()
+        e.select_range(0, "end")
+        if hint:
+            ttk.Label(body, text=hint, style="Hint.TLabel", wraplength=380, justify="left").pack(
+                anchor="w", pady=(8, 0))
+        btns = ttk.Frame(body)
+        btns.pack(fill="x", pady=(14, 0))
+        ttk.Button(btns, text="Annulla", command=self.destroy).pack(side="right")
+        ttk.Button(btns, text="OK", style="Save.TButton", command=self.ok).pack(
+            side="right", padx=(0, 8))
+        self.bind("<Return>", lambda ev: self.ok())
+
+    def ok(self):
+        if self.on_ok is None or self.on_ok(self.var.get()):
+            self.destroy()
+
+
+class SediDialog(ModalDialog):
+    """Sedi e piani: aggiungi, rinomina o togli le sedi; per la sede scelta vedi i suoi edifici e i
+    piani di ciascuno e li cambi. Niente da modificare nel codice."""
+
+    def __init__(self, app):
+        super().__init__(app, "Sedi e piani")
+        self.app = app
+        self.geometry("920x%d" % min(560, max(420, self.winfo_screenheight() - 160)))
+        outer = ttk.Frame(self, padding=14)
+        outer.pack(fill="both", expand=True)
+        bottom = ttk.Frame(outer)
+        bottom.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(bottom, text="Chiudi", command=self.destroy).pack(side="right")
+        self.lbl = ttk.Label(bottom, style="Hint.TLabel", wraplength=700, justify="left")
+        self.lbl.pack(side="left")
+        left = ttk.LabelFrame(outer, text=" Sedi ", padding=8)
+        left.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        right = ttk.LabelFrame(outer, text=" Edifici e piani della sede scelta ", padding=8)
+        right.pack(side="left", fill="both", expand=True)
+        # sedi
+        lb = ttk.Frame(left)
+        lb.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(lb, text="Aggiungi sede…", command=self.add_sede).pack(side="left")
+        ttk.Button(lb, text="Rinomina…", command=self.rename_sede).pack(side="left", padx=6)
+        ttk.Button(lb, text="Togli", command=self.remove_sede).pack(side="left")
+        self.t_sedi = ttk.Treeview(left, columns=("p", "i", "e"), show="headings", selectmode="browse")
+        for c, t, w in (("p", "Persone", 70), ("i", "Interventi", 80), ("e", "Edifici", 60)):
+            self.t_sedi.heading(c, text=t)
+            self.t_sedi.column(c, width=w, anchor="e", stretch=False)
+        self.t_sedi["displaycolumns"] = ("p", "i", "e")
+        self.t_sedi.configure(show="tree headings")
+        self.t_sedi.heading("#0", text="Sede")
+        self.t_sedi.column("#0", width=170)
+        self.t_sedi.pack(fill="both", expand=True)
+        self.t_sedi.bind("<<TreeviewSelect>>", lambda e: self.fill_edifici())
+        # edifici
+        rb = ttk.Frame(right)
+        rb.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(rb, text="Nuovo edificio…", command=self.new_edificio).pack(side="left")
+        ttk.Button(rb, text="Modifica edificio e piani…", command=self.edit_edificio).pack(
+            side="left", padx=6)
+        ttk.Button(rb, text="Elimina", command=self.delete_edificio).pack(side="left")
+        self.t_ed = ttk.Treeview(right, columns=("piani",), show="tree headings", selectmode="browse")
+        self.t_ed.heading("#0", text="Edificio")
+        self.t_ed.heading("piani", text="Piani")
+        self.t_ed.column("#0", width=230)
+        self.t_ed.column("piani", width=190, stretch=False)
+        self.t_ed.pack(fill="both", expand=True)
+        self.t_ed.bind("<Double-1>", lambda e: self.edit_edificio())
+        self.fill()
+
+    # --- sedi ---
+    def fill(self, select=None):
+        keep = select or self.sede_scelta()
+        self.t_sedi.delete(*self.t_sedi.get_children())
+        for d in self.app.db.sedi_dettaglio():
+            self.t_sedi.insert("", "end", iid=d["nome"], text=d["nome"],
+                               values=(d["persone"], d["interventi"], d["edifici"]))
+        if keep and self.t_sedi.exists(keep):
+            self.t_sedi.selection_set(keep)
+            self.t_sedi.see(keep)
+        self.fill_edifici()
+
+    def sede_scelta(self):
+        sel = self.t_sedi.selection()
+        return sel[0] if sel else None
+
+    def _after_change(self, select=None):
+        self.app.refresh_users()
+        self.fill(select)
+
+    def add_sede(self):
+        def ok(testo):
+            try:
+                nome = self.app.db.sede_add(testo)
+            except ValueError as e:
+                messagebox.showwarning(APP_NAME, str(e), parent=self)
+                return False
+            self._after_change(nome)
+            return True
+        TextPromptDialog(self, "Aggiungi sede", "Nome della nuova sede", on_ok=ok)
+
+    def rename_sede(self):
+        vecchio = self.sede_scelta()
+        if not vecchio:
+            messagebox.showinfo(APP_NAME, "Seleziona prima una sede.", parent=self)
+            return
+
+        def ok(testo):
+            nuovo = " ".join(testo.split())
+            if not nuovo:
+                messagebox.showwarning(APP_NAME, "Scrivi il nuovo nome della sede.", parent=self)
+                return False
+            esiste = any(x.casefold() == nuovo.casefold() for x in self.app.db.sedi())
+            if esiste and nuovo.casefold() != vecchio.casefold():
+                if not messagebox.askyesno(
+                        APP_NAME, "La sede «%s» c'è già.\n\nVuoi unire «%s» a «%s»? Persone, "
+                                  "interventi ed edifici passano a «%s»." % (nuovo, vecchio, nuovo, nuovo),
+                        parent=self):
+                    return False
+            try:
+                r = self.app.db.sede_rename(vecchio, nuovo)
+            except ValueError as e:
+                messagebox.showwarning(APP_NAME, str(e), parent=self)
+                return False
+            self._after_change(nuovo if not r["uniti"] else None)
+            self.lbl.configure(text="Fatto: %d persone, %d interventi, %d edifici aggiornati. "
+                                    "Al prossimo «Esporta dati per il telefono» arriva anche sul telefono."
+                                    % (r["persone"], r["interventi"], r["edifici"]))
+            return True
+        TextPromptDialog(self, "Rinomina sede", "Nuovo nome della sede «%s»" % vecchio,
+                         value=vecchio, on_ok=ok,
+                         hint="Se scrivi il nome di un'altra sede, le due si uniscono.")
+
+    def remove_sede(self):
+        nome = self.sede_scelta()
+        if not nome:
+            messagebox.showinfo(APP_NAME, "Seleziona prima una sede.", parent=self)
+            return
+        try:
+            if not messagebox.askyesno(APP_NAME, "Togliere la sede «%s» dall'elenco?" % nome,
+                                       parent=self):
+                return
+            self.app.db.sede_remove(nome)
+        except ValueError as e:
+            messagebox.showwarning(APP_NAME, str(e), parent=self)
+            return
+        self._after_change()
+
+    # --- edifici ---
+    def fill_edifici(self):
+        self.t_ed.delete(*self.t_ed.get_children())
+        sede = self.sede_scelta()
+        if not sede:
+            return
+        for b in self.app.db.edifici():
+            if (b["sede"] or "").casefold() == sede.casefold():
+                self.t_ed.insert("", "end", iid=str(b["id"]), text=b["nome"],
+                                 values=("da %s a %s" % (floor_label(b["piano_min"]),
+                                                         floor_label(b["piano_max"])),))
+
+    def _edificio(self):
+        sel = self.t_ed.selection()
+        if not sel:
+            messagebox.showinfo(APP_NAME, "Seleziona prima un edificio.", parent=self)
+            return None
+        return next((b for b in self.app.db.edifici() if str(b["id"]) == sel[0]), None)
+
+    def new_edificio(self):
+        sede = self.sede_scelta() or ""
+        BuildingDialog(self, None, self.app.sedi_cache,
+                       lambda data: self._saved(self.app.save_building(None, data)), sede=sede)
+
+    def edit_edificio(self):
+        b = self._edificio()
+        if b:
+            BuildingDialog(self, b, self.app.sedi_cache,
+                           lambda data: self._saved(self.app.save_building(b, data)))
+
+    def delete_edificio(self):
+        b = self._edificio()
+        if b and self.app.delete_building_obj(b):
+            self.fill()
+
+    def _saved(self, ok):
+        if ok:
+            self.fill()
+        return ok
 
 
 class MergePrintersDialog(ModalDialog):
@@ -6371,14 +7372,14 @@ class UserExportDialog(ModalDialog):
         super().__init__(parent, "Esporta dati utenti")
         self.resizable(False, False)
         self.on_export = on_export
-        self.vars = {c[0]: tk.BooleanVar(value=c[2]) for c in USER_COLUMNS}
+        self.vars = {c[0]: tk.BooleanVar(value=c[2]) for c in user_columns()}
         body = ttk.Frame(self, padding=16)
         body.pack(fill="both", expand=True)
         ttk.Label(body, text="Quali dati vuoi estrarre?", font=("Segoe UI", 11, "bold")).pack(
             anchor="w")
         ttk.Label(body, style="Hint.TLabel", wraplength=380, justify="left",
                   text="Utenti inclusi: %d (%s)" % (count, scope)).pack(anchor="w", pady=(2, 8))
-        for key, title, _, _, _ in USER_COLUMNS:
+        for key, title, _, _, _ in user_columns():
             ttk.Checkbutton(body, text=title, variable=self.vars[key]).pack(anchor="w", pady=2)
         btns = ttk.Frame(body)
         btns.pack(fill="x", pady=(14, 0))
@@ -8919,6 +9920,395 @@ class SerieVerbaliDialog(ModalDialog):
             self.destroy()
 
 
+class SimilarUserDialog(ModalDialog):
+    """Una persona nuova che somiglia a una già in lista: scegli se è lei o un'altra persona.
+    Dopo la chiusura, .result è ("usa", persona), ("nuova", None) oppure ("annulla", None)."""
+
+    def __init__(self, parent, nome, similar):
+        super().__init__(parent, "Questa persona è già in lista?")
+        self.resizable(False, False)
+        self.result = ("annulla", None)
+        self.similar = similar[:5]
+        body = ttk.Frame(self, padding=16)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, wraplength=560, justify="left", text=(
+            "«%s» somiglia a %s già in lista. Per non avere persone doppie, scegli:"
+            % (nome, "una persona" if len(self.similar) == 1 else "queste persone"))).pack(anchor="w")
+        self.var = tk.StringVar(value="0" if self.similar[0]["sure"] else "nuova")
+        for i, sim in enumerate(self.similar):
+            u = sim["user"]
+            bits = []
+            if u.get("matricola"):
+                bits.append("matr. %s" % u["matricola"])
+            if u.get("n"):
+                bits.append("%d interventi" % u["n"])
+            if u.get("sede"):
+                bits.append(u["sede"])
+            ttk.Radiobutton(
+                body, variable=self.var, value=str(i),
+                text="È lei: uso «%s»%s   (%s)" % (u["nome"], ("  [%s]" % ", ".join(bits)) if bits else "",
+                                                   sim["why"])).pack(anchor="w", pady=(10, 0))
+        ttk.Radiobutton(body, variable=self.var, value="nuova",
+                        text="È un'altra persona: creo «%s»" % nome).pack(anchor="w", pady=(10, 0))
+        btns = ttk.Frame(body)
+        btns.pack(fill="x", pady=(16, 0))
+        ttk.Button(btns, text="Annulla", command=self.destroy).pack(side="right")
+        ttk.Button(btns, text="Continua", style="Save.TButton", command=self.ok).pack(
+            side="right", padx=(0, 8))
+        self.bind("<Return>", lambda e: self.ok())
+
+    def ok(self):
+        v = self.var.get()
+        self.result = ("nuova", None) if v == "nuova" else ("usa", self.similar[int(v)]["user"])
+        self.destroy()
+
+
+class LinkDialog(ModalDialog):
+    """Collegamenti rapidi: l'indirizzo di ServiceNow e fino a 8 pulsanti (SharePoint, portale Konica…).
+    Gli indirizzi li scrivi tu: nel programma non ce n'è nessuno. Qui non si scrive nessuna password."""
+
+    def __init__(self, app, cfg, on_save):
+        super().__init__(app, "Collegamenti rapidi")
+        self.app = app
+        self.on_save = on_save
+        self.geometry("780x580")
+        bold = ("Segoe UI", 10, "bold")
+        outer = ttk.Frame(self, padding=16)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(outer, style="Hint.TLabel", wraplength=740, justify="left",
+                  text="Scrivi qui gli indirizzi dei siti che usi di più: diventano pulsanti in alto nella "
+                       "finestra. NON scrivere nessuna password: i siti si aprono nel browser e ci accedi tu, "
+                       "come sempre. L'indirizzo di ServiceNow serve anche per aprire un ticket dal suo "
+                       "numero (INC…).").pack(anchor="w")
+        box = ttk.Frame(outer)
+        box.pack(fill="x", pady=(12, 0))
+        box.columnconfigure(1, weight=1)
+        ttk.Label(box, text="Indirizzo di ServiceNow", font=bold).grid(
+            row=0, column=0, sticky="w", pady=4, padx=(0, 12))
+        self.var_sn = tk.StringVar(value=cfg.get("servicenow", ""))
+        ttk.Entry(box, textvariable=self.var_sn).grid(row=0, column=1, sticky="ew", pady=4)
+        ttk.Label(box, style="Hint.TLabel", wraplength=520, justify="left",
+                  text="Basta l'indirizzo del sito. Se il tuo ServiceNow ha un indirizzo speciale per i ticket, "
+                       "scrivilo mettendo {INC} dove va il numero.").grid(row=1, column=1, sticky="w")
+        ttk.Label(box, text="Nome del pulsante", font=bold).grid(row=2, column=0, sticky="w", pady=(14, 4))
+        ttk.Label(box, text="Indirizzo", font=bold).grid(row=2, column=1, sticky="w", pady=(14, 4))
+        self.rows = []
+        lista = list(cfg.get("lista") or [])
+        for i in range(RP.MAX_LINK):
+            x = lista[i] if i < len(lista) else {"nome": "", "url": ""}
+            vn, vu = tk.StringVar(value=x["nome"]), tk.StringVar(value=x["url"])
+            ttk.Entry(box, textvariable=vn, width=26).grid(row=3 + i, column=0, sticky="w", pady=2,
+                                                          padx=(0, 12))
+            ttk.Entry(box, textvariable=vu).grid(row=3 + i, column=1, sticky="ew", pady=2)
+            self.rows.append((vn, vu))
+        bar = ttk.Frame(outer)
+        bar.pack(side="bottom", fill="x", pady=(12, 0))
+        ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="Salva", style="Save.TButton", command=self.save).pack(side="right", padx=(0, 8))
+
+    def _errore(self, testo):
+        messagebox.showwarning(APP_NAME, testo, parent=self)
+
+    def save(self):
+        sn_txt = self.var_sn.get().strip()
+        sn = RP.pulisci_url(sn_txt)
+        if sn_txt and not sn:
+            self._errore("L'indirizzo di ServiceNow non va bene.\n\nDeve essere un indirizzo web (per esempio "
+                         "https://nome-del-sito.it), senza nome utente e password.")
+            return
+        lista = []
+        for vn, vu in self.rows:
+            nome = " ".join(vn.get().split())
+            url_txt = vu.get().strip()
+            if not nome and not url_txt:
+                continue
+            if not nome:
+                self._errore("Manca il nome del pulsante per l'indirizzo «%s»." % url_txt)
+                return
+            url = RP.pulisci_url(url_txt)
+            if url_txt and not url:
+                self._errore("L'indirizzo di «%s» non va bene.\n\nDeve essere un indirizzo web (per esempio "
+                             "https://sito.it/pagina), senza nome utente e password." % nome)
+                return
+            lista.append({"nome": nome, "url": url})
+        self.on_save(RP.pulisci_link({"servicenow": sn, "lista": lista, "modificato": now_utc_iso()}))
+        self.destroy()
+
+
+class FraseDialog(ModalDialog):
+    """Una frase pronta: la scritta del pulsante e il testo che scrive."""
+
+    def __init__(self, parent, titolo, t, x, on_ok):
+        super().__init__(parent, titolo)
+        self.on_ok = on_ok
+        self.geometry("580x300")
+        body = ttk.Frame(self, padding=16)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="Scritta sul pulsante (breve)").pack(anchor="w")
+        self.var_t = tk.StringVar(value=t)
+        e = ttk.Entry(body, textvariable=self.var_t)
+        e.pack(fill="x", pady=(2, 10))
+        e.focus_set()
+        ttk.Label(body, text="Testo che viene scritto").pack(anchor="w")
+        self.txt = make_text(body, 4)
+        self.txt.pack(fill="x", pady=(2, 0))
+        self.txt.insert("1.0", x)
+        bar = ttk.Frame(body)
+        bar.pack(side="bottom", fill="x", pady=(12, 0))
+        ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="OK", style="Save.TButton", command=self.ok).pack(side="right", padx=(0, 8))
+
+    def ok(self):
+        testo = " ".join(self.txt.get("1.0", "end").split())
+        if not testo:
+            messagebox.showwarning(APP_NAME, "Scrivi il testo della frase.", parent=self)
+            return
+        if self.on_ok(" ".join(self.var_t.get().split()), testo) is not False:
+            self.destroy()
+
+
+class FrasiDialog(ModalDialog):
+    """Frasi pronte: i pulsanti sotto «Per cosa mi hanno chiamato» e «Come ho risolto». Le cambi come vuoi
+    (fino a 20 per elenco); PC e telefono si scambiano l'elenco modificato per ultimo."""
+    TITOLI = (("richieste", "Per cosa mi hanno chiamato"), ("soluzioni", "Come ho risolto"))
+
+    def __init__(self, app, cfg, on_save):
+        super().__init__(app, "Frasi pronte")
+        self.app = app
+        self.on_save = on_save
+        self.geometry("840x580")
+        self.liste = {k: [dict(v) for v in cfg.get(k, [])] for k, _ in self.TITOLI}
+        self.trees = {}
+        outer = ttk.Frame(self, padding=14)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(outer, style="Hint.TLabel", wraplength=800, justify="left",
+                  text="Sono i pulsanti che trovi sotto le caselle del nuovo intervento: un tocco e la frase "
+                       "viene scritta (senza ripetere quello che c'è già). Cambiale come vuoi.").pack(
+            anchor="w", pady=(0, 8))
+        bar = ttk.Frame(outer)
+        bar.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="Salva", style="Save.TButton", command=self.save).pack(side="right", padx=(0, 8))
+        nb = ttk.Notebook(outer)
+        nb.pack(fill="both", expand=True)
+        for chiave, titolo in self.TITOLI:
+            page = ttk.Frame(nb, padding=10)
+            nb.add(page, text=titolo)
+            btns = ttk.Frame(page)
+            btns.pack(side="bottom", fill="x", pady=(8, 0))
+            ttk.Button(btns, text="Aggiungi…", style="Save.TButton",
+                       command=lambda k=chiave: self.aggiungi(k)).pack(side="left")
+            ttk.Button(btns, text="Modifica…", command=lambda k=chiave: self.modifica(k)).pack(
+                side="left", padx=6)
+            ttk.Button(btns, text="Su", command=lambda k=chiave: self.sposta(k, -1)).pack(side="left")
+            ttk.Button(btns, text="Giù", command=lambda k=chiave: self.sposta(k, 1)).pack(
+                side="left", padx=6)
+            ttk.Button(btns, text="Togli", command=lambda k=chiave: self.togli(k)).pack(side="left")
+            ttk.Button(btns, text="Rimetti quelle di partenza",
+                       command=lambda k=chiave: self.rimetti(k)).pack(side="right")
+            tree = ttk.Treeview(page, columns=("x",), show="tree headings", selectmode="browse")
+            tree.heading("#0", text="Pulsante")
+            tree.heading("x", text="Testo che scrive")
+            tree.column("#0", width=210, stretch=False)
+            tree.column("x", width=540)
+            tree.pack(fill="both", expand=True)
+            tree.bind("<Double-1>", lambda e, k=chiave: self.modifica(k))
+            self.trees[chiave] = tree
+        self.riempi()
+
+    def riempi(self, chiave=None, scelto=None):
+        for k, tree in self.trees.items():
+            if chiave and k != chiave:
+                continue
+            tree.delete(*tree.get_children())
+            for n, v in enumerate(self.liste[k]):
+                tree.insert("", "end", iid=str(n), text=v["t"], values=(v["x"],))
+            if scelto is not None and 0 <= scelto < len(self.liste[k]):
+                tree.selection_set(str(scelto))
+
+    @staticmethod
+    def _pulita(t, x):
+        """La frase pulita (titolo di una riga, testo di una riga, lunghezze massime) o None se è vuota."""
+        d = RP.pulisci_frasi({"richieste": [{"t": t, "x": x}], "soluzioni": []})["richieste"]
+        return d[0] if d else None
+
+    def _indice(self, chiave):
+        sel = self.trees[chiave].selection()
+        if not sel:
+            messagebox.showinfo(APP_NAME, "Seleziona prima una frase.", parent=self)
+            return None
+        return int(sel[0])
+
+    def aggiungi(self, chiave):
+        if len(self.liste[chiave]) >= RP.MAX_FRASI:
+            messagebox.showinfo(APP_NAME, "Puoi tenere al massimo %d frasi per elenco: togline una."
+                                % RP.MAX_FRASI, parent=self)
+            return
+        FraseDialog(self, "Nuova frase", "", "", lambda t, x: self.aggiungi_voce(chiave, t, x))
+
+    def aggiungi_voce(self, chiave, t, x):
+        v = self._pulita(t, x)
+        if not v or len(self.liste[chiave]) >= RP.MAX_FRASI:
+            return False
+        self.liste[chiave].append(v)
+        self.riempi(chiave, len(self.liste[chiave]) - 1)
+        return True
+
+    def modifica(self, chiave):
+        i = self._indice(chiave)
+        if i is None:
+            return
+        v = self.liste[chiave][i]
+        FraseDialog(self, "Modifica frase", v["t"], v["x"], lambda t, x: self.cambia_voce(chiave, i, t, x))
+
+    def cambia_voce(self, chiave, i, t, x):
+        v = self._pulita(t, x)
+        if not v:
+            return False
+        self.liste[chiave][i] = v
+        self.riempi(chiave, i)
+        return True
+
+    def togli(self, chiave):
+        i = self._indice(chiave)
+        if i is None:
+            return
+        del self.liste[chiave][i]
+        self.riempi(chiave, min(i, len(self.liste[chiave]) - 1))
+
+    def sposta(self, chiave, verso):
+        i = self._indice(chiave)
+        if i is None:
+            return
+        j = i + verso
+        if 0 <= j < len(self.liste[chiave]):
+            lst = self.liste[chiave]
+            lst[i], lst[j] = lst[j], lst[i]
+            self.riempi(chiave, j)
+
+    def rimetti(self, chiave):
+        if messagebox.askyesno(APP_NAME, "Rimettere le frasi di partenza in questo elenco?\n\nQuelle che hai "
+                                         "scritto tu in questo elenco si perdono.", parent=self):
+            self.liste[chiave] = [dict(v) for v in RP.pulisci_frasi(None)[chiave]]
+            self.riempi(chiave)
+
+    def save(self):
+        cfg = {"richieste": self.liste["richieste"], "soluzioni": self.liste["soluzioni"],
+               "modificato": now_utc_iso()}
+        self.on_save(RP.pulisci_frasi(cfg))
+        self.destroy()
+
+
+class ControlloDatiDialog(ModalDialog):
+    """Cosa manca o non torna negli archivi: persone senza seriale/IMEI/stanza, seriali doppi,
+    interventi senza ticket. Solo un elenco per sistemare con calma: non cambia niente da solo.
+    Doppio clic su una persona = apre la sua scheda."""
+
+    def __init__(self, app):
+        super().__init__(app, "Controllo dati")
+        self.app = app
+        self.geometry("900x%d" % min(720, max(460, self.winfo_screenheight() - 140)))
+        outer = ttk.Frame(self)
+        outer.pack(fill="both", expand=True)
+        self.lbl = ttk.Label(outer, padding=(16, 12, 16, 4), wraplength=860, justify="left")
+        self.lbl.pack(fill="x")
+        bar = ttk.Frame(outer, padding=(16, 10))
+        bar.pack(side="bottom", fill="x")
+        ttk.Button(bar, text="Chiudi", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="Aggiorna", command=self.fill).pack(side="right", padx=(0, 8))
+        self.btn_card = ttk.Button(bar, text="Apri la scheda della persona", style="Save.TButton",
+                                   command=self.open_card)
+        self.btn_card.pack(side="left")
+        bar2 = ttk.Frame(outer, padding=(16, 0, 16, 0))
+        bar2.pack(side="bottom", fill="x")
+        self.btn_ticket = ttk.Button(bar2, text="Mostra nel Registro gli interventi senza ticket",
+                                     command=self.show_no_ticket)
+        self.btn_ticket.pack(side="left")
+        self.btn_tk_doppio = ttk.Button(bar2, text="Mostra nel Registro il ticket scelto",
+                                        command=self.show_ticket_doppio)
+        self.btn_tk_doppio.pack(side="left", padx=(8, 0))
+        self.btn_dup = ttk.Button(bar, text="Persone doppie…", command=self.open_doubles)
+        self.btn_dup.pack(side="left", padx=(8, 0))
+        box = ttk.Frame(outer, padding=(16, 0, 16, 0))
+        box.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(box, columns=("dett",), show="tree headings", selectmode="browse")
+        self.tree.heading("#0", text="Cosa controllare")
+        self.tree.heading("dett", text="Dettaglio")
+        self.tree.column("#0", width=330, stretch=False)
+        self.tree.column("dett", width=500)
+        sb = ttk.Scrollbar(box, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.tree.tag_configure("sez", font=("Segoe UI", 10, "bold"), foreground=NAVY)
+        self.tree.bind("<Double-1>", lambda e: self.double_click())
+        self.fill()
+
+    def double_click(self):
+        sel = self.tree.selection()
+        if sel and sel[0].startswith("t:"):
+            self.show_ticket_doppio()
+        else:
+            self.open_card()
+
+    def fill(self):
+        self.tree.delete(*self.tree.get_children())
+        sezioni, n_dup = self.app.controllo_dati_sezioni()
+        tot = 0
+        for sez in sezioni:
+            tot += len(sez["voci"])
+            nodo = self.tree.insert("", "end", text="%s  (%d)" % (sez["titolo"], len(sez["voci"])),
+                                    values=(sez["spiega"],), open=True, tags=("sez",))
+            for n, v in enumerate(sez["voci"]):
+                if sez["chiave"] == "senza_ticket":
+                    iid = "i:%s:%d" % (v["rif"], n)
+                elif sez["chiave"] == "ticket_doppio":
+                    iid = "t:%s:%d" % (v["testo"], n)           # il numero del ticket
+                else:
+                    iid = "u:%s:%s:%d" % (v["rif"], sez["chiave"], n)
+                self.tree.insert(nodo, "end", iid=iid, text=v["testo"], values=(v["dett"],))
+        self.lbl.configure(text=(
+            "Tutto in ordine: non ho trovato niente da controllare." if not tot else
+            "Ci sono %d cose da controllare. Sistema con calma, quando puoi: niente cambia da solo."
+            % tot) + ("\nPersone che sembrano doppie: %d gruppi." % n_dup if n_dup else ""))
+        self.btn_dup.configure(state="normal" if n_dup else "disabled")
+
+    def _person_id(self):
+        sel = self.tree.selection()
+        if sel and sel[0].startswith("u:"):
+            return int(sel[0].split(":")[1])
+        return None
+
+    def open_card(self):
+        uid = self._person_id()
+        if uid is None:
+            messagebox.showinfo(APP_NAME, "Seleziona prima una persona dall'elenco.", parent=self)
+            return
+        self.app.open_user_card_by_id(uid, self.fill)
+
+    def show_no_ticket(self):
+        self.app.reset_filters()
+        self.app.var_f_ticket_mode.set("Senza ticket")
+        self.app.nb.select(self.app.tab_reg)
+        self.destroy()
+
+    def show_ticket_doppio(self):
+        sel = self.tree.selection()
+        if not sel or not sel[0].startswith("t:"):
+            messagebox.showinfo(APP_NAME, "Seleziona prima un ticket nella sezione «Lo stesso ticket su più "
+                                "interventi».", parent=self)
+            return
+        numero = re.sub(r"^[A-Za-z]+", "", sel[0].split(":")[1])     # solo le cifre: trova anche «INC 0012345»
+        self.app.reset_filters()
+        self.app.var_f_ticket.set(numero)
+        self.app.nb.select(self.app.tab_reg)
+        self.destroy()
+
+    def open_doubles(self):
+        self.destroy()
+        self.app.merge_duplicates_dialog()
+
+
 class MergeDuplicatesDialog(ModalDialog):
     """Persone doppie: per ogni gruppo scegli quale tenere (di solito quella scritta «Cognome Nome»);
     le altre vengono unite a lei: interventi e postazione passano, i dati che mancano si completano."""
@@ -9016,6 +10406,14 @@ class App(tk.Tk):
         except Exception:
             pass
 
+        self._setup_style()                # gli stili servono già alla finestra della password
+        # password per aprire il programma (se l'hai messa): senza password giusta non si apre
+        self.sec = SEC.Sicurezza(os.path.join(data_dir(), "sicurezza.json")) if SEC else None
+        self._pw = None                    # la password di questa sessione (serve ai file protetti)
+        if not self.richiedi_accesso():
+            self.destroy()
+            raise SystemExit(0)
+
         self.db = Database(os.path.join(data_dir(), "interventi.db"))
         self.edit_id = None
         self.current_rows = []
@@ -9025,6 +10423,10 @@ class App(tk.Tk):
         self.users_by_key = {}
         self.sedi_cache = []
         self.settings = load_settings()
+        self.link_cfg = link_cfg_from(self.settings)
+        self.frasi_cfg = frasi_cfg_from(self.settings)
+        self.last_users = []
+        self.last_users_visible = False
         self.verb_rows = {}
         self.sort_col = "data"
         self.sort_rev = True
@@ -9043,17 +10445,19 @@ class App(tk.Tk):
         self.users_visible = []
         self._filter_job = None
         self._status_job = None
+        self._reg_status_job = None
         self._draw_job = None
         self._toner_job = None
         self._manut_job = None
         self._autofilled_for = None
         self._loading_form = False
 
-        self._setup_style()
         self._build_menu()
         self._build_header()
+        self._build_linkbar()
         self._build_tabs()
 
+        self.refresh_campi()
         self.refresh_users()
         self.refresh_stats()
         self.refresh_buildings()
@@ -9143,6 +10547,11 @@ class App(tk.Tk):
         s.map("TNotebook.Tab", background=[("selected", NAVY)], foreground=[("selected", WHITE)])
         s.configure("TButton", padding=(12, 6), background=BTN_BG, foreground=NAVY, borderwidth=0)
         s.map("TButton", background=[("active", BTN_BG_ACTIVE)])
+        s.configure("Chip.TButton", padding=(8, 3), font=("Segoe UI", 9), background=WHITE,
+                    foreground=NAVY, bordercolor=BORDER, borderwidth=1)
+        s.map("Chip.TButton", background=[("active", BTN_BG_ACTIVE)])
+        s.configure("Chip.TMenubutton", padding=(8, 3), font=("Segoe UI", 9), background=WHITE,
+                    foreground=NAVY, bordercolor=BORDER, borderwidth=1)
         for name, bg, active in (("Primary", NAVY, NAVY_DARK), ("Save", GREEN, GREEN_DARK),
                                  ("Danger", RED, RED_DARK)):
             s.configure(name + ".TButton", background=bg, foreground=WHITE, font=bold)
@@ -9171,6 +10580,11 @@ class App(tk.Tk):
         m.add_command(label="Importa seriali dei PC da Excel…", command=self.import_pc_serials)
         m.add_command(label="Importa interventi da ServiceNow (Excel)…",
                       command=self.import_servicenow)
+        m.add_command(label="Controllo dati…", command=self.open_controllo_dati)
+        m.add_command(label="Sedi e piani…", command=self.open_sedi)
+        m.add_command(label="Campi tuoi (campi in più)…", command=self.open_campi)
+        m.add_command(label="Collegamenti rapidi (ServiceNow, SharePoint…)…", command=self.open_link_dialog)
+        m.add_command(label="Frasi pronte per gli interventi…", command=self.open_frasi_dialog)
         m.add_command(label="Unisci persone doppie…", command=self.merge_duplicates_dialog)
         m.add_command(label="Unisci doppioni stampanti…", command=self.merge_printers_dialog)
         m.add_separator()
@@ -9181,6 +10595,8 @@ class App(tk.Tk):
         m.add_command(label="Dati per i verbali Word…", command=self.verbali_settings)
         m.add_command(label="Apri la cartella dei modelli Word", command=self.open_templates_folder)
         m.add_separator()
+        m.add_command(label="Password e sicurezza…", command=self.open_sicurezza)
+        m.add_command(label="Blocca il programma adesso", command=self.blocca_ora)
         m.add_command(label="Salva una copia di backup (dati e foto)…", command=self.backup)
         m.add_command(label="Apri la cartella dei dati", command=self.open_data_folder)
         m.add_separator()
@@ -9292,6 +10708,8 @@ class App(tk.Tk):
         bind_autocomplete(self.cb_sede, self.var_sede, lambda: self.sedi_cache)
         self.lbl_hint = ttk.Label(uf, text="", style="Hint.TLabel", wraplength=760, justify="left")
         self.lbl_hint.grid(row=1, column=0, columnspan=5, sticky="w", pady=(3, 0))
+        self.last_users_frame = ttk.Frame(uf)             # «Ultimi:» le ultime persone, un tocco e le scegli
+        self.last_users_frame.grid(row=2, column=0, columnspan=5, sticky="w", pady=(4, 0))
         self.var_user.trace_add("write", self.update_user_hint)
 
         ttk.Label(f, text="Postazione\ndell'utente").grid(row=3, column=0, sticky="nw", pady=6,
@@ -9318,31 +10736,48 @@ class App(tk.Tk):
                                                            padx=(0, 14))
         tk4 = ttk.Frame(f)
         tk4.grid(row=4, column=1, sticky="w", pady=4)
-        ttk.Entry(tk4, textvariable=self.var_ticket, width=24).pack(side="left")
-        ttk.Label(tk4, text="Stato").pack(side="left", padx=(24, 6))
+        ttk.Entry(tk4, textvariable=self.var_ticket, width=22).pack(side="left")
+        ttk.Button(tk4, text="Apri in ServiceNow", command=self.open_form_ticket).pack(
+            side="left", padx=(8, 0))
+        ttk.Button(tk4, text="Copia per ServiceNow", command=self.copy_form_servicenow).pack(
+            side="left", padx=(6, 0))
+        ttk.Label(tk4, text="Stato").pack(side="left", padx=(20, 6))
         ttk.Combobox(tk4, textvariable=self.var_stato, values=STATI_INTERVENTO, width=12,
                      state="readonly").pack(side="left")
         ttk.Label(tk4, style="Hint.TLabel",
-                  text="Aperto o In attesa = lo ritrovi in «Da seguire» (in alto a destra)."
-                  ).pack(side="left", padx=(12, 0))
+                  text="Aperto / In attesa = «Da seguire»."
+                  ).pack(side="left", padx=(10, 0))
 
         ttk.Label(f, text="Per cosa mi hanno\nchiamato *").grid(row=5, column=0, sticky="nw",
                                                                pady=6, padx=(0, 14))
-        self.t_richiesta = make_text(f, 3)
-        self.t_richiesta.grid(row=5, column=1, sticky="ew", pady=4)
+        rf = ttk.Frame(f)
+        rf.grid(row=5, column=1, sticky="ew", pady=4)
+        rf.columnconfigure(0, weight=1)
+        self.t_richiesta = make_text(rf, 3)
+        self.t_richiesta.grid(row=0, column=0, sticky="ew")
+        self.chips_req = ttk.Frame(rf)                    # frasi pronte sotto la casella
+        self.chips_req.grid(row=1, column=0, sticky="w", pady=(4, 0))
 
         ttk.Label(f, text="Come ho risolto").grid(row=6, column=0, sticky="nw", pady=6,
                                                   padx=(0, 14))
-        self.t_soluzione = make_text(f, 5)
-        self.t_soluzione.grid(row=6, column=1, sticky="ew", pady=4)
+        sf = ttk.Frame(f)
+        sf.grid(row=6, column=1, sticky="ew", pady=4)
+        sf.columnconfigure(0, weight=1)
+        self.t_soluzione = make_text(sf, 4)
+        self.t_soluzione.grid(row=0, column=0, sticky="ew")
+        self.chips_sol = ttk.Frame(sf)
+        self.chips_sol.grid(row=1, column=0, sticky="w", pady=(4, 0))
 
         ttk.Label(f, text="Note").grid(row=7, column=0, sticky="nw", pady=6, padx=(0, 14))
         self.t_note = make_text(f, 2)
         self.t_note.grid(row=7, column=1, sticky="ew", pady=4)
 
-        ttk.Label(f, text="Foto allegate").grid(row=8, column=0, sticky="nw", pady=6, padx=(0, 14))
+        self.extra_int = ExtraFields(f, "intervento")
+        self.extra_int.grid(row=8, column=0, columnspan=2, sticky="w")
+
+        ttk.Label(f, text="Foto allegate").grid(row=9, column=0, sticky="nw", pady=6, padx=(0, 14))
         af = ttk.Frame(f)
-        af.grid(row=8, column=1, sticky="ew", pady=4)
+        af.grid(row=9, column=1, sticky="ew", pady=4)
         ab = ttk.Frame(af)
         ab.pack(fill="x")
         ttk.Button(ab, text="Aggiungi foto…", command=self.add_photos).pack(side="left")
@@ -9357,16 +10792,17 @@ class App(tk.Tk):
         self.att_strip.pack(fill="x", pady=(6, 0))
 
         btns = ttk.Frame(f)
-        btns.grid(row=9, column=1, sticky="w", pady=(14, 0))
+        btns.grid(row=10, column=1, sticky="w", pady=(14, 0))
         self.btn_save = ttk.Button(btns, text="Salva intervento", style="Save.TButton",
                                    command=self.save_intervento)
         self.btn_save.pack(side="left")
         self.btn_clear = ttk.Button(btns, text="Svuota", command=self.clear_form)
         self.btn_clear.pack(side="left", padx=(8, 0))
         self.lbl_status = ttk.Label(f, text="", foreground=GREEN, font=("Segoe UI", 10, "bold"))
-        self.lbl_status.grid(row=10, column=1, sticky="w", pady=(10, 0))
+        self.lbl_status.grid(row=11, column=1, sticky="w", pady=(10, 0))
         ttk.Label(f, text="* campi obbligatori. Scorciatoia: Ctrl+S per salvare.",
-                  style="Hint.TLabel").grid(row=11, column=1, sticky="w", pady=(4, 0))
+                  style="Hint.TLabel").grid(row=12, column=1, sticky="w", pady=(4, 0))
+        self.refresh_chips()
 
     def set_now(self):
         self.var_dt.set(datetime.now().strftime("%d/%m/%Y %H:%M"))
@@ -9388,6 +10824,7 @@ class App(tk.Tk):
         typed = self.var_user.get().strip()
         key = key_name(typed)
         match = self.users_by_key.get(key) if typed else None
+        self.show_last_users(not typed)
         if not self._loading_form:
             if match and self._autofilled_for != key:
                 self._autofilled_for = key
@@ -9602,6 +11039,7 @@ class App(tk.Tk):
         self.var_stato.set("Risolto")
         for w in (self.t_richiesta, self.t_soluzione, self.t_note):
             w.delete("1.0", "end")
+        self.extra_int.clear()
         self._loading_form = False
         self.form_title.configure(text="Nuovo intervento")
         self.btn_save.configure(text="Salva intervento")
@@ -9639,6 +11077,27 @@ class App(tk.Tk):
             self.t_richiesta.focus_set()
             return
 
+        extra_int, err = self.extra_int.check()
+        if err:
+            messagebox.showwarning(APP_NAME, err)
+            return
+        if ticket and self.check_ticket_doppio(ticket, richiesta, soluzione, note, stato) != "salva":
+            return
+        continua, imei, seriale = self.check_codes(imei, seriale)
+        if not continua:
+            return
+        if not self.db.find_user(utente):         # nome nuovo: forse è già in lista scritto in un altro modo
+            scelta, altra = self.resolve_similar(utente, matricola)
+            if scelta == "annulla":
+                return
+            if scelta == "usa":
+                utente = altra["nome"]
+                sede = sede or altra.get("sede") or ""
+                tel = tel or altra.get("telefono") or ""
+                seriale = seriale or altra.get("seriale_pc") or ""
+                imei = imei or altra.get("imei") or ""
+                matricola = matricola or altra.get("matricola") or ""
+                self.var_user.set(utente)
         data_ora = dt.strftime("%Y-%m-%d %H:%M")
         try:
             if self.edit_id:
@@ -9655,6 +11114,8 @@ class App(tk.Tk):
         except sqlite3.Error as e:
             messagebox.showerror(APP_NAME, "Non sono riuscito a salvare:\n%s" % e)
             return
+        if self.extra_int.defs:
+            self.db.set_intervento_extra(saved_id, extra_int)
         n_new = self.commit_attachments(saved_id)
         if n_new:
             msg += " Foto allegate: %d." % n_new
@@ -9667,6 +11128,241 @@ class App(tk.Tk):
         self.refresh_stats()
         self.apply_filters()
         self.set_status(msg)
+
+    # ---------------- versione 2: ticket, frasi pronte, collegamenti rapidi ----------------
+    def _salva_impostazioni(self):
+        if not save_settings(self.settings):
+            messagebox.showwarning(APP_NAME, "Non sono riuscito a salvare le impostazioni.")
+
+    def _build_linkbar(self):
+        """Striscia sotto l'intestazione: ServiceNow e gli altri indirizzi che hai scritto tu."""
+        self.linkbar = ttk.Frame(self)
+        self.linkbar.pack(fill="x", padx=14, pady=(8, 0))
+        self.refresh_linkbar()
+
+    def linkbar_voci(self):
+        """[(nome, indirizzo)] dei pulsanti da mostrare: quelli senza indirizzo non si mostrano."""
+        if RP is None:
+            return []
+        voci = []
+        casa = RP.home_servicenow(self.link_cfg.get("servicenow", ""))
+        if casa:
+            voci.append(("ServiceNow", casa))
+        voci += [(x["nome"], x["url"]) for x in self.link_cfg.get("lista", []) if x["url"]]
+        return voci
+
+    def refresh_linkbar(self):
+        bar = getattr(self, "linkbar", None)
+        if bar is None:
+            return
+        for w in bar.winfo_children():
+            w.destroy()
+        voci = self.linkbar_voci()
+        ttk.Label(bar, text="Collegamenti rapidi:", style="Hint.TLabel").pack(side="left", padx=(0, 8))
+        for nome, url in voci:
+            ttk.Button(bar, text=nome, command=lambda u=url: self.apri_indirizzo(u)).pack(
+                side="left", padx=(0, 6))
+        if not voci:
+            ttk.Label(bar, style="Hint.TLabel", text="Nessuno: scrivi gli indirizzi (ServiceNow, "
+                      "SharePoint…) con il pulsante a destra.").pack(side="left")
+        ttk.Button(bar, text="Modifica collegamenti…", command=self.open_link_dialog).pack(side="right")
+
+    def apri_indirizzo(self, url):
+        """Apre un indirizzo nel browser del PC: ci accedi tu come sempre (il programma non entra
+        mai nei siti e non conosce nessuna password)."""
+        try:
+            ok = webbrowser.open(url)
+        except Exception:
+            ok = False
+        if not ok:
+            messagebox.showinfo(APP_NAME, "Non sono riuscito ad aprire il browser.\n\n"
+                                "L'indirizzo è:\n%s" % url)
+        return bool(ok)
+
+    def open_link_dialog(self):
+        if RP is None:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma manca il modulo dei "
+                                          "collegamenti rapidi (rapidi.py).")
+            return
+
+        def salva(cfg):
+            self.link_cfg = cfg
+            self.settings["link_rapidi"] = json.dumps(cfg, ensure_ascii=False)
+            self._salva_impostazioni()
+            self.refresh_linkbar()
+        LinkDialog(self, self.link_cfg, salva)
+
+    def open_frasi_dialog(self):
+        if RP is None:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma manca il modulo delle "
+                                          "frasi pronte (rapidi.py).")
+            return
+
+        def salva(cfg):
+            self.frasi_cfg = cfg
+            self.settings["frasi_pronte"] = json.dumps(cfg, ensure_ascii=False)
+            self._salva_impostazioni()
+            self.refresh_chips()
+        FrasiDialog(self, self.frasi_cfg, salva)
+
+    CHIPS_VISIBILI = 6          # i pulsanti delle frasi pronte che si vedono; gli altri stanno nel menu «Altre»
+
+    def refresh_chips(self):
+        """Pulsanti con le frasi pronte sotto «Per cosa mi hanno chiamato» e «Come ho risolto»: una sola
+        riga (le prime 6), le altre nel menu «Altre», così il modulo non diventa più alto."""
+        for box, chiave, testo in ((getattr(self, "chips_req", None), "richieste", getattr(self, "t_richiesta", None)),
+                                   (getattr(self, "chips_sol", None), "soluzioni", getattr(self, "t_soluzione", None))):
+            if box is None:
+                continue
+            for w in box.winfo_children():
+                w.destroy()
+            voci = self.frasi_cfg.get(chiave, [])
+            if not voci:
+                continue
+            ttk.Label(box, text="Frasi pronte:", style="Hint.TLabel").pack(side="left", padx=(0, 6))
+            for v in voci[:self.CHIPS_VISIBILI]:
+                ttk.Button(box, text=v["t"], style="Chip.TButton",
+                           command=lambda w=testo, x=v["x"]: self.add_phrase(w, x)).pack(
+                    side="left", padx=(0, 4))
+            resto = voci[self.CHIPS_VISIBILI:]
+            if resto:
+                mb = ttk.Menubutton(box, text="Altre (%d) ▾" % len(resto), style="Chip.TMenubutton")
+                menu = tk.Menu(mb, tearoff=0)
+                for v in resto:
+                    menu.add_command(label="%s - %s" % (v["t"], one_line(v["x"], 60)),
+                                     command=lambda w=testo, x=v["x"]: self.add_phrase(w, x))
+                mb["menu"] = menu
+                mb.pack(side="left")
+
+    def add_phrase(self, widget, frase):
+        """Aggiunge una frase pronta alla casella, senza perdere quello che c'è e senza ripeterla."""
+        nuovo = RP.unisci_testi(widget.get("1.0", "end").strip(), frase) if RP else frase
+        widget.delete("1.0", "end")
+        widget.insert("1.0", nuovo)
+        widget.focus_set()
+
+    def refresh_last_users(self):
+        box = getattr(self, "last_users_frame", None)
+        if box is None:
+            return
+        for w in box.winfo_children():
+            w.destroy()
+        self.last_users = self.db.ultimi_utenti(6)
+        if self.last_users:
+            ttk.Label(box, text="Ultimi:", style="Hint.TLabel").pack(side="left", padx=(0, 6))
+            for nome in self.last_users:
+                ttk.Button(box, text=nome, style="Chip.TButton",
+                           command=lambda n=nome: self.pick_last_user(n)).pack(side="left", padx=(0, 4))
+        self.show_last_users(not self.var_user.get().strip())
+
+    def show_last_users(self, show):
+        """«Ultimi:» si vede solo finché non hai scritto il nome di una persona."""
+        box = getattr(self, "last_users_frame", None)
+        if box is None:
+            return
+        self.last_users_visible = bool(show and self.last_users)
+        if self.last_users_visible:
+            box.grid()
+        else:
+            box.grid_remove()
+
+    def pick_last_user(self, nome):
+        self.var_user.set(nome)
+        self.t_richiesta.focus_set()
+
+    def set_reg_status(self, text, color=GREEN):
+        self.lbl_reg_status.configure(text=text, foreground=color)
+        if self._reg_status_job:
+            self.after_cancel(self._reg_status_job)
+        self._reg_status_job = self.after(6000, lambda: self.lbl_reg_status.configure(text=""))
+
+    def open_ticket(self, testo):
+        """Apre in ServiceNow il ticket scritto in `testo` (di solito INC0012345)."""
+        tok = RP.ticket_principale(testo) if RP else ""
+        if not tok:
+            messagebox.showinfo(APP_NAME, "Non c'è un numero di ticket da aprire.\n\nScrivilo prima, "
+                                "per esempio INC0012345.")
+            return False
+        base = self.link_cfg.get("servicenow", "")
+        if not base:
+            if messagebox.askyesno(APP_NAME, "Per aprire il ticket %s serve l'indirizzo di ServiceNow, che "
+                                   "non hai ancora scritto.\n\nVuoi scriverlo adesso?" % tok):
+                self.open_link_dialog()
+            return False
+        return self.apri_indirizzo(RP.ticket_url(base, tok))
+
+    def open_form_ticket(self):
+        self.open_ticket(self.var_ticket.get())
+
+    def open_selected_ticket(self):
+        r = self.selected_row()
+        if not r:
+            messagebox.showinfo(APP_NAME, "Seleziona prima un intervento dall'elenco.")
+            return
+        self.open_ticket(r["ticket"])
+
+    def copia_per_servicenow(self, richiesta, soluzione, note, status):
+        """Copia negli appunti il testo da incollare nel ticket (Problema / Soluzione / Note), sistemato
+        in modo semplice: spazi, maiuscole, punto finale, qualche errore comune. Non è una correzione vera."""
+        testo = RP.testo_per_servicenow(richiesta, soluzione, note) if RP else ""
+        if not testo:
+            messagebox.showinfo(APP_NAME, "Non c'è ancora niente da copiare: scrivi prima per cosa ti "
+                                "hanno chiamato.")
+            return False
+        self.clipboard_clear()
+        self.clipboard_append(testo)
+        status("Testo copiato: ora incollalo nel ticket di ServiceNow.")
+        return True
+
+    def copy_form_servicenow(self):
+        self.copia_per_servicenow(self.t_richiesta.get("1.0", "end"), self.t_soluzione.get("1.0", "end"),
+                                  self.t_note.get("1.0", "end"), self.set_status)
+
+    def copy_selected_servicenow(self):
+        r = self.selected_row()
+        if not r:
+            messagebox.showinfo(APP_NAME, "Seleziona prima un intervento dall'elenco.")
+            return
+        self.copia_per_servicenow(r["richiesta"], r["soluzione"], r["note"], self.set_reg_status)
+
+    def check_ticket_doppio(self, ticket, richiesta, soluzione, note, stato):
+        """Se il numero di ticket è già su un altro intervento chiede cosa fare, così non nascono doppioni.
+        Ritorna «salva» (si continua), «aperto» (ho aperto quello che c'era già) o «annulla»."""
+        if RP is None or not ticket:
+            return "salva"
+        altri = self.db.find_by_ticket(ticket, exclude_id=self.edit_id)
+        if not altri:
+            return "salva"
+        ex = altri[0]
+        suoi = set(RP.ticket_tokens(ex["ticket"]))
+        comuni = [t for t in RP.ticket_tokens(ticket) if t in suoi]
+        quale = comuni[0] if comuni else ticket
+        righe = "\n".join("  %s · %s — %s" % (fmt_dt(x["data_ora"]), x["utente"], one_line(x["richiesta"], 60))
+                          for x in altri[:3])
+        if len(altri) > 3:
+            righe += "\n  … e altri %d." % (len(altri) - 3)
+        if self.edit_id:
+            si = "Sì = vai a quello (le modifiche che stai facendo qui NON vengono salvate)"
+        else:
+            si = "Sì = apri quello e aggiungi quello che hai scritto (non crei un doppione)"
+        scelta = messagebox.askyesnocancel(
+            APP_NAME, "Il ticket %s è già registrato:\n\n%s\n\n%s\nNo = è un altro intervento: "
+                      "salva lo stesso\nAnnulla = torna a scrivere" % (quale, righe, si))
+        if scelta is None:
+            return "annulla"
+        if not scelta:
+            return "salva"
+        riga = self.db.get_intervento_row(ex["id"])
+        if not riga:
+            return "salva"
+        portare = None
+        if not self.edit_id:
+            portare = {"richiesta": richiesta, "soluzione": soluzione, "note": note, "stato": stato,
+                       "foto": [it for it in self.att_items if it.get("new")]}
+        self.load_row_in_form(riga, portare)
+        self.set_status("Ho aperto l'intervento già registrato con questo ticket: controlla e premi "
+                        "«Salva modifiche».", NAVY)
+        return "aperto"
 
     # ---------------- scheda: registro e filtri ----------------
     def _build_registry(self):
@@ -9788,6 +11484,10 @@ class App(tk.Tk):
                               relief="flat", highlightthickness=1, highlightbackground=BORDER,
                               padx=8, pady=6, state="disabled")
         self.detail.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground=NAVY)
+        self.detail.tag_configure("tk", foreground="#0b5cad", underline=True)
+        self.detail.tag_bind("tk", "<Button-1>", lambda e: self.open_selected_ticket())
+        self.detail.tag_bind("tk", "<Enter>", lambda e: self.detail.configure(cursor="hand2"))
+        self.detail.tag_bind("tk", "<Leave>", lambda e: self.detail.configure(cursor=""))
         for stato, color in STATO_COLORI.items():
             self.detail.tag_configure("st_" + stato, font=("Segoe UI", 10, "bold"),
                                       foreground=color)
@@ -9813,6 +11513,15 @@ class App(tk.Tk):
                    command=lambda: self.export("pdf")).pack(side="right")
         ttk.Button(bf, text="Esporta in Excel", style="Primary.TButton",
                    command=lambda: self.export("xlsx")).pack(side="right", padx=(0, 8))
+
+        bf2 = ttk.Frame(t)
+        bf2.grid(row=5, column=0, sticky="ew", pady=(6, 0))
+        ttk.Button(bf2, text="Apri ticket in ServiceNow", command=self.open_selected_ticket).pack(
+            side="left")
+        ttk.Button(bf2, text="Copia per ServiceNow", command=self.copy_selected_servicenow).pack(
+            side="left", padx=(8, 0))
+        self.lbl_reg_status = ttk.Label(bf2, text="", foreground=GREEN, font=("Segoe UI", 10, "bold"))
+        self.lbl_reg_status.pack(side="left", padx=(14, 0))
 
     def set_period(self, kind):
         dal, al = period_dates(kind)
@@ -9968,7 +11677,11 @@ class App(tk.Tk):
             self.detail.insert("end", "Sede: ", "h")
             self.detail.insert("end", (r["sede"] or "-") + "     ")
             self.detail.insert("end", "Ticket: ", "h")
-            self.detail.insert("end", (r["ticket"] or "nessuno") + "     ")
+            if r["ticket"] and RP is not None and RP.ticket_principale(r["ticket"]):
+                self.detail.insert("end", r["ticket"], "tk")           # si tocca e si apre in ServiceNow
+                self.detail.insert("end", "     ")
+            else:
+                self.detail.insert("end", (r["ticket"] or "nessuno") + "     ")
             self.detail.insert("end", "Stato: ", "h")
             self.detail.insert("end", r["stato"] + "\n", "st_" + r["stato"])
             station = [(l, r[k]) for l, k in (("Telefono", "telefono"),
@@ -9986,6 +11699,14 @@ class App(tk.Tk):
             if r["note"]:
                 self.detail.insert("end", "\nNote\n", "h")
                 self.detail.insert("end", r["note"] + "\n")
+            ex = clean_extra(r.get("extra"))
+            mie = [(d["nome"], ex[d["id"]]) for d in CAMPI_DEFS if d["per"] == "intervento" and d["id"] in ex]
+            if mie:
+                self.detail.insert("end", "\n")
+                for nome_c, val in mie:
+                    self.detail.insert("end", nome_c + ": ", "h")
+                    self.detail.insert("end", val + "     ")
+                self.detail.insert("end", "\n")
         else:
             self.detail.insert("end", "Seleziona un intervento per vedere tutti i dettagli. "
                                       "Doppio clic per modificarlo.", "")
@@ -9998,7 +11719,13 @@ class App(tk.Tk):
         if not r:
             messagebox.showinfo(APP_NAME, "Seleziona prima un intervento dall'elenco.")
             return
-        self.discard_staged()
+        self.load_row_in_form(r)
+
+    def load_row_in_form(self, r, portare=None):
+        """Mette nel modulo un intervento già registrato per modificarlo. `portare` = quello che stavi
+        scrivendo in un intervento NUOVO (testi, stato, foto): si aggiunge senza perdere né ripetere niente."""
+        if portare is None:
+            self.discard_staged()
         self._loading_form = True
         self.edit_id = r["id"]
         self.var_dt.set(fmt_dt(r["data_ora"]))
@@ -10009,10 +11736,16 @@ class App(tk.Tk):
         self.var_stato.set(r["stato"] if r["stato"] in STATI_INTERVENTO else "Risolto")
         for w, key in ((self.t_richiesta, "richiesta"), (self.t_soluzione, "soluzione"),
                        (self.t_note, "note")):
+            testo = r[key]
+            if portare and RP is not None:
+                testo = RP.unisci_testi(testo, portare.get(key, ""))
             w.delete("1.0", "end")
-            w.insert("1.0", r[key])
+            w.insert("1.0", testo)
+        if portare and portare.get("stato") in STATI_INTERVENTO:
+            self.var_stato.set(portare["stato"])
+        self.extra_int.set(r.get("extra"))
         self._loading_form = False
-        self.att_items = self.attachment_items(r["id"])
+        self.att_items = self.attachment_items(r["id"]) + (list(portare.get("foto") or []) if portare else [])
         self.att_removed = []
         self.update_att_strip()
         self.form_title.configure(text="Modifica intervento del %s" % fmt_dt(r["data_ora"]))
@@ -10041,6 +11774,7 @@ class App(tk.Tk):
                        (self.t_note, "note")):
             w.delete("1.0", "end")
             w.insert("1.0", r[key])
+        self.extra_int.set(r.get("extra"))
         self._loading_form = False
         self.att_items = []
         self.att_removed = []
@@ -10203,6 +11937,7 @@ class App(tk.Tk):
         self.cb_filter_sede.configure(values=["(Tutte)"] + self.sedi_cache)
         self.cb_u_sede.configure(values=["(Tutte)"] + self.sedi_cache)
         self.fill_users_tree()
+        self.refresh_last_users()
         self.update_user_hint()
         self.refresh_rooms()
 
@@ -10278,15 +12013,125 @@ class App(tk.Tk):
                        seat=seat, on_room=(lambda: self.open_room_anywhere(posto["stanza_id"]))
                        if posto else None, uffici=self.db.uffici())
 
+    def controllo_dati_sezioni(self):
+        """(sezioni del «Controllo dati», numero di gruppi di persone doppie)."""
+        if CT is None:
+            return [], 0
+        users = self.db.users_with_counts()
+        for u in users:
+            u["rif"] = u["id"]
+        seated = {r[0] for r in self.db.conn.execute(
+            "SELECT utente_id FROM postazioni WHERE stanza_id IS NOT NULL")}
+        iv = [{"rif": r["id"], "data_ora": r["data_ora"], "utente": r["utente"], "ticket": r["ticket"],
+               "richiesta": r["richiesta"]} for r in self.db.conn.execute(
+            "SELECT i.id, i.data_ora, u.nome AS utente, i.ticket, i.richiesta "
+            "FROM interventi i JOIN utenti u ON u.id = i.utente_id")]
+        return CT.controllo_dati(users, iv, seated), len(find_duplicate_users(users))
+
+    def open_controllo_dati(self):
+        if CT is None:
+            messagebox.showinfo(APP_NAME, "Questa funzione non è disponibile in questa versione.")
+            return
+        ControlloDatiDialog(self)
+
+    def open_user_card_by_id(self, user_id, on_done=None):
+        """Apre la scheda di una persona dal suo numero (per esempio dal «Controllo dati»)."""
+        user = next((u for u in self.db.users_with_counts() if u["id"] == user_id), None)
+        if not user:
+            return
+        posto = self.db.posto_of_user(user["id"])
+        seat = ("%s · Postazione %d  (%s · %s)" % (posto["codice"], posto["numero"], posto["edificio"],
+                                                    floor_label(posto["piano"])) if posto else None)
+
+        def salva(data):
+            ok = self.save_user_card(user, data)
+            if ok and on_done:
+                self.after(100, on_done)
+            return ok
+        UserDialog(self, user, self.sedi_cache, salva, seat=seat,
+                   on_room=(lambda: self.open_room_anywhere(posto["stanza_id"])) if posto else None,
+                   uffici=self.db.uffici())
+
+    def check_codes(self, imei, seriale):
+        """Controlla IMEI e seriale appena scritti (cifra di controllo, spazi, 0 e O). Se qualcosa non
+        torna chiede cosa fare. Ritorna (continua, imei, seriale)."""
+        if CT is None:
+            return True, imei, seriale
+        trovati = []
+        for titolo, testo, fn in (("IMEI", imei, CT.esamina_imei),
+                                  ("Seriale del PC", seriale, CT.esamina_seriale)):
+            e = fn(testo)
+            if not e["ok"]:
+                trovati.append((titolo, testo, e))
+        if not trovati:
+            return True, imei, seriale
+        righe, correggibile = [], False
+        for titolo, testo, e in trovati:
+            righe.append("%s «%s»:\n   - %s" % (titolo, testo, "\n   - ".join(e["problemi"])))
+            if e["corretto"]:
+                righe.append("   proposta: «%s»" % e["corretto"])
+                correggibile = True
+        testo = "\n\n".join(righe) + "\n\n"
+        if correggibile:
+            testo += ("Sì = correggo come propongo e salvo\nNo = salvo com'è\n"
+                      "Annulla = torno a scrivere")
+            risposta = messagebox.askyesnocancel(APP_NAME, testo)
+        else:
+            testo += "Salvo lo stesso?   (No = torno a scrivere)"
+            risposta = False if messagebox.askyesno(APP_NAME, testo) else None
+        if risposta is None:
+            return False, imei, seriale
+        if risposta:                                   # correggo dove c'è una proposta
+            for titolo, testo_, e in trovati:
+                if e["corretto"] and titolo == "IMEI":
+                    imei = e["corretto"]
+                elif e["corretto"]:
+                    seriale = e["corretto"]
+        return True, imei, seriale
+
+    def resolve_similar(self, nome, matricola="", exclude_id=None):
+        """Se «nome» somiglia a persone già in lista chiede se è una di loro. Ritorna
+        ("usa", persona), ("nuova", None) o ("annulla", None)."""
+        sim = similar_users(self.db.users_with_counts(), nome, matricola, exclude_id)
+        if not sim:
+            return "nuova", None
+        dlg = SimilarUserDialog(self, normalize_name(nome), sim)
+        self.wait_window(dlg)
+        return dlg.result
+
+    def snapshot_user_ids(self):
+        return {r[0] for r in self.db.conn.execute("SELECT id FROM utenti")}
+
+    def offer_merge_after(self, ids_before):
+        """Dopo un'importazione: se tra le persone appena arrivate ce ne sono di simili a persone già in
+        lista, lo dico e propongo di unirle (finestra «Unisci persone doppie» solo con quei casi)."""
+        nuovi = self.snapshot_user_ids() - set(ids_before)
+        if not nuovi:
+            return
+        gruppi = [g for g in find_duplicate_users(self.db.users_with_counts())
+                  if any(m["id"] in nuovi for m in g["members"])]
+        if not gruppi:
+            return
+        esempio = " e ".join("«%s»" % m["nome"] for m in gruppi[0]["members"][:2])
+        if messagebox.askyesno(
+                APP_NAME, "Tra le persone appena arrivate ce ne sono %d che somigliano a persone già "
+                          "in lista (per esempio %s).\n\nVuoi controllarle adesso e unire le "
+                          "doppie?" % (len(gruppi), esempio)):
+            MergeDuplicatesDialog(self, gruppi, self.do_merge_duplicates)
+
     def save_user_card(self, user, data):
         nome = normalize_name(data["nome"])
         if not nome:
             messagebox.showwarning(APP_NAME, "Scrivi il nome e cognome dell'utente.")
             return False
+        continua, imei_c, seriale_c = self.check_codes(data["imei"].strip(), data["seriale_pc"].strip())
+        if not continua:
+            return False
         fields = (normalize_name(data["sede"]), data["telefono"].strip(),
-                  data["seriale_pc"].strip(), data["imei"].strip(), data["matricola"].strip())
+                  seriale_c, imei_c, data["matricola"].strip())
         ufficio = " ".join(str(data.get("ufficio") or "").split())
         dotazione = clean_dotazione(data.get("dotazione"))
+        extra = data.get("extra")                       # «Campi tuoi» della persona (None = non toccare)
         email = clean_email(data.get("email"))
         if email and not EMAIL_RE.match(email):
             messagebox.showwarning(APP_NAME, "L'email non sembra valida (manca la @ o il "
@@ -10294,11 +12139,23 @@ class App(tk.Tk):
             return False
         try:
             if user is None:
+                if not self.db.find_user(nome):
+                    scelta, altra = self.resolve_similar(nome, fields[4])
+                    if scelta == "annulla":
+                        return False
+                    if scelta == "usa":
+                        self.db.fill_user_blanks(altra["id"], fields[0], fields[1], fields[2],
+                                                 fields[3], fields[4], ufficio, email)
+                        self.refresh_users()
+                        self.apply_filters()
+                        self.set_status("«%s» era già in lista come «%s»: non ho creato un "
+                                        "doppione." % (nome, altra["nome"]))
+                        return True
                 uid, created = self.db.add_user(nome, *fields)
                 if not created:
                     messagebox.showinfo(APP_NAME, "%s è già nella lista." % nome)
                     return False
-                self.db.set_user_extra(uid, ufficio, dotazione)
+                self.db.set_user_extra(uid, ufficio, dotazione, extra=extra)
                 self.db.set_user_email(uid, email)
                 self.set_status("Utente aggiunto alla lista: %s." % nome)
             else:
@@ -10313,8 +12170,18 @@ class App(tk.Tk):
                         return False
                     self.db.merge_users(user["id"], other["id"])
                 else:
+                    if key_name(nome) != key_name(user["nome"]):
+                        scelta, altra = self.resolve_similar(nome, fields[4], exclude_id=user["id"])
+                        if scelta == "annulla":
+                            return False
+                        if scelta == "usa":
+                            self.db.merge_users(user["id"], altra["id"])
+                            self.refresh_users()
+                            self.apply_filters()
+                            self.set_status("«%s» unita a «%s»." % (user["nome"], altra["nome"]))
+                            return True
                     self.db.update_user(user["id"], nome, *fields)
-                    self.db.set_user_extra(user["id"], ufficio, dotazione)
+                    self.db.set_user_extra(user["id"], ufficio, dotazione, extra=extra)
                     self.db.set_user_email(user["id"], email)
         except sqlite3.Error as e:
             messagebox.showerror(APP_NAME, "Non sono riuscito a salvare:\n%s" % e)
@@ -11233,8 +13100,11 @@ class App(tk.Tk):
 
     def delete_building(self):
         b = self.current_building()
-        if not b:
-            return
+        if b:
+            self.delete_building_obj(b)
+
+    def delete_building_obj(self, b):
+        """Chiede conferma ed elimina l'edificio (con stampanti, stanze e piante). True se fatto."""
         n_s, n_t = self.db.edificio_stats(b["id"])
         msg = "Eliminare l'edificio \"%s\"?" % b["nome"]
         if n_s:
@@ -11243,6 +13113,198 @@ class App(tk.Tk):
         if messagebox.askyesno(APP_NAME, msg, icon="warning"):
             self.db.delete_edificio(b["id"])
             self.refresh_buildings(select_id=-1)
+            self.refresh_users()
+            return True
+        return False
+
+    def open_sedi(self):
+        SediDialog(self)
+
+    def refresh_campi(self):
+        """Rilegge i «Campi tuoi» e aggiorna le caselle del modulo intervento."""
+        CAMPI_DEFS[:] = self.db.campi()
+        ef = getattr(self, "extra_int", None)
+        if ef is not None:
+            ef.rebuild()
+
+    def open_campi(self):
+        CampiDialog(self)
+
+    # ----- password e file protetti -----------------------------------------------------
+    def sec_attiva(self):
+        return bool(self.sec and self.sec.attiva())
+
+    def richiedi_accesso(self):
+        """True se si può aprire il programma: nessuna password, oppure password giusta."""
+        if not self.sec_attiva():
+            return True
+        self.withdraw()
+        dlg = LoginDialog(self, self.sec)
+        self.wait_window(dlg)
+        if dlg.reset:                      # password tolta col codice di recupero
+            self.deiconify()
+            if messagebox.askyesno(
+                    APP_NAME, "Ho tolto la password. I tuoi dati sono al loro posto.\n\n"
+                              "Vuoi metterne una nuova adesso?"):
+                self.sec_imposta()
+            return True
+        if dlg.password is None:
+            return False
+        self._pw = dlg.password
+        self.deiconify()
+        return True
+
+    def blocca_ora(self):
+        if not self.sec_attiva():
+            messagebox.showinfo(APP_NAME, "Prima imposta una password: File > Password e "
+                                          "sicurezza.")
+            return
+        self.withdraw()
+        if self.richiedi_accesso():
+            self.deiconify()
+        else:
+            self.on_close()
+
+    def open_sicurezza(self):
+        if SEC is None:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma manca il modulo della "
+                                          "sicurezza (sicurezza.py).")
+            return
+        SicurezzaDialog(self)
+
+    def _password_nuova(self):
+        """Chiede la password nuova due volte. Ritorna la password o None."""
+        while True:
+            a = chiedi_testo(self, "Password nuova", "Scrivi la password nuova (almeno %d "
+                             "caratteri):" % SEC.MIN_LEN, segreto=True)
+            if a is None:
+                return None
+            ok, msg = SEC.password_valida(a)
+            if not ok:
+                messagebox.showwarning(APP_NAME, msg, parent=self)
+                continue
+            b = chiedi_testo(self, "Password nuova", "Scrivila di nuovo, uguale:", segreto=True)
+            if b is None:
+                return None
+            if a != b:
+                messagebox.showwarning(APP_NAME, "Le due password non sono uguali. Riprova.",
+                                       parent=self)
+                continue
+            return a
+
+    def _password_attuale(self):
+        """Chiede la password di adesso. Ritorna la password se è giusta, altrimenti None."""
+        p = chiedi_testo(self, "Password attuale", "Scrivi la password di adesso:", segreto=True)
+        if p is None:
+            return None
+        if not self.sec.verifica(p):
+            messagebox.showwarning(APP_NAME, "La password non è giusta.", parent=self)
+            return None
+        return p
+
+    def _mostra_codice(self, codice):
+        self.ultimo_codice_recupero = codice
+        CodiceRecuperoDialog(self, codice)
+
+    def sec_imposta(self):
+        pw = self._password_nuova()
+        if pw is None:
+            return False
+        codice = self.sec.imposta(pw)
+        self._pw = pw
+        self._mostra_codice(codice)
+        return True
+
+    def sec_cambia(self):
+        vecchia = self._password_attuale()
+        if vecchia is None:
+            return False
+        nuova = self._password_nuova()
+        if nuova is None:
+            return False
+        codice = self.sec.cambia(vecchia, nuova)
+        self._pw = nuova
+        self._mostra_codice(codice)
+        messagebox.showinfo(APP_NAME, "Password cambiata.\n\nI file di scambio già creati con la "
+                                      "vecchia password si aprono ancora solo con quella: "
+                                      "ricrea il file per il telefono.", parent=self)
+        return True
+
+    def sec_togli(self):
+        pw = self._password_attuale()
+        if pw is None:
+            return False
+        if not messagebox.askyesno(APP_NAME, "Togliere la password?\n\nIl programma si aprirà "
+                                             "senza chiederla.", parent=self):
+            return False
+        self.sec.togli(pw)
+        self._pw = None
+        self.settings["file_protetti"] = ""
+        save_settings(self.settings)
+        return True
+
+    def sec_nuovo_recupero(self):
+        pw = self._password_attuale()
+        if pw is None:
+            return False
+        self._mostra_codice(self.sec.nuovo_recupero(pw))
+        return True
+
+    def sec_file_protetti(self, attivo):
+        if attivo and not (SEC and SEC.libreria_ok()):
+            messagebox.showwarning(APP_NAME, "Manca la libreria «cryptography»: i file non si "
+                                             "possono proteggere con questa copia del programma.")
+            attivo = False
+        self.settings["file_protetti"] = "1" if (attivo and self.sec_attiva()) else ""
+        save_settings(self.settings)
+        return self.settings["file_protetti"] == "1"
+
+    def proteggi_file(self, data):
+        """Se hai scelto di proteggere i file di scambio, ritorna il file cifrato; None = annulla."""
+        if self.settings.get("file_protetti") != "1" or not self.sec_attiva():
+            return data
+        if not self._pw:
+            self._pw = self._password_attuale()
+            if not self._pw:
+                return None
+        try:
+            return SEC.cifra(data, self._pw)
+        except SEC.LibreriaMancante:
+            if messagebox.askyesno(APP_NAME, "Manca la libreria «cryptography»: non riesco a "
+                                             "proteggere il file.\n\nLo creo lo stesso, "
+                                             "SENZA protezione?"):
+                return data
+            return None
+
+    def apri_file_protetto(self, data):
+        """Se il file è protetto lo apre (prima con la password del PC, poi chiedendola).
+        Ritorna i dati, oppure None se non si apre (e avvisa)."""
+        if not (SEC and SEC.e_cifrato(data)):
+            return data
+        if not SEC.libreria_ok():
+            messagebox.showerror(APP_NAME, "Il file è protetto, ma manca la libreria "
+                                           "«cryptography» per aprirlo.")
+            return None
+        if self._pw:
+            try:
+                return SEC.decifra(data, self._pw)
+            except SEC.PasswordErrata:
+                pass
+            except SEC.FileNonValido as e:
+                messagebox.showerror(APP_NAME, str(e))
+                return None
+        testo = "Questo file è protetto.\nScrivi la password con cui è stato creato:"
+        while True:
+            pw = chiedi_testo(self, "File protetto", testo, segreto=True)
+            if pw is None:
+                return None
+            try:
+                return SEC.decifra(data, pw)
+            except SEC.PasswordErrata:
+                testo = "Con quella password il file non si apre.\nRiprova:"
+            except SEC.FileNonValido as e:
+                messagebox.showerror(APP_NAME, str(e))
+                return None
 
     def add_printer(self, floor):
         b = self.current_building()
@@ -12617,19 +14679,25 @@ class App(tk.Tk):
             return
         try:
             data, n_foto = build_phone_export(self.db, with_photos=foto, settings=self.settings)
+            da_scrivere = self.proteggi_file(data)
+            if da_scrivere is None:
+                return
             with open(path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False)
+                json.dump(da_scrivere, f, ensure_ascii=False)
         except (OSError, sqlite3.Error) as e:
             messagebox.showerror(APP_NAME, "Non sono riuscito a creare il file:\n%s" % e)
             return
+        protetto = da_scrivere is not data
         messagebox.showinfo(APP_NAME, "File creato con %d utenti, %d interventi, %d foto, "
                             "%d stampanti, %d cambi toner, %d interventi del tecnico e %d "
                             "verbali:\n%s\n\n"
                             "Mandalo al telefono (AirDrop, email o iCloud) e nell'app tocca "
-                            "Scambio > Ricevi dal PC."
+                            "Scambio > Ricevi dal PC.%s"
                             % (len(data["utenti"]), len(data["interventi"]), n_foto,
                                len(data["stampanti"]), len(data["toner"]),
-                               len(data["manutenzioni"]), len(data["verbali"]), path))
+                               len(data["manutenzioni"]), len(data["verbali"]), path,
+                               "\n\nIl file è PROTETTO: sul telefono ti chiede la password del "
+                               "PC." if protetto else ""))
 
     def import_from_phone(self):
         path = filedialog.askopenfilename(
@@ -12640,10 +14708,21 @@ class App(tk.Tk):
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
+            data = self.apri_file_protetto(data)
+            if data is None:
+                return
+            prima = self.snapshot_user_ids()
             res = import_phone_data(self.db, data)
         except (OSError, ValueError) as e:
             messagebox.showerror(APP_NAME, "Non riesco a leggere il file:\n%s" % e)
             return
+        rap_righe = merge_rapidi(self.settings, data)
+        if rap_righe:
+            self._salva_impostazioni()
+            self.link_cfg = link_cfg_from(self.settings)
+            self.frasi_cfg = frasi_cfg_from(self.settings)
+            self.refresh_linkbar()
+            self.refresh_chips()
         self.refresh_users()
         self.refresh_stats()
         self.apply_filters()
@@ -12709,7 +14788,9 @@ class App(tk.Tk):
             self.after_toner_change()
         if res["bolle_nuove"] or res["bolle_aggiornate"]:
             self.refresh_scorta()
+        lines.extend(rap_righe)
         messagebox.showinfo(APP_NAME, "Importazione completata.\n\n" + "\n".join(lines))
+        self.after(300, lambda: self.offer_merge_after(prima))
 
     def merge_printers_dialog(self):
         b = self.current_building()
@@ -12759,6 +14840,7 @@ class App(tk.Tk):
                           "«%s». Quello che c'è già non viene duplicato né sovrascritto.\n\n"
                           "Vuoi continuare?" % (n_s, n_p, b["nome"])):
             return
+        prima = self.snapshot_user_ids()
         try:
             res = import_rooms_list(self.db, data, b["id"])
         except (ValueError, sqlite3.Error) as e:
@@ -12793,6 +14875,7 @@ class App(tk.Tk):
             lines.append("\nNon importati:")
             lines += ["   " + t for t in res["scartati"][:12]]
         messagebox.showinfo(APP_NAME, "Importazione completata.\n\n" + "\n".join(lines))
+        self.after(300, lambda: self.offer_merge_after(prima))
 
     def import_people_excel(self):
         paths = filedialog.askopenfilenames(
@@ -12839,6 +14922,7 @@ class App(tk.Tk):
         return " ".join(text)
 
     def apply_people_import(self, lists, update_sede):
+        prima = self.snapshot_user_ids()
         try:
             plan = plan_people_import(self.db.users_basic(), lists, update_sede)
             apply_people_plan(self.db, plan)
@@ -12871,6 +14955,7 @@ class App(tk.Tk):
                 lines.append("   … e altre %d" % (len(s["conflitti"]) - 12))
         lines.append("\nPer portare tutto sul telefono: File › Esporta dati per il telefono.")
         messagebox.showinfo(APP_NAME, "Importazione completata.\n\n" + "\n".join(lines))
+        self.after(300, lambda: self.offer_merge_after(prima))
         return True
 
     def import_pc_serials(self):
@@ -12994,6 +15079,7 @@ class App(tk.Tk):
                     % (len(dispositivi), s["per_come"].get("seriale (elenco dispositivi)", 0)))
                    if dispositivi else "")):
             return
+        prima = self.snapshot_user_ids()
         try:
             SN.apply_plan(self.db, plan)
         except (ValueError, sqlite3.Error) as e:
@@ -13041,6 +15127,7 @@ class App(tk.Tk):
             short.append("Persone nuove nel rapporto: %d" % len(plan["utenti_nuovi"]))
         short.append("\nPer portare tutto sul telefono: File › Esporta dati per il telefono.")
         messagebox.showinfo(APP_NAME, "Importazione completata.\n\n" + "\n".join(short) + saved)
+        self.after(300, lambda: self.offer_merge_after(prima))
 
     def open_data_folder(self):
         try:

@@ -1,7 +1,91 @@
 HELP DESK INAIL - PC + app per iPhone
 =====================================
 
-NOVITA' DI QUESTA VERSIONE
+NOVITA' DI QUESTA VERSIONE (VERSIONE 2: TICKET)
+ - SCHEDA DA 10 SECONDI (PC e telefono): sotto "Per cosa mi hanno chiamato" e "Come ho risolto" ci sono i
+   pulsanti con le frasi piu' comuni (Password, Stampante, PC lento... / Riavvio, Spooler, Driver...):
+   un tocco e la frase viene scritta, senza ripetere quello che c'e' gia'. Sopra, "Ultimi:" = le ultime
+   persone per cui hai lavorato (in ordine alfabetico): un tocco e la scegli; sparisce quando scrivi un nome.
+   * Le frasi le cambi tu: PC: File > "Frasi pronte per gli interventi..."; telefono: "Modifica" accanto ai
+     pulsanti. Fino a 20 per elenco. Sul PC si vedono le prime 6, le altre sono nel menu "Altre".
+   * PC e telefono si scambiano l'elenco modificato per ultimo con il solito file di scambio.
+ - OGNI TICKET SI APRE IN SERVICENOW: tocca il numero INC (telefono: nel Registro e nel dettaglio; PC: nel
+   dettaglio del Registro, e i pulsanti "Apri in ServiceNow") e ServiceNow si apre nel browser sul ticket.
+   Il numero puo' essere scritto "INC0012345", "inc 0012345" o "INC-0012345".
+   * L'INDIRIZZO DI SERVICENOW LO SCRIVI TU (PC: File > "Collegamenti rapidi..."; telefono: "Link" in alto):
+     nel programma non c'e' nessun indirizzo. Se scrivi solo il sito (https://...), l'app usa il percorso
+     normale di ServiceNow per aprire il ticket; se il tuo ServiceNow ha un indirizzo diverso, scrivilo
+     mettendo {INC} dove va il numero.
+   * NESSUNA PASSWORD: nel programma non si scrive e non si salva nessuna password di INAIL o di ServiceNow.
+     Il sito si apre nel browser e ci accedi tu, come sempre. Gli indirizzi con "nome:password@" e quelli
+     che non cominciano con http/https vengono rifiutati.
+   * "COPIA PER SERVICENOW": copia negli appunti "Problema / Soluzione / Note" gia' sistemati, pronti da
+     incollare nel ticket. E' una sistemazione SEMPLICE (spazi doppi, spazio prima della virgola, maiuscola a
+     inizio frase, punto finale, errori comuni come perche', un po', qual e', E', pc -> PC): NON e' una
+     correzione ortografica completa e non cambia le tue parole. Per una rilettura vera dei testi chiedila a Claude.
+ - ATTENZIONE AI TICKET DOPPI (PC e telefono): se salvi un intervento con un numero di ticket gia' registrato,
+   l'app lo dice e ti fa scegliere: "apri quello esistente" (ci aggiunge quello che hai scritto, senza creare
+   un doppione; se stavi modificando un altro intervento, le modifiche di quello non si salvano), "e' un altro
+   intervento" (salva lo stesso) oppure "torno a scrivere". Nel "Controllo dati" c'e' la nuova voce "Lo stesso
+   ticket su piu' interventi" (con il pulsante per vederli nel Registro).
+ - COLLEGAMENTI RAPIDI IN ALTO (PC e telefono): una striscia con ServiceNow e fino a 8 pulsanti tuoi (per esempio
+   SharePoint PC utenti, portale Konica). Due sono gia' pronti ma vuoti: scrivi l'indirizzo e compaiono.
+   Anche questi si scambiano tra PC e telefono (vince l'ultima modifica).
+ - BOZZA CHE NON SI PERDE (telefono): quello che scrivi in "Nuovo intervento" si salva da solo; se il telefono
+   chiude l'app o cambi scheda, quando torni ritrovi tutto ("Scarta la bozza" per ricominciare). Vale per il
+   modulo "Nuovo / Modifica intervento": non per il modulo del tecnico Konica e non per i verbali.
+ - Sul telefono la versione diventa "helpdesk-v34".
+ - COSA NON HO POTUTO PROVARE: l'indirizzo che apre il ticket (la forma standard di ServiceNow) non l'ho provato
+   sul vostro ServiceNow, e il programma non l'ho aperto su un vero Windows ne' sul tuo iPhone: ho provato la
+   logica e la pagina del telefono con dati inventati. Se un ticket non si apre, scrivi l'indirizzo completo con {INC}.
+ - PER I PROGRAMMATORI DI DOMANI: nuovi file rapidi.py (PC) e rapidi.js (telefono) con le STESSE regole (un test
+   li confronta); nuove voci "link_rapidi" e "frasi_pronte" nel file di scambio e in impostazioni.json.
+
+NOVITA' DELLA VERSIONE 1 (BASE E SICUREZZA)
+ - PASSWORD PER APRIRE IL PROGRAMMA SUL PC e FACE ID SUL TELEFONO. Vedi SICUREZZA piu' sotto.
+   * PC: File > "Password e sicurezza...": metti la password (almeno 6 caratteri). Da quel momento
+     il programma la chiede a ogni apertura. File > "Blocca il programma adesso" lo richiude quando
+     ti alzi dalla scrivania. Ti viene mostrato UNA volta un CODICE DI RECUPERO: scrivilo su un foglio.
+   * Telefono: Scambio > "Blocco con Face ID e password dei file": scegli un codice di 4-8 cifre,
+     segna il codice di recupero e attiva Face ID. Il codice resta sempre disponibile se Face ID non
+     riconosce il viso.
+   * I FILE DI SCAMBIO PC <-> TELEFONO si possono proteggere con la password del PC (spunta in
+     "Password e sicurezza"): senza password il file non si legge.
+   * ATTENZIONE: la password NON cifra il database sul disco del PC e il blocco NON cifra l'archivio
+     del telefono: servono ad impedire l'apertura dell'app. Per proteggere anche i file di Windows
+     serve BitLocker.
+ - CONTROLLO DATI (PC e telefono): File > "Controllo dati..." (telefono: Utenti > "Controllo dati").
+   Elenca con calma cosa manca o non torna: persone senza PC, senza IMEI, senza stanza, seriali o
+   IMEI scritti due volte, codici sbagliati, interventi senza numero di ticket. Non cambia mai
+   niente da solo: tocchi una voce e apri la scheda.
+ - NOMI SIMILI (PC e telefono): quando scrivi una persona NUOVA (nuovo intervento, nuova scheda,
+   nuova persona nella stanza, importazioni) e il nome somiglia a uno gia' in lista (Mario Rossi /
+   Rossi Mario, una lettera diversa...), l'app chiede "Questa persona e' gia' in lista?" e propone
+   di usare quella che c'e'. Il nome tenuto e' sempre "Cognome Nome". Dopo un'importazione ti offre
+   di unire le persone doppie.
+ - IMEI E NUMERI DI SERIE CONTROLLATI (PC e telefono): l'IMEI ha una cifra finale di controllo
+   (algoritmo Luhn): se non torna ti dice che c'e' una cifra sbagliata o invertita. Nei seriali
+   segnala spazi, minuscole, e O/0 e I/1 scambiati, e propone la correzione. Decidi tu: Si' corregge,
+   No salva com'e'. Il controllo parte solo quando scrivi o cambi il codice, non su quelli vecchi.
+ - SEDI E PIANI DALLE IMPOSTAZIONI (PC): File > "Sedi e piani...": aggiungi, rinomina, unisci o togli
+   le sedi senza toccare il codice. Una sede si toglie solo se nessuno la usa; rinominandola in un
+   nome che esiste gia' le due si uniscono. L'elenco viaggia sul telefono con "Esporta dati per il
+   telefono": sul telefono le sedi si cambiano solo dal PC.
+ - CAMPI TUOI (PC e telefono): File > "Campi tuoi (campi in piu')...": crei tu campi in piu' per le
+   persone (es. Badge), per gli apparecchi della dotazione (es. N. inventario) e per gli interventi
+   (es. Minuti impiegati). Tipi: testo, numero, data (gg/mm/aaaa), Si' / No. Compaiono da soli nelle
+   schede e nel modulo, nel dettaglio, nell'Excel e viaggiano sul telefono (dove si trovano anche con
+   la ricerca delle persone). I campi si creano e si rinominano solo dal PC; i valori si scrivono
+   ovunque. Se togli un campo i valori restano salvati
+   ma non si vedono piu'. NON compaiono nei PDF.
+ - TELEFONO: il file del PC si puo' ricaricare piu' volte (se chiudi il menu senza scegliere il
+   file basta toccare di nuovo "Ricevi dal PC").
+ - Sul telefono la versione diventa "helpdesk-v33".
+ - PER I PROGRAMMATORI DI DOMANI: nuovi file controlli.py e sicurezza.py (PC) e controlli.js e
+   sicurezza.js (telefono); requirements.txt ora comprende "cryptography" (serve solo ai file
+   protetti: senza, tutto il resto funziona e il programma te lo dice).
+
+NOVITA' DELLE VERSIONI PRECEDENTI
  - SERIALI E IMEI DI TUTTI GLI APPARECCHI DELLA POSTAZIONE, A MANO O CON LA FOTOCAMERA (PC e
    telefono): nella scrivania a pagina intera, sotto la scena, trovi "Aggiungi: Cellulare" (IMEI),
    "Aggiungi: Telefono Teams" (S/N) e "+ Aggiungi un altro apparecchio" (tablet, SIM, cuffie...),
@@ -330,7 +414,10 @@ NOVITA' DI QUESTA VERSIONE
    requirements.txt (sostituisce il vecchio: ora comprende numpy e opencv per la fotocamera) e
    codici.py (la lettura dei codici con la fotocamera) e, NUOVO, servicenow.py (l'importazione dei
    ticket di ServiceNow). Se dimentichi servicenow.py il programma si apre lo stesso, ma la voce
-   "Importa interventi da ServiceNow" dice che manca il file. Se vuoi, cancella da GitHub
+   "Importa interventi da ServiceNow" dice che manca il file. NUOVI della Versione 1: controlli.py
+   (controllo di IMEI, seriali e nomi simili) e sicurezza.py (password e file protetti): senza
+   controlli.py spariscono i controlli, senza sicurezza.py non c'e' la password. NUOVO della Versione 2: rapidi.py (ticket,
+   frasi pronte, collegamenti rapidi): senza rapidi.py spariscono i pulsanti di ServiceNow e le frasi. Se vuoi, cancella da GitHub
    corridoio3d.py: le visite 3D del corridoio e dell'edificio sono state tolte e non serve piu'.
  - Cambia anche build.yml (serve per i verbali e per la fotocamera): su GitHub apri
    .github/workflows/build.yml, tasto matita, cancella tutto e incolla il contenuto del build.yml
@@ -344,7 +431,9 @@ NOVITA' DI QUESTA VERSIONE
  - Trascina l'INTERA cartella "docs" di questo zip (se non si carica la cartella, carica
    i file che ci sono dentro e scrivi "docs/" davanti al nome quando GitHub lo chiede).
    File nuovi rispetto a prima: verbali.js (scheda Verbali), stanze.js (Piani e stanze), toscana.js
-   (Mappa della Toscana), barcode.js e scan.js (lettura dei codici con la fotocamera).
+   (Mappa della Toscana), barcode.js e scan.js (lettura dei codici con la fotocamera) e, NUOVI della
+   Versione 1, controlli.js (controllo dati) e sicurezza.js (blocco e file protetti). NUOVO della Versione 2: rapidi.js (ticket, frasi pronte,
+   collegamenti rapidi).
    Se vuoi, cancella da GitHub docs/corridoio.js: la passeggiata 3D e l'edificio 3D sono stati tolti.
  - Commit changes.
  - La prima volta: Settings > Pages > "Build and deployment": Source = "Deploy from a branch",
@@ -380,6 +469,51 @@ NOVITA' DI QUESTA VERSIONE
  - Ogni tanto fai un invio "Tutto": e' anche la copia di sicurezza dei dati del telefono.
  - ATTENZIONE: i file contengono nomi, matricole e numeri di telefono dei colleghi. Per
    scambiarli usa solo i canali ammessi da INAIL e non lasciarli in giro (cancellali dopo l'uso).
+
+SICUREZZA: PASSWORD, FACE ID E FILE PROTETTI
+ PC
+ - File > "Password e sicurezza...": "Imposta una password...", "Cambia password...", "Togli la
+   password...", "Nuovo codice di recupero...". La password si scrive due volte.
+ - All'apertura il programma chiede la password. Dopo 3 errori devi aspettare qualche secondo (2, 4,
+   8... fino a 30) prima di riprovare.
+ - "Password dimenticata...": scrivi il CODICE DI RECUPERO (20 caratteri, anche in minuscolo e senza
+   trattini). La password viene tolta, i dati restano, e il programma ti offre di metterne una nuova.
+ - File > "Blocca il programma adesso": nasconde il programma e richiede la password.
+ - La password non e' scritta da nessuna parte: sul disco (file sicurezza.json, nella cartella dei
+   dati) c'e' solo la sua "impronta" (PBKDF2-SHA256). Se il file si rovina il programma si apre senza
+   password (meglio che bloccarti fuori).
+ - FILE DI SCAMBIO PROTETTI: nella stessa finestra spunta "Proteggi con la password i file di scambio
+   col telefono". "Esporta dati per il telefono" crea allora un file cifrato (AES-256): senza la
+   password e' illeggibile. "Importa dati dal telefono" apre da solo i file protetti con la password
+   del PC; se il file e' stato protetto con un'altra password te la chiede.
+ - Se cambi la password, i file gia' creati si aprono solo con la vecchia: ricreali.
+ - Serve la libreria "cryptography" (nel requirements.txt). Se manca, la password funziona lo stesso
+   ma i file non si possono proteggere e il programma te lo dice.
+ TELEFONO
+ - Scambio > "Blocco con Face ID e password dei file...": "Attiva il blocco" (codice di 4-8 cifre, poi
+   il codice di recupero, poi Face ID se vuoi). Da quel momento l'app e' bloccata quando la apri e
+   quando resta in secondo piano piu' di 2 minuti (foto e condivisioni brevi non la bloccano).
+ - Sblocco: pulsante "Sblocca con Face ID" oppure il codice. Se Face ID non riconosce o non e'
+   disponibile, il codice funziona sempre. Dopo 3 codici sbagliati c'e' una breve attesa.
+ - "Codice dimenticato?": scrivi il codice di recupero: il blocco viene tolto, i dati restano.
+ - Impostazioni: Blocca adesso, Togli/Attiva Face ID, Cambia codice, Nuovo codice di recupero, Togli
+   il blocco (serve il codice).
+ - PASSWORD DEI FILE: quando ricevi un file protetto l'app chiede la password del PC; con la spunta
+   "Ricorda su questo telefono" la salva e non la richiede piu'. I file che mandi al PC sono protetti
+   con quella stessa password. Da "Blocco con Face ID e password dei file..." puoi scriverla, cambiarla
+   o dimenticarla.
+ - La password dei file ricordata e' salvata nell'archivio del telefono, protetta dal blocco dell'app.
+ LIMITI (da sapere)
+ - La password del PC e il blocco del telefono sono "porte chiuse": non cifrano i dati salvati sul
+   disco o nell'archivio del browser. Per quello servono BitLocker sul PC e il blocco dell'iPhone.
+ - Il codice di recupero NON apre i file protetti con la vecchia password: se perdi la password dei
+   file, ricrea il file dal PC.
+ - Face ID funziona se l'iPhone e' aggiornato e l'app e' installata come app (icona sulla schermata
+   Home). Quando lo attivi l'iPhone puo' proporti di salvare una "passkey" per il sito dell'app: e'
+   normale, e' il modo in cui l'iPhone usa Face ID per questa app (non contiene dati di lavoro).
+   Questa parte NON e' stata provata su un iPhone vero (solo con un telefono simulato): se qualcosa
+   non va, usa il codice e dimmelo.
+ - Il backup (File > "Salva una copia di backup") non e' protetto dalla password dei file.
 
 VERBALI COMPILATI DA SOLI (stesso comportamento sul PC e sul telefono)
  - Ogni campo di testo ha il suo elenco con quello che hai gia' scritto nei verbali precedenti
