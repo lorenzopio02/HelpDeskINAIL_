@@ -28,7 +28,8 @@ main{padding:14px 14px calc(88px + env(safe-area-inset-bottom))}
 .syncBar.warn{color:#6b4a00;background:#fff1c2;border-bottom-color:#f2d675}
 .syncBar.hidden{display:none}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--navy);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:10}
-nav button{flex:1;background:none;border:0;color:#b8c7d9;padding:11px 0 9px;font-size:10.5px;font-weight:600;min-width:0}
+nav button{flex:1;background:none;border:0;color:#b8c7d9;padding:11px 0 9px;font-size:10px;font-weight:600;min-width:0;letter-spacing:-.2px}
+@media(max-width:380px){nav button{font-size:8.6px;letter-spacing:-.3px}nav button b{font-size:18px}}
 nav button b{display:block;font-size:20px;line-height:1.1}
 nav button.on{color:#fff;background:var(--navy2)}
 label{display:block;font-size:13px;font-weight:700;color:var(--navy);margin:12px 0 4px}
@@ -115,7 +116,20 @@ input[type=date]::-webkit-date-and-time-value,input[type=datetime-local]::-webki
 .vgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
 .vgrid button{font:inherit;font-weight:700;font-size:14px;line-height:1.25;text-align:left;padding:12px 11px;border:1px solid var(--border);border-radius:12px;background:var(--white);color:var(--navy)}
 .vgrid button small{display:block;font-weight:400;font-size:12px;color:var(--grey);margin-top:2px}
+.fan{position:fixed;inset:0;z-index:40;background:#0b1f4b;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);touch-action:none}
+.fan-bar{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:6px 8px}
+.fan-bar button{font:inherit;font-size:13px;font-weight:700;color:#fff;background:#1d3d73;border:2px solid transparent;border-radius:10px;padding:6px 10px;min-width:48px}
+.fan-bar button b{display:block;font-size:20px;line-height:1.1}.fan-bar button small{display:block;font-size:10px;font-weight:600}
+.fan-bar button.on{border-color:#fff;background:#2c5aa3}.fan-bar button.ok{background:var(--green)}
+.fan-bar button.col{width:38px;height:38px;min-width:0;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.5)}.fan-bar button.col.on{border:3px solid #fff;box-shadow:0 0 0 2px #0b1f4b inset}
+.fan-area{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:4px}
+.fan-area canvas{max-width:100%;max-height:100%;background:#fff;touch-action:none;border-radius:6px}
+.fan-txt{display:flex;gap:6px;padding:4px 8px}.fan-txt input{flex:1}.fan-txt button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:0 16px;background:var(--green);color:#fff}
 .vbox{background:#f7fafd;margin:12px 0 4px}
+.obt{margin-top:6px}.obt .btn.sm{display:inline-block;margin:4px 6px 0 0}
+.ochk .vr label{flex:1}.olog{margin:2px 0 6px}
+.thumbs .edf{position:absolute;bottom:-6px;right:-6px;background:var(--navy);color:#fff;border:0;border-radius:50%;width:26px;height:26px;font-size:14px}
+button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;padding:8px 12px;font-size:14px;background:#dde8f3;color:var(--navy)}a.btn.sm.navy{background:var(--navy);color:#fff}
 .vr{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;margin:6px 0;background:var(--white)}
 .vr small{color:var(--grey);word-break:break-all}
 .vr .x{flex:none;border:0;background:var(--red);color:#fff;border-radius:50%;width:28px;height:28px;font-weight:700}
@@ -363,6 +377,7 @@ input[type=date]::-webkit-date-and-time-value,input[type=datetime-local]::-webki
  </section>
 
  <!-- SCAMBIO -->
+ <section id="p-oth" class="hidden"><div id="othBody"></div></section>
  <section id="p-ex" class="hidden">
   <h2>Scambio con il PC</h2>
   <div class="card">
@@ -401,6 +416,7 @@ input[type=date]::-webkit-date-and-time-value,input[type=datetime-local]::-webki
  <button data-p="usr"><b>👤</b>Utenti</button>
  <button data-p="prn"><b>🖨</b>Stampanti</button>
  <button data-p="ver"><b>📝</b>Verbali</button>
+ <button data-p="oth"><b>⋯</b>Altro</button>
  <button data-p="ex"><b>⇄</b>Scambio</button>
 </nav>
 
@@ -411,7 +427,7 @@ input[type=date]::-webkit-date-and-time-value,input[type=datetime-local]::-webki
 <script>
 "use strict";
 /* ================== Database (IndexedDB) ================== */
-const DB_NAME = "helpdesk-inail", DB_VER = 6;
+const DB_NAME = "helpdesk-inail", DB_VER = 7;
 let db;
 function openDb() {
   return new Promise((res, rej) => {
@@ -419,7 +435,7 @@ function openDb() {
     rq.onupgradeneeded = () => {
       const d = rq.result, mk = (n, k) => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: k }); };
       mk("utenti", "key"); mk("interventi", "uid"); mk("meta", "k"); mk("edifici", "uid"); mk("stampanti", "uid"); mk("toner", "uid"); mk("manut", "uid"); mk("scorta", "k"); mk("verbali", "uid");
-      mk("stanze", "uid"); mk("piante", "uid"); mk("postazioni", "k"); mk("bolle", "uid");
+      mk("stanze", "uid"); mk("piante", "uid"); mk("postazioni", "k"); mk("bolle", "uid"); mk("registri", "uid");
       if (!d.objectStoreNames.contains("stanzefoto")) d.createObjectStore("stanzefoto", { keyPath: "uid" }).createIndex("stanza_uid", "stanza_uid");
     };
     rq.onsuccess = () => { db = rq.result; db.onversionchange = () => db.close(); res(); };
@@ -609,13 +625,15 @@ $("sOpenBox").onclick = () => { ["rUser", "rSede", "rTicket", "rTicketNo", "rDal
 
 /* ================== Navigazione ================== */
 function go(p) {
-  ["new", "reg", "usr", "prn", "ver", "ex"].forEach(x => $("p-" + x).classList.toggle("hidden", x !== p));
+  const giaQui = !$("p-" + p).classList.contains("hidden");
+  ["new", "reg", "usr", "prn", "ver", "oth", "ex"].forEach(x => $("p-" + x).classList.toggle("hidden", x !== p));
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
   window.scrollTo(0, 0);
   if (p === "reg") { renderReg(); if (window.TOSCANA) TOSCANA.entering(); }
   if (p === "usr") renderUsers();
   if (p === "prn") renderPrn();
   if (p === "ver") VER.render();
+  if (p === "oth" && window.OTH) OTH.render(giaQui);
   if (p === "ex") renderEx();
   renderSync();
 }
@@ -1062,6 +1080,7 @@ async function openDetail(uid) {
     <button class="btn" id="dCopy" type="button">📋 Copia dati utente</button>
     <button class="btn" id="dSN" type="button">📋 Copia per ServiceNow</button>
     ${RAP.ticketPrincipale(i.ticket) ? `<button class="btn" id="dOpenTk" type="button">🔗 Apri il ticket in ServiceNow</button>` : ""}<div id="dMsg"></div>
+    ${window.VER ? `<button class="btn" id="dVerNew" type="button">📝 Crea un verbale da questo intervento</button>${VER.chiaveTicket(i.ticket) ? `<button class="btn" id="dVerTk" type="button">📝 Verbali di questo ticket</button>` : ""}` : ""}
     ${stOf(i) !== "Risolto" ? `<button class="btn green" id="dDone" type="button">✔ Segna come risolto</button>` : ""}
     <button class="btn navy" id="dEdit" type="button">Modifica</button>
     <button class="btn" id="dDup" type="button">⧉ Duplica intervento</button>
@@ -1072,6 +1091,8 @@ async function openDetail(uid) {
   $("dClose").onclick = () => m.classList.add("hidden");
   $("dSN").onclick = () => copiaSN(i.richiesta, i.soluzione, i.note, $("dMsg"));
   if ($("dOpenTk")) $("dOpenTk").onclick = () => openTicket(RAP.ticketPrincipale(i.ticket));
+  if ($("dVerNew")) $("dVerNew").onclick = () => VER.daIntervento(i, u);
+  if ($("dVerTk")) $("dVerTk").onclick = () => { m.classList.add("hidden"); $("vTipo").value = ""; $("vSearch").value = VER.chiaveTicket(i.ticket); go("ver"); };
   m.querySelectorAll("[data-tk]").forEach(b => b.onclick = () => openTicket(b.dataset.tk));
   if ($("dDone")) $("dDone").onclick = async () => { i.stato = "Risolto"; i.modificato = nowIso(); await put("interventi", i); m.classList.add("hidden"); await stats(); renderReg(); };
   $("dCopy").onclick = async () => { const ok = await copyText(userLines({ nome: i.utente, mat: u.matricola, sede: i.sede, tel: u.telefono, email: u.email, sn: u.seriale_pc, imei: u.imei })); show($("dMsg"), ok ? "Dati dell'utente copiati: ora puoi incollarli nel ticket." : "Copia non riuscita.", !ok); };
@@ -1348,23 +1369,28 @@ function openPrinter(uid, msg, err) {
   const s = stampanti.find(x => x.uid === uid); if (!s) return;
   const e = edifici.find(x => x.uid === s.edificio_uid) || {}, m = $("modal"), picked = new Set(), last = lastToner(uid);
   const hist = tonerAll.filter(t => t.stampante_uid === uid).sort((a, b) => (b.data_ora + b.modificato).localeCompare(a.data_ora + a.modificato));
+  const resaRiga = {};      /* pagine fatte dal toner precedente dello stesso colore (se ci sono i due contatori) */
+  { const prec = {}; [...hist].reverse().forEach(t => { if (!(t.contatore > 0)) return; const p = prec[t.colore]; if (p && t.contatore > p.contatore) resaRiga[t.uid] = t.contatore - p.contatore; prec[t.colore] = t; }); }
   m.innerHTML = `<div class="card full"><h3>${esc(printerName(s))}</h3>
     <div class="meta">${esc(e.nome || "")} · ${floorLabel(s.piano)}${prnRoom(s) ? " · stanza " + esc(prnRoom(s)) : ""}${s.modello ? " · " + esc(s.modello) : ""}</div>
     ${s.fuori_servizio ? `<div class="meta" style="color:var(--red);font-weight:800">FUORI SERVIZIO (stampante rotta)</div>` : ""}${s.seriale ? `<div class="meta">N. di serie: <b>${esc(s.seriale)}</b></div>` : ""}${s.ip ? `<div class="meta">IP: ${esc(s.ip)}</div>` : ""}${s.note ? `<div class="meta">Note: ${esc(s.note)}</div>` : ""}
     <label>Ultimo cambio</label>
     <div>${COLORI.map(c => `<div class="meta tonL" data-c="${c[0]}"><span class="sw" style="background:${c[1]}"></span>${c[0]}: ${agoLong(dayDiff(last[c[0]]))}${last[c[0]] ? " (" + fmtDt(last[c[0]]) + ")" : ""}${(() => { const e = tonerEst(s, c[0]); return tonBar(e, c[1], true) + `<small>${esc(tonerEstTxt(e))}</small>`; })()}</div>`).join("")}</div>
     <div class="hint">Le barrette sono una <b>stima</b>, non il livello vero letto dalla stampante.</div>
+    ${window.CONTA ? COLORI.map(c => { const r = CONTA.riepilogo(tonerAll.filter(t => t.stampante_uid === uid), c[0], isoDay(new Date())); return r ? `<div class="meta"><span class="sw" style="background:${c[1]}"></span><b>${c[0]}</b>: ${esc(CONTA.testo(r))}</div>` : ""; }).join("") : ""}
     <div id="pBol">${window.BOL ? BOL.pendingAt(s.edificio_uid, s.piano).map(b => `<div class="card" data-bol="${esc(b.uid)}"><h3><span class="sw" style="background:${colHex(b.colore)}"></span>📦 ${esc(b.colore)} da montare</h3><div class="meta">Arrivato ${fmtDt(b.data_arrivo)}${b.numero ? " · bolla " + esc(b.numero) : ""} · tocca per montarlo qui</div></div>`).join("") : ""}</div>
     <label>Registra cambio toner o vaschetta</label>
     <div class="chips" id="pCols">${COLORI.map(c => `<button type="button" data-c="${c[0]}"><span class="sw" style="background:${c[1]}"></span>${c[0]}</button>`).join("")}</div>
     <label for="pDt">Data e ora</label><input id="pDt" type="datetime-local" value="${localInput()}">
+    <label for="pCnt">Contatore pagine (facoltativo)</label><input id="pCnt" inputmode="numeric" autocomplete="off" placeholder="Esempio: 12345">
+    <div class="hint">Lo leggi dal display della stampante. Con due letture calcolo la resa del toner e quando cambierlo.</div>
     <label for="pNote">Note</label><input id="pNote">
     <button class="btn green" id="pSave" type="button">Registra il cambio</button><div id="pMsg"></div>
     <label>Interventi del tecnico Konica</label>
     <div id="pMan">${manutAll.filter(x => x.stampante_uid === uid).sort((a, b) => b.data_ora.localeCompare(a.data_ora)).slice(0, 5).map(x => `<div class="card" data-m="${esc(x.uid)}">${stTag(x.stato)}<b>${fmtDt(x.data_ora)}</b>${x.ticket ? " · " + esc(x.ticket) : ""}<div class="meta">${esc((x.problema || "").slice(0, 90))}</div></div>`).join("") || `<div class="hint">Nessun intervento del tecnico registrato.</div>`}</div>
     <button class="btn navy" id="pManNew" type="button">＋ Nuovo intervento del tecnico</button>
     <label>Storico cambi</label>
-    <div id="pHist">${hist.map(t => `<div class="card"><div><span class="sw" style="background:${colHex(t.colore)}"></span><b>${esc(t.colore)}</b> · ${fmtDt(t.data_ora)}</div>${t.note ? `<div class="meta">${esc(t.note)}</div>` : ""}<button class="btn red sm" data-d="${esc(t.uid)}" type="button" style="margin-top:6px">Elimina</button></div>`).join("") || `<div class="hint">Nessun cambio registrato.</div>`}</div>
+    <div id="pHist">${hist.map(t => `<div class="card"><div><span class="sw" style="background:${colHex(t.colore)}"></span><b>${esc(t.colore)}</b> · ${fmtDt(t.data_ora)}${t.contatore ? ` · contatore ${CONTA.migliaia(t.contatore)}${resaRiga[t.uid] ? ` · resa ${CONTA.migliaia(resaRiga[t.uid])} pag.` : ""}` : ""}</div>${t.note ? `<div class="meta">${esc(t.note)}</div>` : ""}<button class="btn red sm" data-d="${esc(t.uid)}" type="button" style="margin-top:6px">Elimina</button></div>`).join("") || `<div class="hint">Nessun cambio registrato.</div>`}</div>
     <button class="btn" id="pClose" type="button">Chiudi</button></div>`;
   m.classList.remove("hidden");
   if (msg) show($("pMsg"), msg, err);
@@ -1377,7 +1403,9 @@ function openPrinter(uid, msg, err) {
     if (!picked.size) return show($("pMsg"), "Tocca almeno un colore di toner o la vaschetta.", true);
     if (!$("pDt").value) return show($("pMsg"), "Controlla data e ora.", true);
     const dt = toDataOra($("pDt").value), note = $("pNote").value.trim(), chosen = COLORI.map(c => c[0]).filter(c => picked.has(c));
-    for (const c of chosen) await put("toner", { uid: uuid(), stampante_uid: uid, colore: c, data_ora: dt, note, modificato: nowIso() });
+    const cnt = $("pCnt").value.trim() ? CONTA.pulisciContatore($("pCnt").value) : 0;
+    if ($("pCnt").value.trim() && !cnt) return show($("pMsg"), "Il contatore pagine deve essere un numero (esempio 12345). Se non lo sai, lascia vuoto.", true);
+    for (const c of chosen) await put("toner", { uid: uuid(), stampante_uid: uid, colore: c, data_ora: dt, note, contatore: cnt, modificato: nowIso() });
     await loadPrn(); renderPrn();
     const low = scorteNow().filter(r => r.k.endsWith("|" + r.colore) && r.k === scKey(s.modello, r.colore) && chosen.includes(r.colore) && scStatus(r.ora, toInt(r.soglia)) !== "OK");
     openPrinter(uid, `Registrato: ${chosen.join(", ")} (${fmtDt(dt)}).` + (low.length ? `\nATTENZIONE, scorta in esaurimento: ${low.map(r => `${r.colore} (ne restano ${r.ora})`).join(", ")}. Ricordati di ordinarlo.` : ""), low.length > 0);
@@ -1601,7 +1629,7 @@ async function syncState() {
   const last = await sentRef(), recv = await getMeta("lastRecv");
   const all = await getAll("interventi"), ton = await getAll("toner"), man = await getAll("manut"), usr = await getAll("utenti");
   const n = all.filter(i => isNew(i, last)).length + ton.filter(t => isNewT(t, last)).length + man.filter(m => isNewM(m, last)).length + usr.filter(u => isNewU(u, last)).length
-    + (window.VER ? await VER.countNew(last) : 0) + (window.ROOMS ? await ROOMS.countNew(last) : 0) + (window.BOL ? BOL.exportCount("new", last) : 0);
+    + (window.VER ? await VER.countNew(last) : 0) + (window.ROOMS ? await ROOMS.countNew(last) : 0) + (window.BOL ? BOL.exportCount("new", last) : 0) + (window.REG ? await REG.conta(last) : 0);
   const days = last ? agoDays(last) : null;
   return { last, recv, days, daysRecv: recv ? agoDays(recv) : null, total: n, level: !n ? "ok" : (days === null || days >= SYNC_WARN_DAYS) ? "warn" : "info" };
 }
@@ -1638,8 +1666,8 @@ async function renderEx() {
   renderSync();
   const last = await getMeta("lastSent"), all = await getAll("interventi"), ton = await getAll("toner"), man = await getAll("manut");
   const n = all.filter(i => isNew(i, last)).length, nt = ton.filter(t => isNewT(t, last)).length, nm = man.filter(m => isNewM(m, last)).length, nv = await VER.countNew(last);
-  const nr = window.ROOMS ? await ROOMS.countNew(last) : 0, nb = window.BOL ? BOL.exportCount("new", last) : 0;
-  $("exInfo").textContent = (last ? `Ultimo invio: ${fmtDt(last.replace("T", " ").slice(0, 16))} (ora locale può differire di 1-2 ore). ` : `Non hai ancora creato nessun file. `) + `Interventi da inviare: ${n}. Cambi toner da inviare: ${nt}. Interventi del tecnico da inviare: ${nm}. Verbali da inviare: ${nv}.` + (nb ? ` Bolle toner da inviare: ${nb}.` : "") + (nr ? ` Stanze, postazioni e foto di stanze da inviare: ${nr}.` : "");
+  const nr = window.ROOMS ? await ROOMS.countNew(last) : 0, nb = window.BOL ? BOL.exportCount("new", last) : 0, nl = window.REG ? await REG.conta(last) : 0;
+  $("exInfo").textContent = (last ? `Ultimo invio: ${fmtDt(last.replace("T", " ").slice(0, 16))} (ora locale può differire di 1-2 ore). ` : `Non hai ancora creato nessun file. `) + `Interventi da inviare: ${n}. Cambi toner da inviare: ${nt}. Interventi del tecnico da inviare: ${nm}. Verbali da inviare: ${nv}.` + (nb ? ` Bolle toner da inviare: ${nb}.` : "") + (nr ? ` Stanze, postazioni e foto di stanze da inviare: ${nr}.` : "") + (nl ? ` Liste di «Altro» da inviare: ${nl}.` : "");
   if (navigator.storage && navigator.storage.estimate) {
     const e = await navigator.storage.estimate(), p = navigator.storage.persisted ? await navigator.storage.persisted() : false;
     $("storInfo").textContent = `Spazio usato dall'app: ${((e.usage || 0) / 1048576).toFixed(1)} MB. Archivio protetto: ${p ? "sì" : "non garantito"}.`;
@@ -1655,14 +1683,15 @@ async function buildExport(mode) {
   const needed = new Set(items.map(i => keyOf(i.utente)));
   const usersOut = [...us, ...users.filter(u => needed.has(u.key) && !us.includes(u))];
   return {
-    tipo: "helpdesk-telefono", versione: 6, creato: nowIso(),
+    tipo: "helpdesk-telefono", versione: 7, creato: nowIso(),
     utenti: usersOut.map(u => ({ nome: u.nome, ufficio: u.ufficio || "", matricola: u.matricola || "", sede: u.sede || "", telefono: u.telefono || "", email: u.email || "", seriale_pc: u.seriale_pc || "", imei: u.imei || "", dotazione: cleanDot(u.dotazione), ordine: u.ordine || "", ...("extra" in u ? { extra: cleanExtra(u.extra) } : {}), modificato: u.modificato || nowIso() })),
     interventi: items.map(i => ({ uid: i.uid, data_ora: i.data_ora, utente: i.utente, sede: i.sede || "", richiesta: i.richiesta, soluzione: i.soluzione || "", note: i.note || "", ticket: i.ticket || "", stato: stOf(i), ...("extra" in i ? { extra: cleanExtra(i.extra) } : {}), modificato: i.modificato, foto: (i.foto || []).map(f => ({ nome: f.nome, data: f.data })) })),
-    toner: tons.map(t => ({ uid: t.uid, stampante_uid: t.stampante_uid, colore: t.colore, data_ora: t.data_ora, note: t.note || "", bolla_uid: t.bolla_uid || "", modificato: t.modificato })),
+    toner: tons.map(t => ({ uid: t.uid, stampante_uid: t.stampante_uid, colore: t.colore, data_ora: t.data_ora, note: t.note || "", bolla_uid: t.bolla_uid || "", contatore: t.contatore || 0, modificato: t.modificato })),
     bolle: window.BOL ? BOL.exportItems(mode, last) : [],
     manutenzioni: mans.map(m => ({ uid: m.uid, stampante_uid: m.stampante_uid, data_ora: m.data_ora, data_tecnico: m.data_tecnico || "", ticket: m.ticket || "", tecnico: m.tecnico || "", problema: m.problema || "", intervento: m.intervento || "", stato: m.stato, modificato: m.modificato })),
     verbali: await VER.exportItems(mode, last),
     ...(window.ROOMS ? await ROOMS.exportItems(mode, last) : {}),
+    registri: window.REG ? await REG.esporta(mode, last) : [],
     edifici: mode === "all" ? edifici : [], stampanti: mode === "all" ? stampanti : [],
     ...(cfgNuova(LINKCFG, mode, last, RAPPC.link) ? { link_rapidi: LINKCFG } : {}), ...(cfgNuova(FRASICFG, mode, last, RAPPC.frasi) ? { frasi_pronte: FRASICFG } : {}),
     ...(mode === "all" && scortaAll.length ? { scorta: scortaAll.map(r => ({ modello: r.modello, colore: r.colore, quantita: r.quantita, soglia: r.soglia })), scorta_aggiornata: scortaAgg } : {})
@@ -1670,12 +1699,12 @@ async function buildExport(mode) {
 }
 $("btnExport").onclick = async () => {
   const mode = $("exMode").value, data = await buildExport(mode);
-  if (!data.interventi.length && !data.utenti.length && !data.toner.length && !(data.bolle || []).length && !data.manutenzioni.length && !data.verbali.length && !(data.stanze || []).length && !(data.stanze_foto || []).length && !(data.piante || []).length && !(data.postazioni || []).length && !data.link_rapidi && !data.frasi_pronte) return show($("exMsg"), "Non c'è niente di nuovo da inviare.", true);
+  if (!data.interventi.length && !data.utenti.length && !data.toner.length && !(data.bolle || []).length && !data.manutenzioni.length && !data.verbali.length && !(data.stanze || []).length && !(data.stanze_foto || []).length && !(data.piante || []).length && !(data.postazioni || []).length && !(data.registri || []).length && !data.link_rapidi && !data.frasi_pronte) return show($("exMsg"), "Non c'è niente di nuovo da inviare.", true);
   const name = `dati_telefono_${localInput().replace(/[-:T]/g, "").slice(0, 12)}.json`;
   let payload = data, protetto = false;
   if (window.SEC) { try { payload = await SEC.proteggi(data); protetto = payload !== data; } catch (e) { return show($("exMsg"), "Non sono riuscito a proteggere il file: " + e.message, true); } }
   const file = new File([JSON.stringify(payload)], name, { type: "application/json" });
-  const done = async () => { if (mode === "new") await setMeta("lastSent", data.creato); await setMeta("lastExport", data.creato); show($("exMsg"), (protetto ? "🔒 File PROTETTO con la password dei file.\n" : "") + `File creato: ${data.interventi.length} interventi, ${data.toner.length} cambi toner, ${data.manutenzioni.length} interventi del tecnico, ${data.verbali.length} verbali, ${data.utenti.length} utenti.` + ((data.stanze || []).length + (data.postazioni || []).length + (data.piante || []).length + (data.stanze_foto || []).length ? `\nStanze: ${(data.stanze || []).length}, postazioni: ${(data.postazioni || []).length}, foto di stanze: ${(data.stanze_foto || []).filter(f => f.data).length}, piante: ${(data.piante || []).length}.` : "") + `\nNel PC: File › Importa dati dal telefono.`); renderEx(); };
+  const done = async () => { if (mode === "new") await setMeta("lastSent", data.creato); await setMeta("lastExport", data.creato); show($("exMsg"), (protetto ? "🔒 File PROTETTO con la password dei file.\n" : "") + `File creato: ${data.interventi.length} interventi, ${data.toner.length} cambi toner, ${data.manutenzioni.length} interventi del tecnico, ${data.verbali.length} verbali, ${data.utenti.length} utenti.` + ((data.stanze || []).length + (data.postazioni || []).length + (data.piante || []).length + (data.stanze_foto || []).length ? `\nStanze: ${(data.stanze || []).length}, postazioni: ${(data.postazioni || []).length}, foto di stanze: ${(data.stanze_foto || []).filter(f => f.data).length}, piante: ${(data.piante || []).length}.` : "") + ((data.registri || []).length ? `\nListe di «Altro»: ${data.registri.length} voci.` : "") + `\nNel PC: File › Importa dati dal telefono.`); renderEx(); };
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Dati Help Desk" }); return done(); }
   } catch (e) { if (e && e.name === "AbortError") return show($("exMsg"), "Invio annullato: niente è stato segnato come inviato.", true); }
@@ -1768,7 +1797,7 @@ async function mergeFile(file, restore) {
   for (const t of data.toner || []) {
     if (!t.uid || !t.stampante_uid || !COLORI.some(c => c[0] === t.colore) || !/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(t.data_ora || "")) { skt++; continue; }
     if (await getKey("toner", t.uid)) { pt++; continue; }
-    const rec = { uid: String(t.uid), stampante_uid: rs(t.stampante_uid), colore: t.colore, data_ora: t.data_ora, note: String(t.note || ""), bolla_uid: String(t.bolla_uid || ""), modificato: t.modificato || nowIso() };
+    const rec = { uid: String(t.uid), stampante_uid: rs(t.stampante_uid), colore: t.colore, data_ora: t.data_ora, note: String(t.note || ""), bolla_uid: String(t.bolla_uid || ""), contatore: CONTA.pulisciContatore(t.contatore), modificato: t.modificato || nowIso() };
     if (fromPc) rec.daPC = true;
     await put("toner", rec); nt++;
   }
@@ -1794,6 +1823,7 @@ async function mergeFile(file, restore) {
   const vr = await VER.merge(data, fromPc);
   const br = window.BOL ? await BOL.merge(data, fromPc) : null;
   const rr = window.ROOMS ? await ROOMS.importData(data, fromPc) : null;
+  const rg = window.REG && Array.isArray(data.registri) ? await REG.importa(data.registri, fromPc) : null;
   /* sposto sulla stampante giusta quello che era rimasto sulla vecchia (cambi toner, interventi, bolle) e tolgo la vecchia */
   for (const da of Object.keys(uni)) {
     const to = rs(da); if (!to || to === da) continue;
@@ -1814,6 +1844,7 @@ async function mergeFile(file, restore) {
   if ((data.verbali || []).length) msg += `\nVerbali ${verb}: ${vr.n}, aggiornati: ${vr.a}, già presenti: ${vr.p}` + (vr.s ? `, ignorati: ${vr.s}` : "");
   if (br && (br.n || br.a || br.p || br.s)) msg += `\nBolle toner ${verb}: ${br.n}, aggiornate: ${br.a}, già presenti: ${br.p}` + (br.s ? `, ignorate: ${br.s}` : "");
   if (rr && rr.msg) msg += "\n" + rr.msg;
+  if (rg && (rg.nuovi || rg.aggiornati || rg.gia_presenti || rg.saltati)) msg += `\nListe di «Altro» ${verb}: ${rg.nuovi}, aggiornate: ${rg.aggiornati}, già presenti: ${rg.gia_presenti}` + (rg.saltati ? `, ignorate: ${rg.saltati}` : "");
   if (Array.isArray(data.scorta)) msg += `\nScorta toner: ${nsc} voci aggiornate`;
   if (ne || ns) msg += `\nEdifici nuovi: ${ne}, stampanti nuove: ${ns}`;
   if (sediAgg.length || sediTolte.length) {
@@ -1859,6 +1890,14 @@ wire("btnImport", "imFile", false); wire("btnRestore", "rsFile", true);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
 </script>
+<script src="contatore.js"></script>
+<script src="registri.js"></script>
+<script src="registri_ui.js"></script>
+<script src="foto.js"></script>
+<script src="scansione.js"></script>
+<script src="giro.js"></script>
+<script src="trova.js"></script>
+<script src="aiuto.js"></script>
 <script src="verbali.js"></script>
 <script src="stanze.js"></script>
 <script src="bolle.js"></script>

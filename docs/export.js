@@ -220,12 +220,12 @@
     const ph = o.photos || [];
     if (ph.length) {
       newPage();
-      const t = "ALLEGATO FOTOGRAFICO"; text(M + (W - tw(t, true, 12)) / 2, y + 12, t, true, 12, NAVY); y += 28;
+      const t = toWin(o.photoTitle || "ALLEGATO FOTOGRAFICO"); text(M + (W - tw(t, true, 12)) / 2, y + 12, t, true, 12, NAVY); y += 28;
       ph.forEach((im, i) => {
         const k = Math.min(W / im.w, 330 / im.h), w = im.w * k, h = im.h * k;
         need(h + 24);
         picture(im, M + (W - w) / 2, y, w, h); y += h + 12;
-        const cap = `Foto ${i + 1} di ${ph.length}`; text(M + (W - tw(cap, false, 8.5)) / 2, y, cap, false, 8.5, GREY); y += 18;
+        const cap = toWin((o.photoCaps && o.photoCaps[i]) || `Foto ${i + 1} di ${ph.length}`); text(M + (W - tw(cap, false, 8.5)) / 2, y, cap, false, 8.5, GREY); y += 18;
       });
     }
     const stamp = toWin(o.footer || ("Copia generata dal telefono il " + pdate()));
@@ -330,5 +330,5 @@
     return zip(files);
   }
 
-  root.HDExport = { makePdf, makeXlsx, loadLogo, makeDocPdf, toJpegImg };
+  root.HDExport = { makePdf, makeXlsx, loadLogo, makeDocPdf, toJpegImg, zip };
 })(window);

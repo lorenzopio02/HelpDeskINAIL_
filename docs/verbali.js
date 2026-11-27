@@ -88,8 +88,37 @@
     return ["S/N: " + cod];
   }
 
-  /* riga dell'elenco: (soggetto, dettaglio) */
+  /* ---------- ticket collegato e verbali doppi (stesse regole del programma del PC) ---------- */
+  function chiaveTicket(t) {
+    let s = String(t == null ? "" : t).replace(/\s+/g, "").toUpperCase();
+    if (/^\d{6,10}$/.test(s)) s = "INC" + s;
+    const m = /INC\d{6,10}/.exec(s); return m ? m[0] : "";
+  }
+  /* nella presa in carico il ticket è il campo «N° INC», negli altri verbali il campo «ticket» */
+  function ticketDi(tipo, d) {
+    d = d || {};
+    const [a, b] = tipo === "presa_in_carico" ? [d.inc, d.ticket] : [d.ticket, d.inc];
+    return chiaveTicket(a) || chiaveTicket(b);
+  }
+  function conTicket(tipo, dettaglio, d) {
+    const t = ticketDi(tipo, d);
+    if (!t || tipo === "presa_in_carico" || (dettaglio || "").toUpperCase().replace(/\s+/g, "").includes(t)) return dettaglio;
+    return [(dettaglio || "").trim(), t].filter(Boolean).join(" · ");
+  }
+  const normDoppio = s => String(s == null ? "" : s).replace(/\(.*?\)/g, " ").replace(/INC\s*\d{6,10}/gi, " ").replace(/\bINC\b/gi, " ").replace(/[·,;|]+/g, " ").toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+  const chiaveDoppio = (tipo, soggetto, dettaglio, dataIso) => [tipo, normDoppio(soggetto), normDoppio(dettaglio), String(dataIso || "").slice(0, 10)].join("|");
+  /* righe = [{uid, tipo, soggetto, dettaglio, data}] (data ISO) */
+  function trovaDoppio(righe, tipo, soggetto, dettaglio, dataIso, ignoraUid) {
+    const k = chiaveDoppio(tipo, soggetto, dettaglio, dataIso);
+    return (righe || []).find(r => !(ignoraUid && r.uid === ignoraUid) && chiaveDoppio(r.tipo, r.soggetto, r.dettaglio, r.data) === k) || null;
+  }
+
+  /* riga dell'elenco: (soggetto, dettaglio), con il ticket collegato se c'è */
   function riassunto(tipo, d) {
+    const [s, dt] = riassuntoBase(tipo, d);
+    return [s, conTicket(tipo, dt, d)];
+  }
+  function riassuntoBase(tipo, d) {
     const j = (...p) => p.map(str).filter(Boolean).join(" · ");
     const g = k => str(d[k]), sn = g("seriale") ? "S/N " + g("seriale") : "";
     if (tipo === "trasferimento") return [g("assegnatario") || g("tipologia"), j(g("tipologia"), g("marca_modello"), sn, [g("provenienza"), g("destinazione")].filter(Boolean).join(" → "))];
@@ -562,7 +591,7 @@
     const list = cache.filter(v => {
       if (t && v.tipo !== t) return false;
       const [s, dt] = riassunto(v.tipo, v.dati);
-      const hay = [TIPI[v.tipo].titolo, s, dt, v.dati.data, v.dati.matricola].join(" ").toLowerCase();
+      const hay = [TIPI[v.tipo].titolo, s, dt, v.dati.data, v.dati.matricola, ticketDi(v.tipo, v.dati)].join(" ").toLowerCase();
       return q.every(w => hay.includes(w));
     });
     $("vCount").textContent = `Verbali: ${list.length} su ${cache.length}. Da inviare al PC: ${cache.filter(v => isNewV(v, last)).length}.`;
@@ -571,7 +600,7 @@
       return `<div class="card" data-u="${esc(v.uid)}"><h3>${esc(s || TIPI[v.tipo].titolo)}</h3>
         <div class="meta">${esc(TIPI[v.tipo].titolo)} · ${esc(fmtD(v.dati.data))}</div>
         ${dt ? `<div>${esc(dt)}</div>` : ""}
-        <div style="margin-top:5px"><span class="tag st-${signed ? "Risolto" : "Aperto"}">${esc(sigLabel(v))}</span>${n ? `<span class="tag">📷 ${n}</span>` : ""}${isNewV(v, last) ? `<span class="tag st-In-attesa">Da inviare al PC</span>` : `<span class="tag">Già nel PC</span>`}</div></div>`;
+        <div style="margin-top:5px"><span class="tag st-${signed ? "Risolto" : "Aperto"}">${esc(sigLabel(v))}</span>${n ? `<span class="tag">📷 ${n}</span>` : ""}${v.scansione ? `<span class="tag">📎 Foglio firmato</span>` : ""}${isNewV(v, last) ? `<span class="tag st-In-attesa">Da inviare al PC</span>` : `<span class="tag">Già nel PC</span>`}</div></div>`;
     }).join("") || `<div class="hint">Nessun verbale${cache.length ? " con questi filtri" : " ancora: usa uno dei quattro pulsanti qui sopra"}.</div>`;
     $("vList").querySelectorAll(".card").forEach(c => c.onclick = () => showVer(c.dataset.u));
     renderSet();
@@ -613,7 +642,7 @@
   const luoghi = () => { const f = {}; [...edifici.map(e => e.nome), ...sediList].forEach(n => { n = (n || "").trim(); if (n) f[n.toLowerCase()] = f[n.toLowerCase()] || n; }); return Object.values(f).sort((a, b) => a.localeCompare(b, "it")).map(text => ({ text })); };
   const listItems = arr => () => arr.map(text => ({ text }));
 
-  async function openForm(tipo, rec, prefillUser) {
+  async function openForm(tipo, rec, prefillUser, ini) {
     await loadSettings();
     H = storico((await getAll("verbali")).sort((a, b) => (b.modificato || "").localeCompare(a.modificato || "")).map(v => ({ tipo: v.tipo, dati: v.dati })));
     const d = rec ? JSON.parse(JSON.stringify(rec.dati)) : {};
@@ -627,6 +656,10 @@
         if (tipo === "trasferimento") { d.assegnatario = prefillUser.nome; d.contatti = prefillUser.telefono || ""; }
         if (tipo === "presa_in_carico") d.utente = prefillUser.matricola ? `${prefillUser.nome} (matricola ${prefillUser.matricola})` : prefillUser.nome;
         if (tipo === "assegnazione") { d.utente = prefillUser.nome; d.matricola = prefillUser.matricola || ""; }
+      }
+      if (ini) {                                   // dati già pronti (per esempio dall'intervento: persona e ticket)
+        Object.assign(d, ini);
+        S.dotazione = (d.dotazione || []).map(r => ({ ...r })); S.apparati = (d.apparati || []).map(r => ({ ...r }));
       }
     }
     const val = k => esc(d[k] || "");
@@ -661,6 +694,7 @@
     m_open(`<div class="card"><h3>${rec ? "Modifica verbale" : "Nuovo verbale"} · ${esc(TIPI[tipo].titolo)}</h3>
       <div class="hint">* = obbligatorio. Quello che lasci vuoto resta una riga da compilare a mano nel Word.</div>
       <label for="v_data">Data *</label><input id="v_data" type="date" value="${esc(d.data || "")}">
+      ${tipo === "presa_in_carico" ? "" : L("ticket", "Ticket collegato (facoltativo)", { attrs: 'autocapitalize="characters"', hint: "Esempio: INC0012345. Compare nell'elenco e collega il verbale all'intervento." })}
       ${body}
       <label>Foto ${TIPI[tipo].foto ? "(OBBLIGATORIA: almeno una)" : "(facoltativa)"}</label>
       <input id="v_foto" type="file" accept="image/*" multiple class="hidden">
@@ -905,6 +939,7 @@
     const lines = k => g(k) ? $("v_" + k).value.split(/\r?\n/).map(x => x.trim()).filter(Boolean) : [];
     const motivi = () => [...$("modal").querySelectorAll("input[data-m]")].filter(c => c.checked).map(c => MOTIVI[t][+c.dataset.m]);
     const d = { data: isoToIt(g("data")) };
+    if (t !== "presa_in_carico") d.ticket = g("ticket");
     if (t === "trasferimento") Object.assign(d, { tipologia: g("tipologia"), marca_modello: g("marca_modello"), seriale: g("seriale"), provenienza: g("provenienza"), destinazione: g("destinazione"), assegnatario: g("assegnatario"), contatti: g("contatti"), altro: g("altro"), note: g("note"), data_sped: isoToIt(g("data_sped")), motivi: motivi() });
     if (t === "presa_in_carico") Object.assign(d, { tipologia: g("tipologia"), marca_modello: g("marca_modello"), seriale: g("seriale"), utente: g("utente"), inc: g("inc"), ric: g("ric"), altro: g("altro"), materiale: lines("materiale"), motivi: motivi() });
     if (t === "assegnazione") Object.assign(d, { titolo: g("titolo"), utente: g("utente"), matricola: g("matricola"), dotazione: S.dotazione.map(r => ({ ...r })), accessori: lines("accessori") });
@@ -934,13 +969,44 @@
       if (av.length && !confirm("Ci sono punti da controllare:\n\n" + av.slice(0, 8).join("\n") + (av.length > 8 ? "\n…" : "") + "\n\nSalvo comunque il verbale?")) return;
     }
     const old = S.uid ? await getKey("verbali", S.uid) : null, now = nowIso();
+    const gemello = await cercaDoppio(S.tipo, d, S.uid);
+    if (gemello) {
+      const sc = await ask3("Questo verbale c'è già", `Hai già un verbale uguale (${TIPI[gemello.tipo].titolo}, ${gemello.soggetto}${gemello.dettaglio ? " · " + gemello.dettaglio : ""}, del ${fmtD(gemello.data)}).`, ["Apri quello già fatto", "Salvo lo stesso", "Torna a modificare"]);
+      if (sc === 0) { closeModal(); await render(); showVer(gemello.uid); return; }
+      if (sc !== 1) return;
+    }
     let firme = old ? { ...(old.firme || {}) } : {};
     if (old && Object.keys(firme).length && (!sameDati(old.dati, d) || (old.foto || []).length !== S.photos.length) &&
         confirm("Questo verbale è già firmato e hai cambiato dei dati.\n\nOK = tolgo le firme (da rifare sul testo nuovo)\nAnnulla = tengo le firme")) firme = {};
     const rec = { uid: S.uid || uuid(), tipo: S.tipo, dati: d, foto: S.photos, firme, cartaceo: old ? { ...(old.cartaceo || {}) } : {}, creato: old ? old.creato : now, modificato: now };
+    if (old && old.scansione) rec.scansione = old.scansione;                 // il foglio firmato resta collegato anche se correggi i dati
     await put("verbali", rec);
     if (S.tipo === "censimento") { SET_KEYS.forEach(k => { if (d[k]) settings[k] = d[k]; }); await saveSettings(); }
     closeModal(); await render(); showVer(rec.uid, true);
+  }
+
+  /* un verbale uguale a questo già nell'elenco (stesso tipo, persona, apparecchio e giorno) */
+  async function cercaDoppio(tipo, d, ignoraUid) {
+    const [s0, dt0] = riassunto(tipo, d);
+    const righe = (await getAll("verbali")).map(v => { const [s1, dt1] = riassunto(v.tipo, v.dati); return { uid: v.uid, tipo: v.tipo, soggetto: s1, dettaglio: dt1, data: itToIso(v.dati.data) }; });
+    return trovaDoppio(righe, tipo, s0, dt0, itToIso(d.data), ignoraUid || "");
+  }
+  /* una domanda con tre bottoni: risponde 0, 1 o 2 (e -1 se chiudi) */
+  function ask3(titolo, testo, bottoni) {
+    return new Promise(res => {
+      const ov = document.createElement("div");
+      ov.style.cssText = "position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+      ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", titolo);
+      ov.innerHTML = `<div class="card" style="max-width:420px;width:100%"><h3>${esc(titolo)}</h3><div style="margin:6px 0 10px">${esc(testo)}</div>${bottoni.map((b, i) => `<button class="btn ${i === 0 ? "navy" : ""}" type="button" data-i="${i}">${esc(b)}</button>`).join("")}</div>`;
+      document.body.appendChild(ov);
+      ov.querySelectorAll("[data-i]").forEach(b => b.onclick = () => { ov.remove(); res(+b.dataset.i); });
+    });
+  }
+  function fileDaDataUrl(url, nome) {
+    const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(url || ""); if (!m) return null;
+    const bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return new File([u], nome, { type: m[1] || "application/octet-stream" });
   }
 
   /* ---------- pagina del verbale (anteprima + firme) ---------- */
@@ -953,6 +1019,12 @@
       ${justSaved ? `<div class="msg">Verbale salvato. Fai firmare qui sotto.</div>` : ""}
       <div class="dc">${docHtml(v)}</div>
       ${(v.foto || []).length ? `<label>Foto (${v.foto.length})</label><div class="thumbs">${v.foto.map(f => `<div><img src="${f.data}" alt=""></div>`).join("")}</div>` : ""}
+      ${ticketDi(v.tipo, v.dati) ? `<div class="meta" style="margin-top:6px">Ticket ${esc(ticketDi(v.tipo, v.dati))}</div><button class="btn" type="button" id="vdTk">🔗 Interventi di questo ticket</button>` : ""}
+      <label>Foglio firmato a mano</label>
+      ${v.scansione ? `<div class="hint">📎 Scansione collegata (${Math.max(1, Math.round(v.scansione.data.length * 0.75 / 1024))} KB). Va al PC con il verbale e finisce nella cartella della persona.</div><button class="btn" type="button" id="vdScanSend">📎 Apri o condividi la scansione</button><button class="btn" type="button" id="vdScanDel">Togli la scansione</button>` : ""}
+      <button class="btn" type="button" id="vdScan">📷 ${v.scansione ? "Rifai la scansione" : "Scansiona il foglio firmato"}</button>
+      <div class="hint">Foto del foglio → lo raddrizzo, lo faccio in bianco e nero e lo salvo come PDF.</div>
+      <button class="btn navy" type="button" id="vdShare">📤 Condividi (Mail, AirDrop, WhatsApp…)</button>
       <button class="btn" type="button" id="vdPdf">📄 Crea PDF (copia per il telefono)</button>
       <button class="btn navy" type="button" id="vdEdit">Modifica i dati</button>
       <button class="btn red" type="button" id="vdDel">Elimina dal telefono</button>
@@ -969,6 +1041,38 @@
         if (await deliver(file, $("vdMsg"))) show($("vdMsg"), "PDF creato: " + file.name);
       } catch (err) { show($("vdMsg"), "Non sono riuscito a creare il PDF: " + err.message, true); }
     };
+    const nomeFile = () => fileStem(v);
+    $("vdShare").onclick = async () => {
+      show($("vdMsg"), "Preparo i file…");
+      try {
+        const files = [new File([await pdfOf(v)], nomeFile() + ".pdf", { type: "application/pdf" })];
+        if (v.scansione) { const f = fileDaDataUrl(v.scansione.data, nomeFile() + " - firmato.pdf"); if (f) files.push(f); }
+        const testo = TIPI[v.tipo].titolo + " - " + (riassunto(v.tipo, v.dati)[0] || "");
+        if (navigator.canShare && navigator.canShare({ files })) {
+          try { await navigator.share({ files, title: testo, text: testo }); show($("vdMsg"), "Pronto: scegli dove mandarlo."); return; }
+          catch (e) { if (e && e.name === "AbortError") { show($("vdMsg"), "Invio annullato.", true); return; } }
+        }
+        for (const f of files) await deliver(f, $("vdMsg"));
+        show($("vdMsg"), files.length > 1 ? "Ho scaricato il verbale e la scansione." : "Ho scaricato il PDF: " + files[0].name);
+      } catch (err) { show($("vdMsg"), "Non sono riuscito a preparare i file: " + err.message, true); }
+    };
+    if ($("vdTk")) $("vdTk").onclick = () => {
+      const tk = ticketDi(v.tipo, v.dati).replace(/^[A-Z]+/, "");
+      closeModal(); $("rReset").onclick(); $("rTicketNo").value = tk; $("rTicketNo").dispatchEvent(new Event("input")); go("reg");
+    };
+    $("vdScan").onclick = async () => {
+      if (!window.HDScan) return show($("vdMsg"), "La scansione non è disponibile in questa versione dell'app.", true);
+      const r = await HDScan.scansiona({ titolo: "Foglio firmato · " + TIPI[v.tipo].breve });
+      if (!r) return;
+      store(cur => {
+        cur.scansione = { nome: "scansione_firmata.pdf", data: r.pdf };
+        const c = { ...(cur.cartaceo || {}) };                       // il foglio è firmato a mano: i posti firma ancora vuoti diventano «a mano sul foglio»
+        for (const k of needSigned(cur.tipo)) if (!hasImg(cur, k)) c[k] = true;
+        cur.cartaceo = c;
+      });
+    };
+    if ($("vdScanSend")) $("vdScanSend").onclick = async () => { const f = fileDaDataUrl(v.scansione.data, nomeFile() + " - firmato.pdf"); if (f && await deliver(f, $("vdMsg"))) show($("vdMsg"), "Scansione pronta: " + f.name); };
+    if ($("vdScanDel")) $("vdScanDel").onclick = () => { if (confirm("Togliere la scansione dal verbale?\nLe firme «a mano sul foglio» restano come sono.")) store(cur => { delete cur.scansione; }); };
     const store = async fn => { const cur = await getKey("verbali", uid); fn(cur); cur.modificato = nowIso(); delete cur.daPC; await put("verbali", cur); await render(); showVer(uid); };
     const slotLabel = k => slotsOf(v.tipo).find(s => s[0] === k)[1];
     m.querySelectorAll("[data-sign]").forEach(b => b.onclick = async () => {
@@ -999,7 +1103,7 @@
   /* ---------- scambio con il PC ---------- */
   async function exportItems(mode, last) {
     const all = await getAll("verbali");
-    return (mode === "all" ? all : all.filter(v => isNewV(v, last))).map(v => ({ uid: v.uid, tipo: v.tipo, dati: v.dati, foto: (v.foto || []).map(f => ({ nome: f.nome, data: f.data })), firme: v.firme || {}, cartaceo: v.cartaceo || {}, creato: v.creato, modificato: v.modificato }));
+    return (mode === "all" ? all : all.filter(v => isNewV(v, last))).map(v => ({ uid: v.uid, tipo: v.tipo, dati: v.dati, foto: (v.foto || []).map(f => ({ nome: f.nome, data: f.data })), firme: v.firme || {}, cartaceo: v.cartaceo || {}, scansione: v.scansione ? { nome: v.scansione.nome || "scansione_firmata.pdf", data: v.scansione.data } : null, creato: v.creato, modificato: v.modificato }));
   }
   async function countNew(last) { return (await getAll("verbali")).filter(v => isNewV(v, last)).length; }
   async function merge(data, fromPc) {
@@ -1019,6 +1123,8 @@
       for (const k of Object.keys(firmeOut)) if (carta[k]) delete firmeOut[k];       // «a mano» appena deciso toglie la firma vecchia
       for (const k of Object.keys(cartaOut)) if (firmeOut[k]) delete cartaOut[k];    // una firma presente vince su «a mano»
       const rec = { uid, tipo: it.tipo, dati: cleanDati(it.dati), foto: foto.length ? foto : (cur ? cur.foto || [] : []), firme: firmeOut, cartaceo: cartaOut, creato: it.creato || mod || nowIso(), modificato: mod || nowIso() };
+      const sc = it.scansione && typeof it.scansione === "object" && typeof it.scansione.data === "string" && it.scansione.data.startsWith("data:application/pdf") ? { nome: String(it.scansione.nome || "scansione_firmata.pdf"), data: it.scansione.data } : null;
+      if (sc) rec.scansione = sc; else if (cur && cur.scansione) rec.scansione = cur.scansione;
       if (fromPc) rec.daPC = rec.modificato;
       await put("verbali", rec); cur ? a++ : n++;
     }
@@ -1031,5 +1137,22 @@
     return { n, a, p, s };
   }
 
-  window.VER = { render, chooseTipo, exportItems, countNew, merge, tipi: TIPI, cleanDati, imeiProblem, controllaApparati, parseApparati, docOf, sigUpload, imgToSignature };
+  /* dal dettaglio di un intervento: scelgo il tipo di verbale e parto con la persona e il ticket già scritti */
+  function daIntervento(i, u) {
+    u = u || {};
+    const tk = chiaveTicket(i.ticket), nome = i.utente || "", mat = u.matricola || "";
+    const ini = t => t === "trasferimento" ? { assegnatario: nome, contatti: u.telefono || "", ticket: tk }
+      : t === "presa_in_carico" ? { utente: mat ? `${nome} (matricola ${mat})` : nome, inc: tk, seriale: u.seriale_pc || "" }
+      : t === "assegnazione" ? { utente: nome, matricola: mat, ticket: tk } : { ticket: tk };
+    const m = $("modal");
+    m.innerHTML = `<div class="card"><h3>Nuovo verbale dall'intervento</h3><div class="meta">${esc(nome)}${tk ? " · " + esc(tk) : ""}</div>${ORDINE.map(k => `<button class="btn navy" type="button" data-t="${k}">${esc(TIPI[k].titolo)}</button>`).join("")}<button class="btn" type="button" id="vcClose">Chiudi</button></div>`;
+    m.classList.remove("hidden");
+    m.querySelectorAll("[data-t]").forEach(b => b.onclick = () => openForm(b.dataset.t, null, null, ini(b.dataset.t)));
+    $("vcClose").onclick = () => m.classList.add("hidden");
+  }
+  const apriNuovo = (tipo, ini, utente) => openForm(tipo, null, utente || null, ini || null);
+  const apriModifica = uid => showVer(uid);
+
+  window.VER = { render, chooseTipo, exportItems, countNew, merge, tipi: TIPI, cleanDati, imeiProblem, controllaApparati, parseApparati, docOf, sigUpload, imgToSignature,
+    chiaveTicket, ticketDi, conTicket, chiaveDoppio, trovaDoppio, cercaDoppio, riassunto, daIntervento, apriNuovo, apriModifica, fileDaDataUrl, ask3 };
 })();

@@ -1,0 +1,1461 @@
+# -*- coding: utf-8 -*-
+"""
+Finestre del PC per le liste della versione 3 (trasferte, banco di lavoro, checklist, rubrica, linee e SIM,
+sale riunioni, apparati di rete, prese, magazzino). Le regole sono in registri.py; qui ci sono solo le
+finestre. Il modulo si «installa» dentro helpdesk.py (install(H)) per usare le sue finestre e i suoi colori:
+così non serve duplicare niente e si prova con la stessa finestra finta degli altri test.
+"""
+import base64
+import io
+import os
+from datetime import date, datetime
+
+
+def foto_da_file(path, px=1000, qualita=75, massimo=650000):
+    """Foto -> {nome, data} (JPEG ridotto, come testo). Solleva ValueError se non si legge."""
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im)
+            im = im.convert("RGB")
+            for lato, q in ((px, qualita), (int(px * 0.8), qualita - 8), (int(px * 0.6), qualita - 15)):
+                copia = im.copy()
+                copia.thumbnail((lato, lato))
+                buf = io.BytesIO()
+                copia.save(buf, "JPEG", quality=q)
+                testo = base64.b64encode(buf.getvalue()).decode("ascii")
+                if len(testo) <= massimo:
+                    break
+    except Exception:
+        raise ValueError("Non riesco a leggere questa foto: %s" % os.path.basename(path))
+    nome = os.path.splitext(os.path.basename(path))[0][:40] + ".jpg"
+    return {"nome": nome, "data": "data:image/jpeg;base64," + testo}
+
+
+def _fold(t):
+    import unicodedata
+    return " ".join("".join(c for c in unicodedata.normalize("NFD", str(t or "")) if not unicodedata.combining(c)).casefold().split())
+
+
+def trova_persone(conn, testo, limite=12):
+    """«Trova sulla pianta»: le persone il cui nome («Cognome Nome») inizia con le parole scritte, in ordine di cognome,
+    con edificio, piano, stanza e postazione (vuoti se la persona non ha una stanza)."""
+    parole = _fold(testo).split()
+    if not parole:
+        return []
+    out = []
+    for r in conn.execute(
+            "SELECT u.id AS utente_id, u.nome AS nome, u.ordine AS ordine, s.uid AS stanza_uid, s.codice AS codice, "
+            "s.piano AS piano, s.px AS px, s.py AS py, s.come AS come, p.numero AS numero, e.id AS edificio_id, "
+            "e.nome AS edificio FROM utenti u LEFT JOIN postazioni p ON p.utente_id = u.id "
+            "LEFT JOIN stanze s ON s.id = p.stanza_id AND s.eliminata = 0 LEFT JOIN edifici e ON e.id = s.edificio_id"):
+        nome = r["ordine"] or r["nome"] or ""
+        f = _fold(nome)
+        w = f.split()
+        if not all(any(x.startswith(t) for x in w) or (len(t) >= 3 and t in f) for t in parole):
+            continue
+        out.append({"utente_id": r["utente_id"], "nome": nome, "stanza_uid": r["stanza_uid"] or "", "codice": r["codice"] or "",
+                    "piano": r["piano"] if r["stanza_uid"] else None, "px": r["px"], "py": r["py"], "come": r["come"] or "",
+                    "numero": r["numero"] or 0, "edificio_id": r["edificio_id"], "edificio": r["edificio"] or ""})
+    out.sort(key=lambda x: _fold(x["nome"]))
+    out = out[:limite]
+    for x in out:
+        x["altri"] = [] if not x["stanza_uid"] else sorted(
+            (a["ordine"] or a["nome"]) for a in conn.execute(
+                "SELECT u.nome AS nome, u.ordine AS ordine FROM postazioni p JOIN utenti u ON u.id = p.utente_id "
+                "JOIN stanze s ON s.id = p.stanza_id WHERE s.uid = ? AND u.id <> ?", (x["stanza_uid"], x["utente_id"])))
+    return out
+
+
+def pianta_con_segno(path, px, py, etichetta, larghezza=760):
+    """La foto della pianta con la stanza cerchiata in rosso: (png in base64, larghezza, altezza) oppure None."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont, ImageOps
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+        k = min(1.0, float(larghezza) / im.width)
+        if k < 1.0:
+            im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))))
+        d = ImageDraw.Draw(im, "RGBA")
+        cx, cy = px * im.width, py * im.height
+        r = max(16, im.width * 0.04)
+        d.ellipse((cx - r * 1.7, cy - r * 1.7, cx + r * 1.7, cy + r * 1.7), fill=(200, 16, 46, 60))
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(200, 16, 46, 255), width=max(4, int(r / 4)))
+        try:
+            font = ImageFont.truetype("arialbd.ttf", max(13, int(im.width / 55)))
+        except Exception:
+            font = ImageFont.load_default()
+        tb = d.textbbox((0, 0), etichetta, font=font)
+        tw, th = tb[2] - tb[0], tb[3] - tb[1]
+        x0 = min(max(2, cx - tw / 2 - 6), im.width - tw - 14)
+        y0 = min(cy + r * 1.1, im.height - th - 14)
+        d.rounded_rectangle((x0, y0, x0 + tw + 12, y0 + th + 10), radius=6, fill=(200, 16, 46, 255))
+        d.text((x0 + 6, y0 + 4 - tb[1]), etichetta, fill=(255, 255, 255, 255), font=font)
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        return base64.b64encode(buf.getvalue()).decode("ascii"), im.width, im.height
+    except Exception:
+        return None
+
+
+COLORI_FOTO = {"rosso": "#d4001a", "giallo": "#f2b600", "nero": "#111111", "blu": "#0b57d0"}
+
+
+def _rgb(hexcol):
+    h = (hexcol or "#d4001a").lstrip("#")
+    try:
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return (212, 0, 26)
+
+
+def _font_foto(px):
+    from PIL import ImageFont
+    for nome in ("arialbd.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(nome, px)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def disegna_forme(im, forme):
+    """Disegna sulla foto (PIL) frecce, cerchi, rettangoli, tratti a mano e scritte. Le forme usano coordinate da 0 a 1
+    (frazione della foto), così valgono per qualunque dimensione. Torna la stessa immagine."""
+    import math
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(im)
+    W, Hh = im.size
+    L = max(W, Hh)
+    sp = max(4, int(L * 0.006))
+    for f in forme:
+        col = _rgb(f.get("c"))
+        t = f.get("t")
+        pts = f.get("p") or []
+        try:
+            if t == "freccia" and len(pts) == 4:
+                x0, y0, x1, y1 = pts[0] * W, pts[1] * Hh, pts[2] * W, pts[3] * Hh
+                ang = math.atan2(y1 - y0, x1 - x0)
+                testa = max(18, L * 0.04)
+                bx, by = x1 - math.cos(ang) * testa * 0.8, y1 - math.sin(ang) * testa * 0.8
+                d.line((x0, y0, bx, by), fill=col, width=sp)
+                d.polygon([(x1, y1),
+                           (x1 - testa * math.cos(ang - 0.45), y1 - testa * math.sin(ang - 0.45)),
+                           (x1 - testa * math.cos(ang + 0.45), y1 - testa * math.sin(ang + 0.45))], fill=col)
+            elif t == "cerchio" and len(pts) == 4:
+                d.ellipse((min(pts[0], pts[2]) * W, min(pts[1], pts[3]) * Hh, max(pts[0], pts[2]) * W, max(pts[1], pts[3]) * Hh),
+                          outline=col, width=sp)
+            elif t == "rettangolo" and len(pts) == 4:
+                d.rectangle((min(pts[0], pts[2]) * W, min(pts[1], pts[3]) * Hh, max(pts[0], pts[2]) * W, max(pts[1], pts[3]) * Hh),
+                            outline=col, width=sp)
+            elif t == "penna" and len(pts) >= 4:
+                xy = [(pts[i] * W, pts[i + 1] * Hh) for i in range(0, len(pts) - 1, 2)]
+                d.line(xy, fill=col, width=sp, joint="curve")
+            elif t == "testo" and len(pts) == 2 and f.get("s"):
+                font = _font_foto(max(18, int(L * 0.04)))
+                x, y = pts[0] * W, pts[1] * Hh
+                tb = d.textbbox((x, y), f["s"], font=font)
+                d.rectangle((tb[0] - 6, tb[1] - 4, tb[2] + 6, tb[3] + 4), fill=(255, 255, 255))
+                d.text((x, y), f["s"], fill=col, font=font)
+        except Exception:
+            continue
+    return im
+
+
+def render_annotazioni(data_url, forme, lato=1600, qualita=82):
+    """La foto (data URL) con le forme disegnate sopra, come nuovo data URL JPEG. Se non si legge torna None."""
+    try:
+        from PIL import Image, ImageOps
+        raw = base64.b64decode(data_url.split(",", 1)[1])
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        im.thumbnail((lato, lato))
+        disegna_forme(im, forme or [])
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=qualita)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        return None
+
+
+def inc_valido(testo):
+    """Il numero del ticket com'è in ServiceNow (INC + cifre), maiuscolo e senza spazi; se solo cifre aggiunge INC. None se non va."""
+    import re
+    t = re.sub(r"\s+", "", str(testo or "")).upper()
+    if re.fullmatch(r"\d{6,10}", t):
+        t = "INC" + t
+    return t if re.fullmatch(r"INC\d{6,10}", t) else None
+
+
+def prepara_foto_servicenow(foto, inc, cartella, massimo=1400000):
+    """Foto per ServiceNow: ridotte e rinominate INC0012345_1.jpg, INC0012345_2.jpg… dentro «cartella».
+    «foto» = lista di percorsi o di data URL. Torna la lista dei file scritti. Solleva ValueError se il numero non va."""
+    nome_inc = inc_valido(inc)
+    if not nome_inc:
+        raise ValueError("Scrivi il numero del ticket com'è in ServiceNow: INC e le cifre (per esempio INC0012345).")
+    if not foto:
+        raise ValueError("Scegli almeno una foto.")
+    from PIL import Image, ImageOps
+    os.makedirs(cartella, exist_ok=True)
+    scritti = []
+    for i, f in enumerate(foto, 1):
+        try:
+            if isinstance(f, str) and f.startswith("data:"):
+                im = Image.open(io.BytesIO(base64.b64decode(f.split(",", 1)[1])))
+            else:
+                im = Image.open(f)
+            im = ImageOps.exif_transpose(im).convert("RGB")
+        except Exception:
+            raise ValueError("Non riesco a leggere la foto %d." % i)
+        dati = b""
+        for lato, q in ((1600, 82), (1400, 75), (1200, 70), (1000, 60)):
+            copia = im.copy()
+            copia.thumbnail((lato, lato))
+            buf = io.BytesIO()
+            copia.save(buf, "JPEG", quality=q)
+            dati = buf.getvalue()
+            if len(dati) < massimo * 0.75:
+                break
+        percorso = os.path.join(cartella, "%s_%d.jpg" % (nome_inc, i))
+        with open(percorso, "wb") as fh:
+            fh.write(dati)
+        scritti.append(percorso)
+    return scritti
+
+
+# Menu Aiuto › «Come si usa»: ogni guida ha un titolo e pochi passi, scritti per chi non è un tecnico del programma.
+GUIDE_PC = [
+    ("Verbali Word", [
+        "Apri la scheda «Verbali» e premi il tipo di verbale che ti serve (trasferimento apparato, consegna e presa in carico, assegnazione materiale, censimento materiale).",
+        "Compila i dati. Se c'è un ticket scrivi il numero INC: resta collegato al verbale e al relativo intervento.",
+        "Premi «Crea il Word…». Se hai già fatto lo stesso verbale (stesso tipo, persona, dettaglio e giorno) il programma te lo dice prima di crearne un altro.",
+        "Il file si salva da solo nella cartella «Verbali Help Desk INAIL», in una cartella per tipo e dentro una per persona («Cognome Nome - matricola»).",
+        "«Stampa…» stampa dal PC: scegli la stampante dall'elenco. «Apri la cartella» apre la cartella della persona.",
+        "Dopo la firma su carta premi «Scansione firmata…»: scegli la foto o la scansione, il programma la raddrizza, la rende in bianco e nero e la mette in PDF nella cartella della persona, collegata al verbale. «Apri la scansione» la mostra.",
+        "Un tuo modello Word si aggiunge con «Da un mio modello Word…» (solo dal PC: dal telefono non si possono creare modelli)."]),
+    ("Giro delle stampanti", [
+        "Il giro si fa con il telefono: Altro › Giro delle stampanti. Per ogni stampante tocchi com'è: tutto a posto, toner, carta, errore.",
+        "Se c'è un errore scrivi quale e, se vuoi, allega una foto. Se non lo risolvi apri tu il ticket su ServiceNow e nel telefono registri solo il numero INC: data e ora si mettono da sole e la stampante prende il bollino rosso.",
+        "Sul PC, Strumenti › «Giro delle stampanti (dal telefono)…» mostra tutti i controlli arrivati con File › Importa dati dal telefono.",
+        "«Solo problemi» e «Solo con ticket aperto» restringono l'elenco; «Apri le foto» apre le foto dell'errore."]),
+    ("Contatore pagine al cambio toner", [
+        "Apri la scheda Stampanti e fai doppio clic sulla stampante (oppure da Strumenti).",
+        "Quando cambi un toner scrivi il contatore pagine che legge la stampante (un numero intero) e registra il cambio.",
+        "Il programma calcola la «resa» (quante pagine ha fatto il toner precedente dello stesso colore) e prevede su quale contatore servirà il prossimo cambio.",
+        "Il contatore viaggia anche verso il telefono e torna indietro: vale l'inserimento più recente."]),
+    ("Trova sulla pianta", [
+        "Strumenti › «Trova sulla pianta…».",
+        "Scrivi il cognome (o cognome e nome): compaiono le persone in ordine alfabetico per cognome.",
+        "Scegli la persona: vedi edificio, piano, stanza e postazione, chi altro c'è nella stanza e, se per quel piano hai caricato la foto della pianta e segnato la stanza, la stanza cerchiata in rosso.",
+        "Se la persona non ha una stanza, assegnala da File › Sedi e piani (Piani e stanze)."]),
+    ("Foto con frecce e foto per ServiceNow", [
+        "Nelle schede delle liste che hanno le foto, «Disegna sull'ultima…» apre la foto: scegli freccia, cerchio, rettangolo, a mano o scritta, un colore, e disegna col mouse. «Annulla l'ultimo segno» toglie l'ultimo disegno; «Salva la foto» la sostituisce.",
+        "Strumenti › «Foto per ServiceNow…»: scrivi il numero INC, scegli le foto (puoi disegnarci sopra), premi «Prepara le foto…» e scegli la cartella.",
+        "Le foto escono ridotte e rinominate INC0012345_1.jpg, INC0012345_2.jpg… pronte da allegare al ticket."]),
+    ("Liste: trasferte, banco di lavoro, checklist, rubrica, linee, sale, rete, prese, magazzino", [
+        "Sono nel menu «Strumenti». Ogni lista ha «＋ Nuovo», «Modifica», «Elimina» e «PDF dell'elenco…».",
+        "Trasferte: scrivi anche l'importo speso; «PDF del mese…» crea il riepilogo mensile; «Aggiungi al calendario (.ics)…» crea il file per Outlook.",
+        "Banco di lavoro: segui PC e cellulari dall'arrivo alla consegna; quando passa a «Consegnato» il programma propone il verbale.",
+        "Checklist: nuovo arrivo e cessazione, con le voci che puoi cambiare; la checklist di restituzione usa il tuo Word quando lo aggiungi.",
+        "Magazzino piccoli materiali: ogni consegna scala la scorta e può preparare il verbale di assegnazione.",
+        "Linee e SIM, rubrica per sede, sale riunioni, apparati di rete e proiettori, prese di rete e porte dello switch: lo stesso schema, con il numero di serie dove serve."]),
+    ("Lettore di codici a barre USB", [
+        "Collega il lettore al PC: per il programma è come una tastiera che scrive il codice e preme Invio.",
+        "Nelle schede delle persone, delle stampanti e delle liste, Invio porta alla casella dopo (non salva): spara il codice nella casella giusta e il cursore passa alla successiva.",
+        "Solo nell'ultima casella della scheda persona Invio salva."]),
+    ("Scambio col telefono", [
+        "Dal PC: File › «Esporta dati per il telefono…». Sul telefono: Scambio › Ricevi dal PC.",
+        "Dal telefono: Scambio › crea il file. Sul PC: File › «Importa dati dal telefono…».",
+        "Se la stessa cosa è stata cambiata da tutte e due le parti vince la modifica più recente."]),
+]
+
+
+def novita_sono_passi(titolo):
+    """Le guide hanno passi numerati; «Novità di questa versione» è un testo libero."""
+    return not titolo.startswith("Novità")
+
+
+def giro_righe(conn, RG):
+    """Il giro delle stampanti fatto dal telefono: una riga per controllo, dal più recente, con edificio, piano e nome
+    della stampante (segue le stampanti unite)."""
+    stamp = {}
+    for r in conn.execute("SELECT s.uid AS uid, s.nome AS nome, s.modello AS modello, s.piano AS piano, s.seriale AS seriale, "
+                          "e.nome AS edificio FROM stampanti s LEFT JOIN edifici e ON e.id = s.edificio_id"):
+        stamp[r["uid"]] = r
+    unite = {r["da_uid"]: r["a_uid"] for r in conn.execute("SELECT da_uid, a_uid FROM stampanti_unite")} \
+        if conn.execute("SELECT name FROM sqlite_master WHERE name = 'stampanti_unite'").fetchone() else {}
+    out = []
+    for r in RG.lista(conn, "giro"):
+        d = r["dati"]
+        uid, salti = d.get("stampante", ""), 0
+        while uid not in stamp and uid in unite and salti < 8:
+            uid, salti = unite[uid], salti + 1
+        s = stamp.get(uid)
+        out.append({"uid": r["uid"], "quando": d.get("quando") or "", "edificio": (s["edificio"] if s else "") or "?",
+                    "piano": s["piano"] if s else None,
+                    "stampante": ((s["nome"] or s["modello"] or "Stampante") if s else "(stampante tolta)"),
+                    "seriale": s["seriale"] if s else "", "stato": d.get("stato") or "", "errore": d.get("errore") or "",
+                    "ticket": d.get("ticket") or "", "ticket_ora": d.get("ticket_ora") or "",
+                    "foto": d.get("foto") or [], "note": d.get("note") or "", "modificato": r.get("modificato") or ""})
+    out.sort(key=lambda x: (x["quando"], x["modificato"]), reverse=True)
+    return out
+
+
+def install(H):
+    tk, ttk, messagebox, filedialog = H.tk, H.ttk, H.messagebox, H.filedialog
+    RG = H.RG
+    ModalDialog = H.ModalDialog
+    APP_NAME = H.APP_NAME
+
+    def adesso():
+        return datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    def oggi():
+        return date.today().isoformat()
+
+    class FormRegistro(ModalDialog):
+        """Una voce di una lista: scheda con i campi della collezione."""
+
+        def __init__(self, parent, app, coll, rec=None, on_saved=None, preset=None):
+            sch = RG.SCHEMA[coll]
+            super().__init__(parent, "%s: %s" % (sch["titolo"], "modifica" if rec else "nuovo inserimento"))
+            self.app, self.coll, self.rec, self.on_saved = app, coll, rec, on_saved
+            self.geometry("700x720")
+            self.bind("<Return>", lambda e: H.invio_avanza(self, e))      # lettore di codici a barre USB: Invio = casella dopo
+            dati = dict(RG.pulisci_record(coll, {}, oggi()))
+            if rec:
+                dati = dict(rec["dati"])
+            elif preset:
+                dati.update(preset)
+            if coll == "checklist" and not rec and not dati.get("voci"):
+                dati["voci"] = RG.voci_da_modello(dati.get("tipo") or "Nuovo arrivo", self._modelli())
+            self.vars, self.vals, self.widgets, self.check_vars = {}, {}, {}, {}
+            self._voci_toccate = bool(rec)
+            bottom = ttk.Frame(self)
+            bottom.pack(side="bottom", fill="x", padx=16, pady=12)
+            ttk.Button(bottom, text="Annulla", command=self.destroy).pack(side="right")
+            ttk.Button(bottom, text="Salva", style="Save.TButton", command=self.save).pack(side="right", padx=(0, 8))
+            self.sf = H.ScrollFrame(self)
+            self.sf.pack(fill="both", expand=True)
+            body = self.sf.inner
+            body.columnconfigure(1, weight=1)
+            self._sedi = list(app.db.sedi())
+            self._persone = list(app.db.users())
+            row = 0
+            for c in sch["campi"]:
+                if c["k"] in ("storico",) and not rec:
+                    continue
+                row = self._campo(body, row, c, dati.get(c["k"]))
+            self.err = ttk.Label(body, style="Hint.TLabel", wraplength=620, justify="left")
+            self.err.grid(row=row, column=0, columnspan=3, sticky="w", pady=(10, 0))
+
+        # ---- una riga per campo ----
+        def _modelli(self):
+            return [r["dati"] for r in RG.lista(self.app.db.conn, "modello_cl")]
+
+        def _campo(self, body, row, c, valore):
+            k, t = c["k"], c["t"]
+            ttk.Label(body, text=c["l"] + (" *" if c.get("r") else "")).grid(row=row, column=0, sticky="nw", pady=5, padx=(0, 14))
+            if t in ("t", "tel", "mail", "o", "n", "e", "i", "d", "p", "sede", "s"):
+                testo = valore if valore is not None else ""
+                if t == "d":
+                    testo = RG.data_it(testo)
+                elif t in ("e", "n") and testo != "":
+                    testo = RG.num_it(testo)
+                v = tk.StringVar(value=str(testo))
+                self.vars[k] = v
+                if t == "s":
+                    w = ttk.Combobox(body, textvariable=v, values=c["opz"], state="readonly", width=34)
+                    if k == "tipo" and self.coll == "checklist":
+                        v.trace_add("write", lambda *a: self._cambia_tipo_checklist())
+                elif t == "p":
+                    w = ttk.Combobox(body, textvariable=v, values=self._persone, width=36)
+                    H.bind_autocomplete(w, v, lambda: self._persone)
+                elif t == "sede":
+                    w = ttk.Combobox(body, textvariable=v, values=self._sedi, width=36)
+                    H.bind_autocomplete(w, v, lambda: self._sedi)
+                else:
+                    w = ttk.Entry(body, textvariable=v, width=38)
+                w.grid(row=row, column=1, sticky="ew", pady=5)
+                self.widgets[k] = w
+                if t == "d":
+                    ttk.Label(body, text="gg/mm/aaaa", style="Hint.TLabel").grid(row=row, column=2, sticky="w", padx=(8, 0))
+                elif t == "o":
+                    ttk.Label(body, text="es. 08:30", style="Hint.TLabel").grid(row=row, column=2, sticky="w", padx=(8, 0))
+                if k in ("seriale", "imei") and getattr(H, "scan_button", None):
+                    H.scan_button(body, v, "imei" if k == "imei" else "serial", entry=w).grid(row=row, column=2, sticky="w", padx=(8, 0))
+            elif t == "a":
+                w = H.make_text(body, 3)
+                w.insert("1.0", valore or "")
+                w.grid(row=row, column=1, sticky="ew", pady=5)
+                self.widgets[k] = w
+            elif t == "b":
+                v = tk.BooleanVar(value=bool(valore))
+                self.vars[k] = v
+                ttk.Checkbutton(body, variable=v).grid(row=row, column=1, sticky="w", pady=5)
+            elif t == "c":
+                self.vals[k] = [dict(x) for x in (valore or [])]
+                fr = ttk.Frame(body)
+                fr.grid(row=row, column=1, columnspan=2, sticky="ew", pady=5)
+                self.widgets[k] = fr
+                self._disegna_checks(k)
+            elif t == "g":
+                self.vals[k] = [dict(x) for x in (valore or [])]
+                fr = ttk.Frame(body)
+                fr.grid(row=row, column=1, columnspan=2, sticky="ew", pady=5)
+                self.widgets[k] = fr
+                self._disegna_log(k)
+            elif t == "f":
+                self.vals[k] = [dict(x) for x in (valore or [])]
+                fr = ttk.Frame(body)
+                fr.grid(row=row, column=1, columnspan=2, sticky="ew", pady=5)
+                self.widgets[k] = fr
+                self._disegna_foto(k, c.get("max", 3))
+            return row + 1
+
+        def _svuota(self, fr):
+            for ch in list(fr.winfo_children()):
+                ch.destroy()
+
+        # elenco spuntabile
+        def _disegna_checks(self, k):
+            fr = self.widgets[k]
+            self._svuota(fr)
+            self.check_vars[k] = []
+            for i, x in enumerate(self.vals[k]):
+                bv = tk.BooleanVar(value=bool(x.get("ok")))
+                self.check_vars[k].append(bv)
+                line = ttk.Frame(fr)
+                line.pack(fill="x")
+                ttk.Checkbutton(line, text=x["t"], variable=bv, command=lambda i=i, bv=bv, k=k: self._spunta(k, i, bv)).pack(side="left")
+                ttk.Button(line, text="✕", width=3, command=lambda i=i, k=k: self.togli_voce(k, i)).pack(side="right")
+            add = ttk.Frame(fr)
+            add.pack(fill="x", pady=(6, 0))
+            self.var_nuova_voce = tk.StringVar()
+            ttk.Entry(add, textvariable=self.var_nuova_voce).pack(side="left", fill="x", expand=True)
+            ttk.Button(add, text="Aggiungi voce", command=lambda: self.aggiungi_voce(k)).pack(side="left", padx=(8, 0))
+            fatte, tot = RG.checks_progresso(self.vals[k])
+            ttk.Label(fr, style="Hint.TLabel", text="Fatte: %d di %d" % (fatte, tot)).pack(anchor="w", pady=(4, 0))
+
+        def _spunta(self, k, i, bv):
+            self.vals[k][i]["ok"] = 1 if bv.get() else 0
+            self._voci_toccate = True
+
+        def togli_voce(self, k, i):
+            del self.vals[k][i]
+            self._voci_toccate = True
+            self._disegna_checks(k)
+
+        def aggiungi_voce(self, k):
+            t = RG.una_riga(self.var_nuova_voce.get(), 120)
+            if t:
+                self.vals[k].append({"t": t, "ok": 0})
+                self._voci_toccate = True
+                self._disegna_checks(k)
+
+        def _cambia_tipo_checklist(self):
+            if self._voci_toccate or "voci" not in self.vals:
+                return
+            self.vals["voci"] = RG.voci_da_modello(self.vars["tipo"].get(), self._modelli())
+            self._disegna_checks("voci")
+
+        # diario
+        def _disegna_log(self, k):
+            fr = self.widgets[k]
+            self._svuota(fr)
+            righe = list(reversed(self.vals[k]))
+            testo = "\n".join(("%s  %s" % (self._quando(x["d"]), x["t"])).strip() for x in righe) or "Ancora niente."
+            ttk.Label(fr, text=testo, wraplength=420, justify="left").pack(anchor="w")
+            add = ttk.Frame(fr)
+            add.pack(fill="x", pady=(6, 0))
+            self.var_nuovo_log = tk.StringVar()
+            ttk.Entry(add, textvariable=self.var_nuovo_log).pack(side="left", fill="x", expand=True)
+            ttk.Button(add, text="Aggiungi", command=lambda: self.aggiungi_log(k)).pack(side="left", padx=(8, 0))
+
+        @staticmethod
+        def _quando(d):
+            return ("%s %s" % (RG.data_it(d[:10]), d[11:16])).strip() if d else ""
+
+        def aggiungi_log(self, k):
+            self.vals[k] = RG.log_aggiungi(self.vals[k], self.var_nuovo_log.get(), adesso())
+            self._disegna_log(k)
+
+        # foto
+        def _disegna_foto(self, k, massimo):
+            fr = self.widgets[k]
+            self._svuota(fr)
+            n = len(self.vals[k])
+            ttk.Label(fr, text=("%d foto allegate" % n) if n else "Nessuna foto").pack(side="left")
+            if n < massimo:
+                ttk.Button(fr, text="Aggiungi foto…", command=lambda: self.aggiungi_foto(k, massimo)).pack(side="left", padx=(10, 0))
+            if n and getattr(H, "annota_foto", None):
+                ttk.Button(fr, text="Disegna sull'ultima…", command=lambda: self.annota_ultima(k)).pack(side="left", padx=(8, 0))
+            if n:
+                ttk.Button(fr, text="Togli l'ultima", command=lambda: self.togli_foto(k)).pack(side="left", padx=(8, 0))
+
+        def aggiungi_foto(self, k, massimo, path=None):
+            path = path or filedialog.askopenfilename(parent=self, title="Scegli una foto",
+                                                      filetypes=[("Foto", "*.jpg *.jpeg *.png *.bmp *.webp *.gif"), ("Tutti i file", "*.*")])
+            if not path:
+                return
+            try:
+                self.vals[k].append(foto_da_file(path))
+            except ValueError as e:
+                messagebox.showwarning(APP_NAME, str(e), parent=self)
+                return
+            self.vals[k] = self.vals[k][:massimo]
+            self._disegna_foto(k, massimo)
+
+        def _max_foto(self, k):
+            return next(c for c in RG.SCHEMA[self.coll]["campi"] if c["k"] == k).get("max", 3)
+
+        def togli_foto(self, k):
+            if self.vals[k]:
+                self.vals[k].pop()
+            self._disegna_foto(k, self._max_foto(k))
+
+        def annota_ultima(self, k):
+            nuova = H.annota_foto(self, self.vals[k][-1]["data"])
+            if nuova:
+                self.vals[k][-1]["data"] = nuova
+                self._disegna_foto(k, self._max_foto(k))
+
+        # ---- salvataggio ----
+        def raccogli(self):
+            d = {}
+            for c in RG.SCHEMA[self.coll]["campi"]:
+                k, t = c["k"], c["t"]
+                if k in self.vars:
+                    d[k] = self.vars[k].get()
+                elif t == "a" and k in self.widgets:
+                    d[k] = self.widgets[k].get("1.0", "end")
+                elif k in self.vals:
+                    d[k] = self.vals[k]
+            return d
+
+        def save(self):
+            grezzo = self.raccogli()
+            pulito = RG.pulisci_record(self.coll, grezzo, "")
+            errori = []
+            for c in RG.SCHEMA[self.coll]["campi"]:
+                k, t = c["k"], c["t"]
+                if t in ("d", "o", "n", "e", "i", "mail") and RG.una_riga(grezzo.get(k)) and not pulito.get(k):
+                    errori.append({"d": "«%s»: scrivi la data come gg/mm/aaaa (per esempio 27/11/2026).",
+                                   "o": "«%s»: scrivi l'ora come 08:30.",
+                                   "n": "«%s»: scrivi un numero (per esempio 45 oppure 12,5).",
+                                   "e": "«%s»: scrivi una cifra in euro (per esempio 12,50).",
+                                   "i": "«%s»: scrivi un numero intero.",
+                                   "mail": "«%s»: l'indirizzo email non va bene."}[t] % c["l"].split(" (")[0])
+            for k in ("persona",):
+                if k in pulito and pulito[k]:
+                    pulito[k] = H.normalize_name(pulito[k])
+            errori += RG.valida(self.coll, pulito)
+            if errori:
+                self.err.configure(text="\n".join(errori))
+                return
+            ora = adesso()
+            if self.coll == "banco":
+                if self.rec:
+                    vecchio = dict(self.rec["dati"])
+                    nuovo_stato = pulito["stato"]
+                    pulito["stato"] = vecchio.get("stato")
+                    pulito["storico"] = vecchio.get("storico") or pulito.get("storico") or []
+                    pulito = RG.banco_imposta(pulito, nuovo_stato, ora)
+                else:
+                    pulito["storico"] = RG.log_aggiungi([], "Arrivato (%s)" % pulito.get("stato"), ora)
+                    if pulito.get("stato") == "Consegnato" and not pulito.get("data_fine"):
+                        pulito["data_fine"] = ora[:10]
+            uid = RG.salva(self.app.db.conn, self.coll, pulito, uid=self.rec["uid"] if self.rec else None,
+                           modificato=H.now_utc_iso(), oggi=oggi())
+            if self.on_saved:
+                self.on_saved(uid)
+            self.destroy()
+
+    class PreparaMese(ModalDialog):
+        """Scelta di mese e anno (per il PDF delle trasferte)."""
+
+        def __init__(self, parent, on_ok, titolo="Quale mese?"):
+            super().__init__(parent, titolo)
+            self.on_ok = on_ok
+            body = ttk.Frame(self, padding=16)
+            body.pack(fill="both", expand=True)
+            oggi_d = date.today()
+            self.var_m = tk.StringVar(value=RG.MESI[oggi_d.month - 1])
+            self.var_a = tk.StringVar(value=str(oggi_d.year))
+            ttk.Label(body, text="Mese").grid(row=0, column=0, sticky="w", pady=5, padx=(0, 10))
+            ttk.Combobox(body, textvariable=self.var_m, values=RG.MESI, state="readonly", width=16).grid(row=0, column=1, pady=5)
+            ttk.Label(body, text="Anno").grid(row=1, column=0, sticky="w", pady=5)
+            ttk.Combobox(body, textvariable=self.var_a, values=[str(a) for a in range(oggi_d.year - 3, oggi_d.year + 2)], width=8).grid(row=1, column=1, sticky="w", pady=5)
+            bar = ttk.Frame(body)
+            bar.grid(row=2, column=0, columnspan=2, sticky="e", pady=(12, 0))
+            ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
+            ttk.Button(bar, text="Crea il PDF", style="Save.TButton", command=self.ok).pack(side="right", padx=(0, 8))
+
+        def ok(self):
+            try:
+                mese = RG.MESI.index(self.var_m.get()) + 1
+                anno = int(self.var_a.get())
+            except ValueError:
+                return
+            self.destroy()
+            self.on_ok(anno, mese)
+
+    class ConsegnaMateriale(ModalDialog):
+        """Carico o consegna di un materiale del magazzino: quanti pezzi e a chi."""
+
+        def __init__(self, parent, app, rec, delta_segno, on_done):
+            super().__init__(parent, ("Consegna" if delta_segno < 0 else "Carico") + ": " + rec["dati"].get("nome", ""))
+            self.app, self.rec, self.segno, self.on_done = app, rec, delta_segno, on_done
+            body = ttk.Frame(self, padding=16)
+            body.pack(fill="both", expand=True)
+            ttk.Label(body, text="Quanti pezzi").grid(row=0, column=0, sticky="w", pady=5, padx=(0, 10))
+            self.var_n = tk.StringVar(value="1")
+            ttk.Entry(body, textvariable=self.var_n, width=8).grid(row=0, column=1, sticky="w", pady=5)
+            ttk.Label(body, text="A chi lo consegni" if delta_segno < 0 else "Da chi / bolla").grid(row=1, column=0, sticky="w", pady=5)
+            self.var_chi = tk.StringVar()
+            persone = list(app.db.users())
+            w = ttk.Combobox(body, textvariable=self.var_chi, values=persone, width=34)
+            H.bind_autocomplete(w, self.var_chi, lambda: persone)
+            w.grid(row=1, column=1, sticky="w", pady=5)
+            self.lbl = ttk.Label(body, style="Hint.TLabel", wraplength=380, justify="left",
+                                 text="Ne restano %s." % (rec["dati"].get("quantita") or "0"))
+            self.lbl.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+            bar = ttk.Frame(body)
+            bar.grid(row=3, column=0, columnspan=2, sticky="e", pady=(12, 0))
+            ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
+            ttk.Button(bar, text="Conferma", style="Save.TButton", command=self.ok).pack(side="right", padx=(0, 8))
+
+        def ok(self):
+            try:
+                n = int(RG.pulisci_int(self.var_n.get()) or "0")
+            except ValueError:
+                n = 0
+            if n <= 0:
+                self.lbl.configure(text="Scrivi quanti pezzi (un numero maggiore di zero).")
+                return
+            chi = H.normalize_name(self.var_chi.get()) if self.var_chi.get().strip() else ""
+            try:
+                nuovo = RG.mat_sposta(self.rec["dati"], n * self.segno, chi, adesso())
+            except ValueError as e:
+                self.lbl.configure(text=str(e))
+                return
+            RG.salva(self.app.db.conn, "materiale", nuovo, uid=self.rec["uid"], modificato=H.now_utc_iso(), oggi=oggi())
+            self.destroy()
+            self.on_done(nuovo, chi, n * self.segno)
+
+    class ModelloChecklist(ModalDialog):
+        """Le voci che compaiono nelle checklist nuove (una per riga), per «Nuovo arrivo» e «Cessazione»."""
+
+        def __init__(self, parent, app):
+            super().__init__(parent, "Modello delle checklist")
+            self.app = app
+            self.geometry("620x560")
+            body = ttk.Frame(self, padding=16)
+            body.pack(fill="both", expand=True)
+            ttk.Label(body, style="Hint.TLabel", wraplength=560, justify="left",
+                      text="Scrivi una voce per riga. Valgono per le checklist NUOVE: quelle già fatte non cambiano.").pack(anchor="w")
+            self.var_tipo = tk.StringVar(value="Nuovo arrivo")
+            cb = ttk.Combobox(body, textvariable=self.var_tipo, values=["Nuovo arrivo", "Cessazione"], state="readonly", width=20)
+            cb.pack(anchor="w", pady=8)
+            self.var_tipo.trace_add("write", lambda *a: self.carica())
+            self.txt = H.make_text(body, 14)
+            self.txt.pack(fill="both", expand=True)
+            bar = ttk.Frame(body)
+            bar.pack(fill="x", pady=(10, 0))
+            ttk.Button(bar, text="Rimetti le voci di partenza", command=self.parti).pack(side="left")
+            ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
+            ttk.Button(bar, text="Salva", style="Save.TButton", command=self.save).pack(side="right", padx=(0, 8))
+            self.carica()
+
+        def _uid(self):
+            return "modello-arrivo" if self.var_tipo.get() == "Nuovo arrivo" else "modello-cessazione"
+
+        def carica(self):
+            voci = RG.voci_da_modello(self.var_tipo.get(), [r["dati"] for r in RG.lista(self.app.db.conn, "modello_cl")])
+            self.txt.delete("1.0", "end")
+            self.txt.insert("1.0", "\n".join(x["t"] for x in voci))
+
+        def parti(self):
+            base = RG.VOCI_ARRIVO if self.var_tipo.get() == "Nuovo arrivo" else RG.VOCI_CESSAZIONE
+            self.txt.delete("1.0", "end")
+            self.txt.insert("1.0", "\n".join(base))
+
+        def save(self):
+            righe = [RG.una_riga(r, 120) for r in self.txt.get("1.0", "end").splitlines()]
+            voci = [{"t": r, "ok": 0} for r in righe if r]
+            RG.salva(self.app.db.conn, "modello_cl", {"tipo": self.var_tipo.get(), "voci": voci}, uid=self._uid(),
+                     modificato=H.now_utc_iso(), oggi=oggi())
+            self.destroy()
+
+    AZIONI = {
+        "trasferta": [("PDF del mese…", "pdf_mese"), ("Aggiungi al calendario (.ics)…", "calendario")],
+        "banco": [("Passa allo stato dopo", "avanza"), ("Verbale di consegna…", "verbale_banco")],
+        "checklist": [("Modello delle checklist…", "modello"), ("Word di restituzione…", "word_restituzione")],
+        "materiale": [("Consegna…", "consegna"), ("Carico…", "carico")],
+        "rubrica": [("Copia il numero", "copia_numero")],
+        "linea": [("Copia il numero", "copia_numero")],
+    }
+    COLORI_STATO = {"Da configurare": "#b36b00", "In corso": "#1f6fb2", "Pronto": "#2c954b", "Consegnato": "#7a8794",
+                    "Funziona": "#2c954b", "Da controllare": "#b36b00", "Guasto": "#d12233"}
+
+    class RegistroDialog(ModalDialog):
+        """Elenco di una collezione con ricerca, filtri, nuovo / modifica / elimina e azioni sue."""
+
+        def __init__(self, app, coll):
+            sch = RG.SCHEMA[coll]
+            super().__init__(app, sch["icona"] + "  " + sch["titolo"])
+            self.app, self.coll, self.sch = app, coll, sch
+            self.geometry("1020x600")
+            top = ttk.Frame(self, padding=(14, 12, 14, 4))
+            top.pack(fill="x")
+            ttk.Label(top, text="Cerca").pack(side="left")
+            self.var_cerca = tk.StringVar()
+            ttk.Entry(top, textvariable=self.var_cerca, width=26).pack(side="left", padx=(6, 14))
+            self.var_cerca.trace_add("write", lambda *a: self.aggiorna())
+            self.filtri_var = {}
+            sedi = list(app.db.sedi())
+            for k in sch["filtri"]:
+                if k.startswith("@"):
+                    v = tk.BooleanVar(value=False)
+                    testo = "Solo sotto soglia" if k == "@sotto_soglia" else "Solo senza apparecchio"
+                    ttk.Checkbutton(top, text=testo, variable=v, command=self.aggiorna).pack(side="left", padx=(0, 10))
+                else:
+                    campo = next(c for c in sch["campi"] if c["k"] == k)
+                    valori = ["Tutti"] + (campo["opz"] if campo["t"] == "s" else sedi)
+                    v = tk.StringVar(value="Tutti")
+                    ttk.Label(top, text=RG.etichetta_colonna(coll, k)).pack(side="left")
+                    cb = ttk.Combobox(top, textvariable=v, values=valori, state="readonly", width=16)
+                    cb.pack(side="left", padx=(6, 12))
+                    v.trace_add("write", lambda *a: self.aggiorna())
+                self.filtri_var[k] = v
+            azioni = ttk.Frame(self, padding=(14, 2, 14, 6))
+            azioni.pack(fill="x")
+            ttk.Button(azioni, text="＋ Nuovo", style="Save.TButton", command=self.nuovo).pack(side="left")
+            ttk.Button(azioni, text="Modifica", command=self.modifica).pack(side="left", padx=(8, 0))
+            ttk.Button(azioni, text="Elimina", command=self.elimina).pack(side="left", padx=(8, 0))
+            for etichetta, metodo in AZIONI.get(coll, []):
+                ttk.Button(azioni, text=etichetta, command=getattr(self, metodo)).pack(side="left", padx=(8, 0))
+            ttk.Button(azioni, text="PDF dell'elenco…", command=self.pdf_elenco).pack(side="right")
+            cols = sch["colonne"]
+            fr = ttk.Frame(self, padding=(14, 0, 14, 0))
+            fr.pack(fill="both", expand=True)
+            self.tree = ttk.Treeview(fr, columns=cols, show="headings", selectmode="browse")
+            for k in cols:
+                self.tree.heading(k, text=RG.etichetta_colonna(coll, k))
+                self.tree.column(k, width=130 if k not in ("motivo", "note") else 220, anchor="w")
+            sb = ttk.Scrollbar(fr, orient="vertical", command=self.tree.yview)
+            self.tree.configure(yscrollcommand=sb.set)
+            sb.pack(side="right", fill="y")
+            self.tree.pack(side="left", fill="both", expand=True)
+            for stato, colore in COLORI_STATO.items():
+                self.tree.tag_configure("st_" + stato, foreground=colore)
+            self.tree.tag_configure("bassa", foreground="#8a5200", background="#fff4cc")
+            self.tree.bind("<Double-1>", lambda e: self.modifica())
+            self.lbl = ttk.Label(self, style="Hint.TLabel", padding=(14, 6, 14, 10))
+            self.lbl.pack(fill="x")
+            self.righe = []
+            self.aggiorna()
+
+        # ---- elenco ----
+        def tutte(self):
+            return RG.lista(self.app.db.conn, self.coll)
+
+        def mostrate(self):
+            righe = self.tutte()
+            filtri = {}
+            for k, v in self.filtri_var.items():
+                if isinstance(v, tk.BooleanVar):
+                    filtri[k] = "1" if v.get() else ""
+                else:
+                    filtri[k] = "" if v.get() == "Tutti" else v.get()
+            righe = RG.filtra(self.coll, righe, filtri)
+            cerca = self.var_cerca.get()
+            if cerca.strip():
+                righe = [r for r in righe if RG.corrisponde(self.coll, r["dati"], cerca)]
+            return RG.ordina(self.coll, righe)
+
+        def aggiorna(self):
+            self.tree.delete(*self.tree.get_children())
+            self.righe = self.mostrate()
+            for r in self.righe:
+                d = r["dati"]
+                tags = []
+                if d.get("stato") in COLORI_STATO:
+                    tags.append("st_" + d["stato"])
+                if self.coll == "materiale" and RG.scorta_bassa(d):
+                    tags.append("bassa")
+                self.tree.insert("", "end", iid=r["uid"], values=[RG.cella(self.coll, k, d) for k in self.sch["colonne"]], tags=tags)
+            self.lbl.configure(text=RG.riepilogo(self.coll, self.righe) + ("  ·  Doppio clic per modificare." if self.righe else "  ·  Premi «Nuovo» per aggiungere."))
+
+        def selezionata(self):
+            sel = self.tree.selection()
+            if not sel:
+                messagebox.showinfo(APP_NAME, "Scegli prima una riga dell'elenco.", parent=self)
+                return None
+            return RG.prendi(self.app.db.conn, sel[0])
+
+        # ---- azioni comuni ----
+        def nuovo(self, preset=None):
+            FormRegistro(self, self.app, self.coll, None, on_saved=lambda uid: self.aggiorna(), preset=preset)
+
+        def modifica(self):
+            r = self.selezionata()
+            if r:
+                FormRegistro(self, self.app, self.coll, r, on_saved=lambda uid: self.aggiorna())
+
+        def elimina(self):
+            r = self.selezionata()
+            if not r:
+                return
+            if messagebox.askyesno(APP_NAME, "Elimino «%s»?" % RG.titolo(self.coll, r["dati"]), parent=self):
+                RG.elimina(self.app.db.conn, r["uid"], H.now_utc_iso())
+                self.aggiorna()
+
+        def pdf_elenco(self, path=None):
+            path = path or filedialog.asksaveasfilename(parent=self, title="Salva il PDF", defaultextension=".pdf",
+                                                        initialfile=self.sch["titolo"] + ".pdf", filetypes=[("PDF", "*.pdf")])
+            if not path:
+                return None
+            cols = self.sch["colonne"]
+            rows = [[RG.cella(self.coll, k, r["dati"]) for k in cols] for r in self.righe]
+            larghezze = [max(18, int(250 / len(cols)))] * len(cols)
+            try:
+                H.build_pdf(path, self.sch["titolo"], self.var_cerca.get() or "nessuno", "Voci",
+                            [RG.etichetta_colonna(self.coll, k) for k in cols], rows, larghezze, "Niente da mostrare.")
+            except Exception as e:
+                messagebox.showerror(APP_NAME, "Non riesco a creare il PDF.\n\n%s" % e, parent=self)
+                return None
+            if hasattr(H, "open_path"):
+                H.open_path(path)
+            return path
+
+        def copia_numero(self):
+            r = self.selezionata()
+            if not r:
+                return
+            numero = r["dati"].get("telefono") or r["dati"].get("cellulare") or r["dati"].get("numero") or ""
+            if numero:
+                self.clipboard_clear()
+                self.clipboard_append(numero)
+                messagebox.showinfo(APP_NAME, "Numero copiato: %s" % numero, parent=self)
+
+        # ---- trasferte ----
+        def pdf_mese(self):
+            PreparaMese(self, lambda anno, mese: self.crea_pdf_mese(anno, mese), "PDF delle trasferte: quale mese?")
+
+        def crea_pdf_mese(self, anno, mese, path=None):
+            voci, tot = RG.trasferte_mese(self.tutte(), anno, mese)
+            nome = "Trasferte %s %d.pdf" % (RG.MESI[mese - 1], anno)
+            path = path or filedialog.asksaveasfilename(parent=self, title="Salva il PDF delle trasferte", defaultextension=".pdf",
+                                                        initialfile=nome, filetypes=[("PDF", "*.pdf")])
+            if not path:
+                return None
+            rows = []
+            for r in voci:
+                d = r["dati"]
+                orari = " – ".join(x for x in (d.get("partenza"), d.get("arrivo")) if x)
+                rows.append([RG.data_it(d.get("data")), d.get("tipo") or "", " · ".join(x for x in (d.get("sede"), d.get("luogo")) if x),
+                             orari, RG.num_it(d.get("km")), RG.num_it(d.get("speso"), True) if d.get("speso") else "",
+                             d.get("motivo") or "", ("%d scontrino/i in fondo" % len(d["scontrino"])) if d.get("scontrino") else ""])
+            scontrini = [(r["dati"], f) for r in voci for f in (r["dati"].get("scontrino") or [])]
+            totale = ("TOTALE: %d %s · %s km · importo speso %s"
+                      % (tot["n"], "trasferta" if tot["n"] == 1 else "trasferte", RG.km_testo(tot["km10"]), RG.euro_testo(tot["cent"])))
+
+            def dopo(story, width):
+                self._riga_totale(story, width, totale)
+                if scontrini:
+                    self._pagina_scontrini(story, width, scontrini)
+            try:
+                H.build_pdf(path, "Trasferte di %s %d" % (RG.MESI[mese - 1], anno), "mese di %s %d" % (RG.MESI[mese - 1], anno), "Voci",
+                            ["Data", "Tipo", "Dove", "Orario", "Km", "Speso", "Motivo", "Scontrini"], rows,
+                            [22, 24, 55, 30, 18, 24, 70, 28], "Nessuna trasferta in questo mese.", extra=dopo if voci else None)
+            except Exception as e:
+                messagebox.showerror(APP_NAME, "Non riesco a creare il PDF.\n\n%s" % e, parent=self)
+                return None
+            if hasattr(H, "open_path"):
+                H.open_path(path)
+            return path
+
+        @staticmethod
+        def _riga_totale(story, width, testo):
+            from reportlab.lib import colors
+            from reportlab.lib.units import mm
+            from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+            from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+            st = ParagraphStyle("tot", parent=getSampleStyleSheet()["Normal"], fontName="Helvetica-Bold", fontSize=11, textColor=colors.HexColor(H.NAVY))
+            story.append(Spacer(1, 4 * mm))
+            t = Table([[Paragraph(testo, st)]], colWidths=[width])
+            t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(H.LIGHT)),
+                                   ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor(H.NAVY)),
+                                   ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+            story.append(t)
+
+        @staticmethod
+        def _pagina_scontrini(story, width, scontrini):
+            from reportlab.lib.units import mm
+            from reportlab.lib.utils import ImageReader
+            from reportlab.platypus import Image, PageBreak, Paragraph, Spacer
+            from reportlab.lib.styles import getSampleStyleSheet
+            st = getSampleStyleSheet()["Heading3"]
+            story.append(PageBreak())
+            story.append(Paragraph("Scontrini allegati", getSampleStyleSheet()["Heading2"]))
+            for d, f in scontrini:
+                try:
+                    raw = base64.b64decode(f["data"].split(",", 1)[1])
+                    ir = ImageReader(io.BytesIO(raw))
+                    w, h = ir.getSize()
+                    k = min(110 * mm / w, 130 * mm / h, 1.0 * 110 * mm / w)
+                    story.append(Paragraph("%s · %s · %s" % (RG.data_it(d.get("data")), d.get("sede") or d.get("luogo") or "",
+                                                          RG.num_it(d.get("speso"), True) if d.get("speso") else ""), st))
+                    story.append(Image(io.BytesIO(raw), width=w * k, height=h * k))
+                    story.append(Spacer(1, 6 * mm))
+                except Exception:
+                    continue
+
+        def calendario(self, path=None):
+            righe = [r for r in self.tutte() if r["dati"].get("data")]
+            if not righe:
+                messagebox.showinfo(APP_NAME, "Non c'è niente con una data da mettere nel calendario.", parent=self)
+                return None
+            path = path or filedialog.asksaveasfilename(parent=self, title="Salva il calendario", defaultextension=".ics",
+                                                        initialfile="Trasferte e appuntamenti.ics", filetypes=[("Calendario", "*.ics")])
+            if not path:
+                return None
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                fh.write(RG.ics(righe, adesso()))
+            messagebox.showinfo(APP_NAME, "Calendario salvato.\n\nApri il file con doppio clic: Outlook (o il calendario del "
+                                          "telefono, se lo mandi via email) aggiunge le voci.", parent=self)
+            return path
+
+        # ---- banco di lavoro ----
+        def avanza(self):
+            r = self.selezionata()
+            if not r:
+                return
+            nuovo = RG.banco_prossimo(r["dati"].get("stato"))
+            if nuovo == r["dati"].get("stato"):
+                messagebox.showinfo(APP_NAME, "È già «%s»: non c'è uno stato dopo." % nuovo, parent=self)
+                return
+            dati_nuovi = RG.banco_imposta(r["dati"], nuovo, adesso())
+            RG.salva(self.app.db.conn, "banco", dati_nuovi, uid=r["uid"], modificato=H.now_utc_iso(), oggi=oggi())
+            self.aggiorna()
+            if nuovo == "Consegnato" and messagebox.askyesno(
+                    APP_NAME, "Consegnato.\n\nCreo adesso il verbale di consegna, già compilato con la persona e l'apparato?",
+                    parent=self):
+                self.verbale_banco({"uid": r["uid"], "dati": dati_nuovi})
+
+        def verbale_banco(self, r=None):
+            """Dal banco di lavoro: verbale di consegna e presa in carico con persona, apparato e ticket già scritti."""
+            r = r or self.selezionata()
+            if not r:
+                return
+            d = r["dati"]
+            tipologia = {"PC": "Notebook", "Cellulare": "Smartphone"}.get(d.get("tipo"), "Altro")
+            nome = d.get("persona") or ""
+            u = self.app.users_by_key.get(H.key_name(nome)) if nome else None
+            mat = (u["matricola"] if u is not None and "matricola" in u.keys() else "") or ""
+            ini = {"tipologia": tipologia, "marca_modello": d.get("modello") or "", "seriale": d.get("seriale") or "",
+                   "utente": ("%s (matricola %s)" % (nome, mat)) if (nome and mat) else nome,
+                   "inc": H.VX.chiave_ticket(d.get("ticket")) if getattr(H, "VX", None) else ""}
+            self.app.new_verbale("presa_in_carico", ini)
+
+        # ---- checklist ----
+        def modello(self):
+            ModelloChecklist(self, self.app)
+
+        def word_restituzione(self):
+            """Dalla checklist di cessazione: il Word di restituzione apparati per quella persona."""
+            r = self.selezionata()
+            if not r:
+                return
+            d = r["dati"]
+            if d.get("tipo") != "Cessazione" and not messagebox.askyesno(
+                    APP_NAME, "Questa è una checklist di «%s». Il Word di restituzione serve di solito per le cessazioni.\n\n"
+                              "Lo creo lo stesso?" % (d.get("tipo") or "nuovo arrivo"), parent=self):
+                return
+            nome = d.get("persona") or ""
+            if not nome:
+                messagebox.showinfo(APP_NAME, "Questa checklist non ha il nome della persona: aprila con «Modifica» e scegli la persona.",
+                                    parent=self)
+                return
+            iso = d.get("data") or ""
+            data_it = "%s/%s/%s" % (iso[8:10], iso[5:7], iso[:4]) if len(iso) >= 10 and iso[4] == "-" else iso
+            self.app.word_restituzione(nome, data_it or None)
+
+        # ---- magazzino ----
+        def consegna(self):
+            r = self.selezionata()
+            if r:
+                ConsegnaMateriale(self, self.app, r, -1, lambda nuovo, chi, delta: self._dopo_consegna(nuovo, chi, delta))
+
+        def _dopo_consegna(self, nuovo, chi, delta):
+            self.aggiorna()
+            if not chi or delta >= 0:
+                return
+            n = -delta
+            if messagebox.askyesno(APP_NAME, "Consegnato.\n\nMetto il pezzo nel verbale di assegnazione di %s?" % chi, parent=self):
+                u = self.app.users_by_key.get(H.key_name(chi))
+                mat = (u["matricola"] if u is not None and "matricola" in u.keys() else "") or ""
+                nome = nuovo.get("nome", "")
+                self.app.new_verbale("assegnazione", {"utente": chi, "matricola": mat, "dotazione": [
+                    {"tipo": "Altro", "modello": nome + (" (x%d)" % n if n > 1 else ""), "codice": "", "iccid": "", "numero": ""}]})
+
+        def carico(self):
+            r = self.selezionata()
+            if r:
+                ConsegnaMateriale(self, self.app, r, +1, lambda *a: self.aggiorna())
+
+    class GiroDialog(ModalDialog):
+        """Il giro delle stampanti registrato dal telefono: com'era ogni stampante, errori, foto, ticket aperti."""
+
+        def __init__(self, app):
+            super().__init__(app, "🖨  Giro delle stampanti")
+            self.app = app
+            self.geometry("1100x560")
+            top = ttk.Frame(self, padding=(14, 12, 14, 4))
+            top.pack(fill="x")
+            ttk.Label(top, text="Cerca").pack(side="left")
+            self.var_cerca = tk.StringVar()
+            ttk.Entry(top, textvariable=self.var_cerca, width=26).pack(side="left", padx=(6, 14))
+            self.var_cerca.trace_add("write", lambda *a: self.aggiorna())
+            self.var_prob = tk.BooleanVar(value=False)
+            ttk.Checkbutton(top, text="Solo problemi (non «OK»)", variable=self.var_prob, command=self.aggiorna).pack(side="left", padx=(0, 10))
+            self.var_tk = tk.BooleanVar(value=False)
+            ttk.Checkbutton(top, text="Solo con ticket aperto", variable=self.var_tk, command=self.aggiorna).pack(side="left")
+            azioni = ttk.Frame(self, padding=(14, 2, 14, 6))
+            azioni.pack(fill="x")
+            ttk.Button(azioni, text="Apri le foto", command=self.apri_foto).pack(side="left")
+            ttk.Button(azioni, text="Elimina", command=self.elimina).pack(side="left", padx=(8, 0))
+            cols = ("quando", "edificio", "piano", "stampante", "stato", "errore", "ticket", "ticket_ora")
+            nomi = {"quando": "Quando", "edificio": "Edificio", "piano": "Piano", "stampante": "Stampante", "stato": "Com'era",
+                    "errore": "Cosa dava", "ticket": "Ticket", "ticket_ora": "Ticket aperto il"}
+            fr = ttk.Frame(self, padding=(14, 0, 14, 0))
+            fr.pack(fill="both", expand=True)
+            self.tree = ttk.Treeview(fr, columns=cols, show="headings", selectmode="browse")
+            for k in cols:
+                self.tree.heading(k, text=nomi[k])
+                self.tree.column(k, width=240 if k == "errore" else 120, anchor="w")
+            sb = ttk.Scrollbar(fr, orient="vertical", command=self.tree.yview)
+            self.tree.configure(yscrollcommand=sb.set)
+            sb.pack(side="right", fill="y")
+            self.tree.pack(side="left", fill="both", expand=True)
+            self.tree.tag_configure("prob", foreground="#8a5200")
+            self.tree.tag_configure("rosso", foreground="#a91b29")
+            self.lbl = ttk.Label(self, style="Hint.TLabel", padding=(14, 6, 14, 10))
+            self.lbl.pack(fill="x")
+            self.righe, self.mostrate = [], []
+            self.aggiorna()
+
+        def aggiorna(self):
+            self.righe = giro_righe(self.app.db.conn, RG)
+            cerca = self.var_cerca.get().strip().casefold()
+            self.mostrate = []
+            for r in self.righe:
+                if self.var_prob.get() and r["stato"] == "OK":
+                    continue
+                if self.var_tk.get() and not r["ticket"]:
+                    continue
+                if cerca and cerca not in " ".join(str(r[k]) for k in ("edificio", "stampante", "seriale", "stato", "errore", "ticket", "note")).casefold():
+                    continue
+                self.mostrate.append(r)
+            self.tree.delete(*self.tree.get_children())
+            for r in self.mostrate:
+                tag = ("rosso",) if r["ticket"] else (("prob",) if r["stato"] != "OK" else ())
+                self.tree.insert("", "end", iid=r["uid"], tags=tag, values=(
+                    H.fmt_dt(r["quando"]) if r["quando"] else "", r["edificio"],
+                    H.floor_label(r["piano"]) if r["piano"] is not None else "", r["stampante"], r["stato"],
+                    (r["errore"] + ("  📷%d" % len(r["foto"]) if r["foto"] else "")), r["ticket"],
+                    H.fmt_dt(r["ticket_ora"]) if r["ticket_ora"] else ""))
+            aperti = sum(1 for r in self.righe if r["ticket"])
+            self.lbl.configure(text="%d controlli su %d · con ticket aperto: %d. Il giro si fa col telefono (Altro › Giro delle stampanti)."
+                               % (len(self.mostrate), len(self.righe), aperti))
+
+        def selezionata(self):
+            sel = self.tree.selection()
+            return next((r for r in self.mostrate if sel and r["uid"] == sel[0]), None)
+
+        def apri_foto(self, destinazione=None):
+            r = self.selezionata()
+            if not r:
+                messagebox.showinfo(APP_NAME, "Seleziona prima una riga.", parent=self)
+                return []
+            if not r["foto"]:
+                messagebox.showinfo(APP_NAME, "Questo controllo non ha foto.", parent=self)
+                return []
+            import tempfile
+            cartella = destinazione or tempfile.mkdtemp(prefix="giro_")
+            os.makedirs(cartella, exist_ok=True)
+            percorsi = []
+            for i, f in enumerate(r["foto"], 1):
+                try:
+                    dati = base64.b64decode(f["data"].split(",", 1)[1])
+                except (KeyError, IndexError, ValueError):
+                    continue
+                p = os.path.join(cartella, "giro_%s_%d.jpg" % (r["uid"], i))
+                with open(p, "wb") as fh:
+                    fh.write(dati)
+                percorsi.append(p)
+            if percorsi and destinazione is None:
+                H.open_path(percorsi[0])
+            return percorsi
+
+        def elimina(self):
+            r = self.selezionata()
+            if r and messagebox.askyesno(APP_NAME, "Eliminare questo controllo?", parent=self):
+                RG.elimina(self.app.db.conn, r["uid"], H.now_utc_iso())
+                self.aggiorna()
+
+
+    class TrovaDialog(ModalDialog):
+        """«Trova sulla pianta»: scrivi il cognome, vedi piano, stanza e postazione e la stanza cerchiata sulla pianta."""
+
+        def __init__(self, app):
+            super().__init__(app, "📍  Trova sulla pianta")
+            self.app = app
+            self.geometry("920x640")
+            top = ttk.Frame(self, padding=(14, 12, 14, 4))
+            top.pack(fill="x")
+            ttk.Label(top, text="Cognome (e nome, se serve)").pack(side="left")
+            self.var_q = tk.StringVar()
+            self.ent = ttk.Entry(top, textvariable=self.var_q, width=30)
+            self.ent.pack(side="left", padx=(8, 0))
+            self.var_q.trace_add("write", lambda *a: self.cerca())
+            self.ent.bind("<Return>", lambda e: self.mostra(0))
+            corpo = ttk.Frame(self, padding=(14, 6, 14, 10))
+            corpo.pack(fill="both", expand=True)
+            sx = ttk.Frame(corpo)
+            sx.pack(side="left", fill="y")
+            self.lista = tk.Listbox(sx, width=30, height=18, exportselection=False, activestyle="none")
+            self.lista.pack(fill="y", expand=True)
+            self.lista.bind("<<ListboxSelect>>", lambda e: self.mostra())
+            dx = ttk.Frame(corpo, padding=(12, 0, 0, 0))
+            dx.pack(side="left", fill="both", expand=True)
+            self.lbl_nome = ttk.Label(dx, text="", font=("Segoe UI", 14, "bold"))
+            self.lbl_nome.pack(anchor="w")
+            self.lbl_dove = ttk.Label(dx, text="Scrivi le prime lettere del cognome.", wraplength=520, justify="left")
+            self.lbl_dove.pack(anchor="w", pady=(2, 6))
+            self.lbl_altri = ttk.Label(dx, text="", style="Hint.TLabel", wraplength=520, justify="left")
+            self.lbl_altri.pack(anchor="w")
+            self.canvas = tk.Canvas(dx, bg="#ffffff", highlightthickness=1, highlightbackground="#d5dde6")
+            self.canvas.pack(fill="both", expand=True, pady=(8, 0))
+            self.trovati, self.sel, self._img = [], None, None
+            self.ent.focus_set()
+
+        def cerca(self):
+            self.trovati = trova_persone(self.app.db.conn, self.var_q.get())
+            self.lista.delete(0, "end")
+            for x in self.trovati:
+                self.lista.insert("end", x["nome"] + ("" if x["stanza_uid"] else "  (senza stanza)"))
+            self.sel = None
+            self.lbl_nome.configure(text="")
+            self.lbl_altri.configure(text="")
+            self.canvas.delete("all")
+            if not self.var_q.get().strip():
+                self.lbl_dove.configure(text="Scrivi le prime lettere del cognome.")
+            elif not self.trovati:
+                self.lbl_dove.configure(text="Nessuna persona con questo nome.")
+            else:
+                self.lbl_dove.configure(text="Scegli la persona nell'elenco.")
+            if len(self.trovati) == 1:
+                self.mostra(0)
+
+        def mostra(self, indice=None):
+            if indice is None:
+                sel = self.lista.curselection()
+                if not sel:
+                    return
+                indice = sel[0]
+            if not (0 <= indice < len(self.trovati)):
+                return
+            x = self.trovati[indice]
+            self.sel = x
+            self.lbl_nome.configure(text=x["nome"])
+            self.canvas.delete("all")
+            self._img = None
+            if not x["stanza_uid"]:
+                self.lbl_dove.configure(text="Nessuna stanza assegnata. Assegnala da Sedi e piani › Piani e stanze.")
+                self.lbl_altri.configure(text="")
+                return
+            self.lbl_dove.configure(text="%s · %s · stanza %s%s" % (x["edificio"], H.floor_label(x["piano"]), x["codice"],
+                                                                      (" · postazione %d" % x["numero"]) if x["numero"] else ""))
+            self.lbl_altri.configure(text=("Nella stessa stanza: " + ", ".join(x["altri"])) if x["altri"] else "")
+            path = ""
+            pi = self.app.db.pianta_of(x["edificio_id"], x["piano"])
+            if pi and pi["file"]:
+                cand = os.path.join(H.piante_root(), *pi["file"].split("/"))
+                path = cand if os.path.isfile(cand) else ""
+            if path and x["px"] is not None and x["py"] is not None:
+                info = pianta_con_segno(path, x["px"], x["py"], x["codice"], 640)
+                if info:
+                    try:
+                        self._img = tk.PhotoImage(data=info[0])
+                    except Exception:
+                        self._img = None
+                    if self._img is not None:
+                        self.canvas.create_image(4, 4, image=self._img, anchor="nw")
+                        return
+            self.canvas.create_text(12, 12, anchor="nw", width=520, fill="#5a6b7c", font=("Segoe UI", 10),
+                                    text=("Su questa pianta la stanza non è ancora segnata." if path
+                                          else "Per questo piano non c'è ancora la foto della pianta.")
+                                    + " Piano e stanza qui sopra sono comunque giusti.")
+
+
+    class AnnotaDialog(ModalDialog):
+        """Disegna sulla foto: frecce, cerchi, rettangoli, a mano libera e scritte. Il risultato è una nuova foto (data URL)."""
+
+        MAXW, MAXH = 820, 520
+
+        def __init__(self, parent, data_url):
+            super().__init__(parent, "✏  Disegna sulla foto")
+            self.data_url = data_url
+            self.risultato = None
+            self.forme = []
+            self.strumento = tk.StringVar(value="freccia")
+            self.colore = COLORI_FOTO["rosso"]
+            self._start, self._pts, self._img = None, [], None
+            self.dw, self.dh = 600, 400
+            b64 = None
+            try:
+                from PIL import Image, ImageOps
+                raw = base64.b64decode(data_url.split(",", 1)[1])
+                im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+                k = min(self.MAXW / im.width, self.MAXH / im.height, 1.0)
+                self.dw, self.dh = max(1, int(im.width * k)), max(1, int(im.height * k))
+                im = im.resize((self.dw, self.dh))
+                buf = io.BytesIO()
+                im.save(buf, "PNG")
+                b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            except Exception:
+                b64 = None
+            barra = ttk.Frame(self, padding=(12, 10, 12, 4))
+            barra.pack(fill="x")
+            for chiave, testo in (("freccia", "➜ Freccia"), ("cerchio", "◯ Cerchio"), ("rettangolo", "▭ Rettangolo"),
+                                  ("penna", "✎ A mano"), ("testo", "A Scritta")):
+                ttk.Radiobutton(barra, text=testo, value=chiave, variable=self.strumento).pack(side="left", padx=(0, 8))
+            col = ttk.Frame(self, padding=(12, 0, 12, 4))
+            col.pack(fill="x")
+            ttk.Label(col, text="Colore").pack(side="left")
+            for nome in COLORI_FOTO:
+                ttk.Button(col, text=nome.capitalize(), width=8, command=lambda n=nome: self.scegli_colore(n)).pack(side="left", padx=(6, 0))
+            ttk.Button(col, text="Annulla l'ultimo segno", command=self.annulla_ultimo).pack(side="left", padx=(18, 0))
+            ttk.Button(col, text="Pulisci tutto", command=self.pulisci).pack(side="left", padx=(6, 0))
+            self.canvas = tk.Canvas(self, width=self.dw, height=self.dh, bg="#ffffff", highlightthickness=0, cursor="crosshair")
+            self.canvas.pack(padx=12, pady=6)
+            if b64:
+                try:
+                    self._img = tk.PhotoImage(data=b64)
+                except Exception:
+                    self._img = None
+            self.canvas.bind("<ButtonPress-1>", self.premi)
+            self.canvas.bind("<B1-Motion>", self.trascina)
+            self.canvas.bind("<ButtonRelease-1>", self.rilascia)
+            piede = ttk.Frame(self, padding=(12, 4, 12, 12))
+            piede.pack(fill="x")
+            ttk.Button(piede, text="Salva la foto", command=self.salva).pack(side="right")
+            ttk.Button(piede, text="Annulla", command=self.destroy).pack(side="right", padx=(0, 8))
+            self.ridisegna()
+
+        def scegli_colore(self, nome):
+            self.colore = COLORI_FOTO[nome]
+
+        def _frazione(self, ev):
+            return (min(1.0, max(0.0, ev.x / float(self.dw))), min(1.0, max(0.0, ev.y / float(self.dh))))
+
+        def premi(self, ev):
+            self._start = self._frazione(ev)
+            self._pts = [self._start]
+            if self.strumento.get() == "testo":
+                testo = H.chiedi_testo(self, "Scritta", "Cosa scrivo sulla foto?")
+                if testo and testo.strip():
+                    self.forme.append({"t": "testo", "p": [round(self._start[0], 4), round(self._start[1], 4)],
+                                       "s": testo.strip()[:60], "c": self.colore})
+                self._start = None
+                self.ridisegna()
+
+        def trascina(self, ev):
+            if not self._start:
+                return
+            self._pts.append(self._frazione(ev))
+            self.ridisegna(self._forma_in_corso())
+
+        def _forma_in_corso(self):
+            t = self.strumento.get()
+            if t == "penna":
+                piatti = [round(v, 4) for p in self._pts[::2] + self._pts[-1:] for v in p]
+                return {"t": "penna", "p": piatti, "c": self.colore}
+            a, b = self._start, self._pts[-1]
+            return {"t": t, "p": [round(a[0], 4), round(a[1], 4), round(b[0], 4), round(b[1], 4)], "c": self.colore}
+
+        def rilascia(self, ev):
+            if not self._start or self.strumento.get() == "testo":
+                return
+            self._pts.append(self._frazione(ev))
+            f = self._forma_in_corso()
+            a, b = self._start, self._pts[-1]
+            if abs(a[0] - b[0]) + abs(a[1] - b[1]) > 0.01:
+                self.forme.append(f)
+            self._start, self._pts = None, []
+            self.ridisegna()
+
+        def annulla_ultimo(self):
+            if self.forme:
+                self.forme.pop()
+            self.ridisegna()
+
+        def pulisci(self):
+            self.forme = []
+            self.ridisegna()
+
+        def ridisegna(self, extra=None):
+            c = self.canvas
+            c.delete("all")
+            if self._img is not None:
+                c.create_image(0, 0, image=self._img, anchor="nw")
+            for f in self.forme + ([extra] if extra else []):
+                p, col, t = f.get("p") or [], f.get("c") or "#d4001a", f.get("t")
+                if t == "freccia" and len(p) == 4:
+                    c.create_line(p[0] * self.dw, p[1] * self.dh, p[2] * self.dw, p[3] * self.dh, fill=col, width=4, arrow="last", arrowshape=(18, 22, 8))
+                elif t == "cerchio" and len(p) == 4:
+                    c.create_oval(p[0] * self.dw, p[1] * self.dh, p[2] * self.dw, p[3] * self.dh, outline=col, width=4)
+                elif t == "rettangolo" and len(p) == 4:
+                    c.create_rectangle(p[0] * self.dw, p[1] * self.dh, p[2] * self.dw, p[3] * self.dh, outline=col, width=4)
+                elif t == "penna" and len(p) >= 4:
+                    c.create_line(*[v * (self.dw if i % 2 == 0 else self.dh) for i, v in enumerate(p)], fill=col, width=4, smooth=True)
+                elif t == "testo" and len(p) == 2:
+                    c.create_text(p[0] * self.dw, p[1] * self.dh, text=f.get("s", ""), anchor="nw", fill=col, font=("Segoe UI", 16, "bold"))
+
+        def salva(self):
+            if self.forme:
+                self.risultato = render_annotazioni(self.data_url, self.forme)
+            self.destroy()
+
+    def annota_foto(parent, data_url):
+        """Apre la finestra per disegnare sulla foto. Torna la nuova foto (data URL) oppure None se non è cambiato niente."""
+        dlg = AnnotaDialog(parent, data_url)
+        parent.wait_window(dlg)
+        return dlg.risultato
+
+    H.annota_foto = annota_foto
+
+    class FotoServiceNowDialog(ModalDialog):
+        """Foto per ServiceNow: scegli le foto, scrivi INC…, le ridimensiona e le rinomina INC0012345_1.jpg, _2…"""
+
+        def __init__(self, app):
+            super().__init__(app, "📎  Foto per ServiceNow")
+            self.app = app
+            self.geometry("640x460")
+            self.percorsi = []
+            top = ttk.Frame(self, padding=(14, 12, 14, 4))
+            top.pack(fill="x")
+            ttk.Label(top, text="Numero del ticket").pack(side="left")
+            self.var_inc = tk.StringVar()
+            ttk.Entry(top, textvariable=self.var_inc, width=18).pack(side="left", padx=(8, 0))
+            ttk.Label(self, style="Hint.TLabel", padding=(14, 0, 14, 4), wraplength=600, justify="left",
+                      text="Le foto vengono rimpicciolite e rinominate INC0012345_1.jpg, INC0012345_2.jpg… pronte da allegare al ticket.").pack(fill="x")
+            az = ttk.Frame(self, padding=(14, 4, 14, 4))
+            az.pack(fill="x")
+            ttk.Button(az, text="Scegli le foto…", command=self.scegli).pack(side="left")
+            ttk.Button(az, text="Disegna sopra la selezionata…", command=self.disegna).pack(side="left", padx=(8, 0))
+            ttk.Button(az, text="Togli", command=self.togli).pack(side="left", padx=(8, 0))
+            self.lista = tk.Listbox(self, height=10, exportselection=False, activestyle="none")
+            self.lista.pack(fill="both", expand=True, padx=14, pady=6)
+            self.msg = ttk.Label(self, text="", wraplength=600, justify="left")
+            self.msg.pack(fill="x", padx=14)
+            ttk.Button(self, text="Prepara le foto…", command=self.prepara).pack(anchor="e", padx=14, pady=10)
+
+        def _ridisegna(self):
+            self.lista.delete(0, "end")
+            for i, f in enumerate(self.percorsi, 1):
+                self.lista.insert("end", "%d. %s" % (i, os.path.basename(f) if not str(f).startswith("data:") else "foto disegnata"))
+
+        def scegli(self, percorsi=None):
+            percorsi = percorsi or filedialog.askopenfilenames(parent=self, title="Scegli le foto",
+                                                               filetypes=[("Foto", "*.jpg *.jpeg *.png *.bmp *.webp"), ("Tutti i file", "*.*")])
+            for p in percorsi or []:
+                self.percorsi.append(p)
+            self._ridisegna()
+
+        def _indice(self):
+            sel = self.lista.curselection()
+            return sel[0] if sel else (len(self.percorsi) - 1 if self.percorsi else None)
+
+        def togli(self):
+            i = self._indice()
+            if i is not None:
+                del self.percorsi[i]
+                self._ridisegna()
+
+        def disegna(self):
+            i = self._indice()
+            if i is None:
+                return
+            f = self.percorsi[i]
+            try:
+                dati = f if str(f).startswith("data:") else foto_da_file(f, px=1600, massimo=4000000)["data"]
+            except ValueError as e:
+                messagebox.showwarning(APP_NAME, str(e), parent=self)
+                return
+            nuova = H.annota_foto(self, dati)
+            if nuova:
+                self.percorsi[i] = nuova
+                self._ridisegna()
+
+        def prepara(self, cartella=None):
+            try:
+                inc = inc_valido(self.var_inc.get())
+                if not inc:
+                    raise ValueError("Scrivi il numero del ticket com'è in ServiceNow: INC e le cifre (per esempio INC0012345).")
+                if not self.percorsi:
+                    raise ValueError("Scegli almeno una foto.")
+                cartella = cartella or filedialog.askdirectory(parent=self, title="Dove salvo le foto?")
+                if not cartella:
+                    return []
+                scritti = prepara_foto_servicenow(self.percorsi, inc, cartella)
+            except ValueError as e:
+                self.msg.configure(text=str(e))
+                return []
+            self.msg.configure(text="Fatto: %s." % ", ".join(os.path.basename(x) for x in scritti))
+            H.open_path(os.path.dirname(scritti[0]))
+            return scritti
+
+
+    class AiutoDialog(ModalDialog):
+        """Aiuto › Come si usa: a sinistra l'elenco delle guide, a destra i passi."""
+
+        def __init__(self, app, novita=""):
+            super().__init__(app, "Come si usa")
+            self.geometry("940x600")
+            self.guide = ([("Novità di questa versione", [r for r in novita.splitlines() if r.strip()])] if novita else []) + list(GUIDE_PC)
+            corpo = ttk.Frame(self, padding=14)
+            corpo.pack(fill="both", expand=True)
+            self.lista = tk.Listbox(corpo, width=36, exportselection=False, activestyle="none")
+            self.lista.pack(side="left", fill="y")
+            for t, _ in self.guide:
+                self.lista.insert("end", t if len(t) < 40 else t[:37] + "…")
+            self.lista.bind("<<ListboxSelect>>", lambda e: self.mostra())
+            dx = ttk.Frame(corpo, padding=(14, 0, 0, 0))
+            dx.pack(side="left", fill="both", expand=True)
+            self.titolo = ttk.Label(dx, text="", font=("Segoe UI", 14, "bold"), wraplength=560, justify="left")
+            self.titolo.pack(anchor="w")
+            self.testo = tk.Text(dx, wrap="word", height=22, relief="flat", font=("Segoe UI", 10))
+            self.testo.pack(fill="both", expand=True, pady=(8, 0))
+            ttk.Label(dx, style="Hint.TLabel", wraplength=560, justify="left",
+                      text="I video passo-passo sono sul telefono: Altro › Aiuto.").pack(anchor="w", pady=(8, 0))
+            self.mostra(0)
+
+        def mostra(self, indice=None):
+            if indice is None:
+                sel = self.lista.curselection()
+                if not sel:
+                    return
+                indice = sel[0]
+            if not (0 <= indice < len(self.guide)):
+                return
+            titolo, passi = self.guide[indice]
+            self.titolo.configure(text=titolo)
+            self.testo.configure(state="normal")
+            self.testo.delete("1.0", "end")
+            self.testo.insert("1.0", "\n\n".join("%d.  %s" % (i, p) for i, p in enumerate(passi, 1)) if novita_sono_passi(titolo) else "\n".join(passi))
+            self.testo.configure(state="disabled")
+
+    return {"FormRegistro": FormRegistro, "RegistroDialog": RegistroDialog, "PreparaMese": PreparaMese,
+            "ConsegnaMateriale": ConsegnaMateriale, "ModelloChecklist": ModelloChecklist, "GiroDialog": GiroDialog, "TrovaDialog": TrovaDialog, "AnnotaDialog": AnnotaDialog, "FotoServiceNowDialog": FotoServiceNowDialog, "AiutoDialog": AiutoDialog}

@@ -44,6 +44,16 @@ except ImportError:
     VB = None
 
 try:
+    import verbali_extra as VX    # verbali: doppioni, ticket, cartelle in ordine, stampa, scansione, modelli Word tuoi
+except ImportError:
+    VX = None
+
+try:
+    import contatore as CNT       # contatore pagine al cambio toner: resa e previsione
+except ImportError:
+    CNT = None
+
+try:
     import codici as CD           # lettura di codici a barre e QR (fotocamera, foto, appunti)
 except ImportError:
     CD = None
@@ -67,6 +77,16 @@ try:
     import rapidi as RP           # ticket: apertura di ServiceNow, frasi pronte, collegamenti rapidi
 except ImportError:
     RP = None
+
+try:
+    import registri as RG         # liste (trasferte, banco di lavoro, checklist, rubrica, linee, sale, apparati, magazzino)
+except ImportError:
+    RG = None
+
+try:
+    import registri_ui            # le finestre di quelle liste
+except ImportError:
+    registri_ui = None
 
 APP_NAME = "Help Desk INAIL"
 
@@ -455,6 +475,20 @@ def toner_estimate(own_dates, pool_gaps, today=None):
     life = median_int(g)
     pct = max(0, min(100, int(math.floor(100 * (1 - days / life) + 0.5))))
     return {"pct": pct, "life": life, "days": days, "src": src, "n": len(g)}
+
+
+def toner_rese_per_riga(rows):
+    """{id del cambio: pagine fatte dal toner precedente dello stesso colore} per i cambi che hanno il contatore."""
+    out = {}
+    per_colore = {}
+    for r in sorted(rows, key=lambda x: (x["data_ora"], x["id"])):
+        if not r.get("contatore"):
+            continue
+        prec = per_colore.get(r["colore"])
+        if prec and r["contatore"] > prec["contatore"]:
+            out[r["id"]] = r["contatore"] - prec["contatore"]
+        per_colore[r["colore"]] = r
+    return out
 
 
 def toner_estimate_text(e):
@@ -1141,11 +1175,20 @@ def verbale_firme_text(r):
             nomi.append(k)
         elif cart.get(k):
             nomi.append("%s (cartacea)" % k)
+    if dati.get("_scansione"):
+        nomi.append("scansione firmata")
     return " + ".join(nomi)
 
 
 def riassunto_verbale(tipo, d):
-    """(soggetto, dettaglio) mostrati nell'elenco dei verbali."""
+    """(soggetto, dettaglio) mostrati nell'elenco dei verbali (con il ticket collegato, se c'è)."""
+    soggetto, dettaglio = _riassunto_verbale_base(tipo, d)
+    if VX is not None:
+        dettaglio = VX.con_ticket(tipo, dettaglio, d)
+    return soggetto, dettaglio
+
+
+def _riassunto_verbale_base(tipo, d):
     def join(*parts):
         return " · ".join(p.strip() for p in parts if p and p.strip())
 
@@ -1534,7 +1577,7 @@ SELECT_INTERVENTI = (
 )
 
 SELECT_TONER = (
-    "SELECT t.id, t.data_ora, t.colore, t.note, s.id AS stampante_id, s.nome AS stampante, "
+    "SELECT t.id, t.data_ora, t.colore, t.note, t.contatore, s.id AS stampante_id, s.nome AS stampante, "
     "s.modello, s.piano, e.id AS edificio_id, e.nome AS edificio, e.sede "
     "FROM toner t JOIN stampanti s ON s.id = t.stampante_id "
     "JOIN edifici e ON e.id = s.edificio_id"
@@ -1594,6 +1637,8 @@ class Database:
                 "ALTER TABLE stampanti ADD COLUMN fuori_servizio INTEGER NOT NULL DEFAULT 0")
         if "stanza_uid" not in self._columns("stampanti"):
             self.conn.execute("ALTER TABLE stampanti ADD COLUMN stanza_uid TEXT NOT NULL DEFAULT ''")
+        if "contatore" not in self._columns("toner"):
+            self.conn.execute("ALTER TABLE toner ADD COLUMN contatore INTEGER NOT NULL DEFAULT 0")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_stampanti_uid ON stampanti(uid)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_toner_uid ON toner(uid)")
         if "stato" not in self._columns("interventi"):
@@ -1616,6 +1661,8 @@ class Database:
             self.conn.execute("CREATE TABLE sedi_lista (nome TEXT PRIMARY KEY COLLATE NOCASE)")
             for sede in SEDI_TOSCANA:
                 self.conn.execute("INSERT OR IGNORE INTO sedi_lista(nome) VALUES (?)", (sede,))
+        if RG is not None:
+            RG.prepara(self.conn)         # tabella delle liste della versione 3
         self.conn.commit()
 
     def _seed(self):
@@ -2236,13 +2283,13 @@ class Database:
     def toner_uid_exists(self, uid):
         return self.conn.execute("SELECT 1 FROM toner WHERE uid = ?", (uid,)).fetchone() is not None
 
-    def add_toner_from_phone(self, stampante_id, uid, colore, data_ora, note):
+    def add_toner_from_phone(self, stampante_id, uid, colore, data_ora, note, contatore=0):
         """Registra un cambio toner del telefono; se la scorta è tracciata la scala di uno.
         Restituisce la riga di scorta aggiornata (o None)."""
         with self.conn:
             self.conn.execute(
-                "INSERT INTO toner(stampante_id, colore, data_ora, note, uid) VALUES (?,?,?,?,?)",
-                (stampante_id, colore, data_ora, note, uid))
+                "INSERT INTO toner(stampante_id, colore, data_ora, note, uid, contatore) VALUES (?,?,?,?,?,?)",
+                (stampante_id, colore, data_ora, note, uid, contatore))
             return self._scorta_scale(self._modello_of(stampante_id), colore, -1)
 
     # --- foto allegate agli interventi ---
@@ -2635,7 +2682,7 @@ class Database:
         return row["modello"] if row else ""
 
     # --- cambi toner ---
-    def add_toner(self, stampante_id, colori, data_ora, note=""):
+    def add_toner(self, stampante_id, colori, data_ora, note="", contatore=0):
         """Registra i cambi toner e scala la scorta (se la tieni). Restituisce l'elenco dei toner
         che, dopo questo cambio, sono in esaurimento o finiti."""
         low = []
@@ -2643,8 +2690,8 @@ class Database:
             modello = self._modello_of(stampante_id)
             for colore in colori:
                 self.conn.execute(
-                    "INSERT INTO toner(stampante_id, colore, data_ora, note) VALUES (?,?,?,?)",
-                    (stampante_id, colore, data_ora, note))
+                    "INSERT INTO toner(stampante_id, colore, data_ora, note, contatore) VALUES (?,?,?,?,?)",
+                    (stampante_id, colore, data_ora, note, contatore))
                 row = self._scorta_scale(modello, colore, -1)
                 if row and scorta_status(row["quantita"], row["soglia"]) != "OK":
                     low.append(row)
@@ -3181,7 +3228,7 @@ class Database:
 
     def toner_of(self, stampante_id):
         rows = self.conn.execute(
-            "SELECT id, data_ora, colore, note FROM toner WHERE stampante_id = ? "
+            "SELECT id, data_ora, colore, note, contatore FROM toner WHERE stampante_id = ? "
             "ORDER BY data_ora DESC, id DESC", (stampante_id,))
         return [dict(r) for r in rows]
 
@@ -3250,8 +3297,18 @@ class Database:
         terms = (testo or "").casefold().split()
         if terms:
             rows = [r for r in rows if matches_all(
-                terms, " ".join((r["soggetto"], r["dettaglio"], r["file"])))]
+                terms, " ".join((r["soggetto"], r["dettaglio"], r["file"], self._ticket_riga(r))))]
         return rows
+
+    @staticmethod
+    def _ticket_riga(r):
+        """Il ticket collegato a un verbale (serve per cercarlo: «INC0012345» trova anche «inc 0012345»)."""
+        if VX is None:
+            return ""
+        try:
+            return VX.ticket_di(r["tipo"], json.loads(r["dati"] or "{}"))
+        except (ValueError, TypeError):
+            return ""
 
     def delete_verbale(self, vid):
         with self.conn:
@@ -3355,10 +3412,10 @@ def export_toner_excel(path, rows, filtri_desc):
     ws.title = "Cambi toner"
     _excel_sheet(
         ws,
-        ["Data e ora", "Sede", "Edificio", "Piano", "Stampante", "Modello", "Colore", "Note"],
+        ["Data e ora", "Sede", "Edificio", "Piano", "Stampante", "Modello", "Colore", "Contatore pagine", "Note"],
         [[fmt_dt(r["data_ora"]), r["sede"], r["edificio"], floor_label(r["piano"]),
-          r["stampante"], r["modello"], r["colore"], r["note"]] for r in rows],
-        [17, 14, 34, 14, 28, 16, 12, 40])
+          r["stampante"], r["modello"], r["colore"], r["contatore"] or "", r["note"]] for r in rows],
+        [17, 14, 34, 14, 28, 16, 12, 16, 40])
     counts = Counter()
     names = {}
     for r in rows:
@@ -3438,7 +3495,8 @@ def import_phone_toner(db, items, res):
         if not sid:
             res["toner_saltati"] += 1
             continue
-        row = db.add_toner_from_phone(sid, uid, colore, data_ora, _clean(t.get("note")))
+        row = db.add_toner_from_phone(sid, uid, colore, data_ora, _clean(t.get("note")),
+                                      CNT.pulisci_contatore(t.get("contatore")) if CNT is not None else 0)
         res["toner_nuovi"] += 1
         if row and scorta_status(row["quantita"], row["soglia"]) != "OK":
             tag = "%s %s: ne restano %d" % (row["colore"], row["modello"], row["quantita"])
@@ -3657,6 +3715,8 @@ def import_phone_data(db, data):
     import_phone_manutenzioni(db, data.get("manutenzioni") or [], res)
     import_phone_verbali(db, data.get("verbali") or [], res)
     import_phone_stanze(db, data, res)
+    if RG is not None and data.get("registri"):
+        res["registri"] = RG.importa(db.conn, data.get("registri"))
     for it in data.get("interventi") or []:
         uid = _clean(it.get("uid"))
         utente = db.resolve_user_name(_clean(it.get("utente")))     # persona unita: quella rimasta
@@ -3784,6 +3844,11 @@ def import_phone_verbali(db, items, res):
                 foto_names.append(name)
                 keep.add(name)
                 res["verbali_foto"] += 1
+        scan = it.get("scansione") if isinstance(it.get("scansione"), dict) else None
+        scansione = ""
+        if scan and _write_data_url(scan.get("data"), os.path.join(folder, "scansione_firmata.pdf"), 12 * 1024 * 1024):
+            scansione = "scansione_firmata.pdf"
+            keep.add(scansione)
         for chi in ("tecnico", "utente"):
             src = (it.get("firme") or {}).get(chi) if isinstance(it.get("firme"), dict) else None
             name = "firma_%s.png" % chi
@@ -3803,6 +3868,8 @@ def import_phone_verbali(db, items, res):
         dati["_foto"] = foto_names
         dati["_firme"] = firme
         dati["_cartaceo"] = cartaceo
+        if scansione:
+            dati["_scansione"] = scansione
         soggetto, dettaglio = riassunto_verbale(tipo, dati)
         data_iso = (parse_date(dati.get("data", "")) or date.today()).isoformat()
         if existing:
@@ -4612,9 +4679,9 @@ def build_phone_export(db, with_photos=False, settings=None):
                      "SELECT s.uid, e.uid AS edificio_uid, s.piano, s.nome, s.modello, s.ip, "
                      "s.note, s.seriale, s.fuori_servizio, s.stanza_uid FROM stampanti s "
                      "JOIN edifici e ON e.id = s.edificio_id ORDER BY s.id").fetchall()]
-    toner = [{k: r[k] for k in ("uid", "stampante_uid", "colore", "data_ora", "note")}
+    toner = [{k: r[k] for k in ("uid", "stampante_uid", "colore", "data_ora", "note", "contatore")}
              for r in db.conn.execute(
-                 "SELECT t.uid, s.uid AS stampante_uid, t.colore, t.data_ora, t.note "
+                 "SELECT t.uid, s.uid AS stampante_uid, t.colore, t.data_ora, t.note, t.contatore "
                  "FROM toner t JOIN stampanti s ON s.id = t.stampante_id ORDER BY t.id").fetchall()]
     manutenzioni = [{k: r[k] for k in ("uid", "stampante_uid", "data_ora", "data_tecnico",
                                        "ticket", "tecnico", "problema", "intervento", "stato",
@@ -4636,6 +4703,8 @@ def build_phone_export(db, with_photos=False, settings=None):
            "impostazioni_verbali": {k: _clean((settings or {}).get(k))
                                     for k in ("tecnico", "sede_citta", "indirizzo", "cap")}}
     out.update(piani)
+    if RG is not None:                    # liste della versione 3: per ogni voce vince la modifica più recente
+        out["registri"] = RG.esporta(db.conn)
     if RP is not None:                    # collegamenti rapidi e frasi pronte: vince la modifica più recente
         out["link_rapidi"] = link_cfg_from(settings or {})
         out["frasi_pronte"] = frasi_cfg_from(settings or {})
@@ -5488,6 +5557,12 @@ def verbali_for_phone(db, with_photos):
                 with open(p, "rb") as fh:
                     item["firme"][chi] = "data:image/png;base64," + \
                         base64.b64encode(fh.read()).decode("ascii")
+        if dati.pop("_scansione", ""):
+            p = os.path.join(folder, "scansione_firmata.pdf")
+            if os.path.isfile(p) and os.path.getsize(p) < 6 * 1024 * 1024:
+                with open(p, "rb") as fh:
+                    item["scansione"] = {"nome": "scansione_firmata.pdf", "data": "data:application/pdf;base64," +
+                                         base64.b64encode(fh.read()).decode("ascii")}
         out.append(item)
     return out, n_foto
 
@@ -5536,7 +5611,7 @@ def export_users_pdf(path, users, keys, filtri_desc):
               widths, "Nessun utente per i filtri selezionati.")
 
 
-def build_pdf(path, titolo, filtri_desc, conteggio, headers, rows, col_widths_mm, empty_text):
+def build_pdf(path, titolo, filtri_desc, conteggio, headers, rows, col_widths_mm, empty_text, extra=None):
     """PDF A4 orizzontale con logo INAIL a sinistra, tricolore e tabella.
     Ogni cella è un testo semplice oppure ("html", testo) per un testo già formattato."""
     from reportlab.lib import colors
@@ -5612,6 +5687,8 @@ def build_pdf(path, titolo, filtri_desc, conteggio, headers, rows, col_widths_mm
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ]))
         story.append(table)
+    if extra:
+        extra(story, width)               # pagine in più (per esempio gli scontrini delle trasferte)
 
     def footer(canvas, doc_):
         canvas.saveState()
@@ -5678,11 +5755,11 @@ def export_toner_pdf(path, rows, filtri_desc):
         colore = ("html", '<font color="%s"><b>%s</b></font>'
                   % (TONER_TESTO.get(r["colore"], TEXT), escape(r["colore"])))
         cells.append([fmt_dt(r["data_ora"]), r["sede"], r["edificio"], floor_label(r["piano"]),
-                      r["stampante"], r["modello"], colore, r["note"]])
+                      r["stampante"], r["modello"], colore, str(r["contatore"] or ""), r["note"]])
     build_pdf(
         path, "Registro cambi toner", filtri_desc, "Cambi toner",
-        ["Data e ora", "Sede", "Edificio", "Piano", "Stampante", "Modello", "Colore", "Note"],
-        cells, [24, 22, 40, 22, 40, 28, 20, 71], "Nessun cambio toner per i filtri selezionati.")
+        ["Data e ora", "Sede", "Edificio", "Piano", "Stampante", "Modello", "Colore", "Contatore", "Note"],
+        cells, [24, 22, 38, 20, 36, 26, 18, 20, 63], "Nessun cambio toner per i filtri selezionati.")
 
 
 # --------------------------------------------------------------------------
@@ -6214,7 +6291,7 @@ class UserDialog(ModalDialog):
         ttk.Button(btns, text="Annulla", command=self.destroy).pack(side="right")
         ttk.Button(btns, text="Salva", style="Save.TButton", command=self.save).pack(
             side="right", padx=(0, 8))
-        self.bind("<Return>", lambda e: self.save())
+        self.bind("<Return>", lambda e: invio_avanza(self, e) or self.save())
 
     def write_mail(self):
         address = clean_email(self.vars["email"].get())
@@ -6778,11 +6855,13 @@ class PrinterDialog(ModalDialog):
         super().__init__(app, "Stampante", "880x720")
         self.minsize(780, 620)
         self.app = app
+        self.bind("<Return>", lambda e: invio_avanza(self, e))      # lettore di codici a barre USB
         self.printer_id = printer_id
         self.printer = None
         self.colors = {n: tk.BooleanVar(value=False) for n in TONER_NOMI}
         self.var_dt = tk.StringVar()
         self.var_note = tk.StringVar()
+        self.var_cnt = tk.StringVar()
 
         body = ttk.Frame(self, padding=14)
         body.pack(fill="both", expand=True)
@@ -6821,6 +6900,8 @@ class PrinterDialog(ModalDialog):
         ttk.Label(r2, text="Data e ora").pack(side="left")
         ttk.Entry(r2, textvariable=self.var_dt, width=18).pack(side="left", padx=(6, 4))
         ttk.Button(r2, text="Adesso", command=self.set_now).pack(side="left")
+        ttk.Label(r2, text="Contatore pagine").pack(side="left", padx=(16, 6))
+        ttk.Entry(r2, textvariable=self.var_cnt, width=10).pack(side="left")
         ttk.Label(r2, text="Note").pack(side="left", padx=(16, 6))
         ttk.Entry(r2, textvariable=self.var_note, width=30).pack(side="left", fill="x",
                                                                  expand=True)
@@ -6837,10 +6918,11 @@ class PrinterDialog(ModalDialog):
         hist.rowconfigure(1, weight=1)
         ttk.Label(hist, text="Storico cambi toner e vaschetta di questa stampante",
                   font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w", pady=(0, 4))
-        self.tree = ttk.Treeview(hist, columns=("data", "colore", "note"), show="headings",
-                                 selectmode="browse", height=6)
+        self.tree = ttk.Treeview(hist, columns=("data", "colore", "contatore", "resa", "note"),
+                                 show="headings", selectmode="browse", height=6)
         for c, title, width in (("data", "Data e ora", 140), ("colore", "Colore", 100),
-                                ("note", "Note", 420)):
+                                ("contatore", "Contatore", 90), ("resa", "Resa (pagine)", 100),
+                                ("note", "Note", 320)):
             self.tree.heading(c, text=title)
             self.tree.column(c, width=width, anchor="w", stretch=(c == "note"))
         for nome in TONER_NOMI:
@@ -6895,6 +6977,10 @@ class PrinterDialog(ModalDialog):
             lines.append("   %s: %s%s" % (colore, ago_long(days_ago(quando)),
                                           " (%s)" % fmt_dt(quando) if quando else ""))
             lines.append("      %s" % toner_estimate_text(stime.get(colore, {"pct": None})))
+            if CNT is not None:
+                riep = CNT.riepilogo(self.app.db.toner_of(self.printer_id), colore)
+                if riep:
+                    lines.append("      %s" % CNT.testo(riep))
         bassa = [(r["colore"], r["quantita"]) for r in self.app.db.scorta_all()
                  if model_key(r["modello"]) == model_key(p["modello"])
                  and scorta_status(r["quantita"], r["soglia"]) != "OK"]
@@ -6910,9 +6996,13 @@ class PrinterDialog(ModalDialog):
             lines.append(tec)
         self.lbl_info.configure(text="\n".join(lines))
         self.tree.delete(*self.tree.get_children())
-        for r in self.app.db.toner_of(self.printer_id):
+        rows = self.app.db.toner_of(self.printer_id)
+        rese = toner_rese_per_riga(rows)
+        for r in rows:
             self.tree.insert("", "end", iid=str(r["id"]), tags=(r["colore"],),
-                             values=(fmt_dt(r["data_ora"]), r["colore"], r["note"]))
+                             values=(fmt_dt(r["data_ora"]), r["colore"],
+                                     CNT.migliaia(r["contatore"]) if CNT is not None and r["contatore"] else "",
+                                     CNT.migliaia(rese[r["id"]]) if CNT is not None and r["id"] in rese else "", r["note"]))
 
     def register(self):
         colori = [n for n in TONER_NOMI if self.colors[n].get()]
@@ -6924,11 +7014,19 @@ class PrinterDialog(ModalDialog):
             messagebox.showwarning(APP_NAME, "La data non è valida.\nScrivila così: "
                                    "gg/mm/aaaa oo:mm (esempio 13/11/2026 14:30).", parent=self)
             return
+        contatore = 0
+        if self.var_cnt.get().strip():
+            contatore = CNT.pulisci_contatore(self.var_cnt.get()) if CNT is not None else 0
+            if not contatore:
+                messagebox.showwarning(APP_NAME, "Il contatore pagine deve essere un numero (esempio 12345 oppure 12.345).\n"
+                                       "Se non lo sai, lascia la casella vuota.", parent=self)
+                return
         low = self.app.db.add_toner(self.printer_id, colori, dt.strftime("%Y-%m-%d %H:%M"),
-                                    self.var_note.get().strip())
+                                    self.var_note.get().strip(), contatore)
         for v in self.colors.values():
             v.set(False)
         self.var_note.set("")
+        self.var_cnt.set("")
         self.lbl_status.configure(text="Registrato: %s - %s" % (", ".join(colori),
                                                                dt.strftime("%d/%m/%Y %H:%M")))
         self.set_now()
@@ -8784,6 +8882,49 @@ class ScanDialog(ModalDialog):
             pass
 
 
+def campi_da_riempire(radice):
+    """Le caselle di testo di una finestra (che si possono scrivere e si vedono), nell'ordine in cui compaiono."""
+    out = []
+
+    def giu(w):
+        try:
+            figli = list(w.winfo_children())
+        except Exception:
+            return
+        for c in figli:
+            if isinstance(c, ttk.Entry):
+                try:
+                    stato = str(c.cget("state"))
+                    visibile = bool(c.winfo_ismapped())
+                except Exception:
+                    stato, visibile = "normal", True
+                if stato not in ("disabled", "readonly") and visibile:
+                    out.append(c)
+            giu(c)
+    giu(radice)
+    return out
+
+
+def invio_avanza(radice, ev):
+    """Lettore di codici a barre USB: scrive il codice e preme Invio. Se il cursore è in una casella di testo, Invio
+    porta alla casella dopo (e torna True: non si deve salvare). Nell'ultima casella, o fuori da una casella, torna False."""
+    w = getattr(ev, "widget", None)
+    campi = campi_da_riempire(radice)
+    if w is None or w not in campi:
+        return False
+    i = campi.index(w)
+    if i + 1 >= len(campi):
+        return False
+    prossimo = campi[i + 1]
+    try:
+        prossimo.focus_set()
+        prossimo.select_range(0, "end")
+        prossimo.icursor("end")
+    except Exception:
+        pass
+    return True
+
+
 def scan_button(parent, var, kind="serial", multi=False, on_code=None, entry=None, kind_fn=None,
                 title=None):
     """Il pulsante «Fotocamera…» da mettere accanto a un campo: apre ScanDialog e scrive nel campo (var).
@@ -9018,6 +9159,9 @@ class VerbaleDialog(ModalDialog):
         self._entry("Data *", "data", 14, hint="gg/mm/aaaa",
                     default=fmt_date(date.today()))
         getattr(self, "_form_" + tipo)()
+        if tipo != "presa_in_carico":
+            self._entry("Ticket collegato (INC)", "ticket", 20,
+                        hint="facoltativo: così il verbale si trova anche dal ticket")
         self._photo_box()
         self.firme_panel = FirmePanel(self.body, tipo, dict(self.ini.get("firme_esistenti") or {}),
                                       set(self.ini.get("firme_cartaceo") or ()), self)
@@ -9798,6 +9942,146 @@ class VerbaleDialog(ModalDialog):
             self.destroy()
 
 
+class StampaDialog(ModalDialog):
+    """Sceglie la stampante e manda in stampa il Word di un verbale."""
+
+    def __init__(self, parent, path, on_print, stampanti=None):
+        super().__init__(parent, "Stampa il verbale")
+        self.path, self.on_print = path, on_print
+        self.stampanti = list(stampanti if stampanti is not None else (VX.elenca_stampanti() if VX else []))
+        body = ttk.Frame(self, padding=16)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=os.path.basename(path), font=("Segoe UI", 10, "bold"),
+                  wraplength=420, justify="left").pack(anchor="w")
+        nomi = [x["nome"] for x in self.stampanti]
+        self.var = tk.StringVar(value=next((x["nome"] for x in self.stampanti if x["predefinita"]),
+                                           nomi[0] if nomi else ""))
+        if nomi:
+            ttk.Label(body, text="Stampante").pack(anchor="w", pady=(12, 2))
+            ttk.Combobox(body, textvariable=self.var, values=nomi, state="readonly", width=52).pack(anchor="w")
+        else:
+            ttk.Label(body, style="Hint.TLabel", wraplength=420, justify="left",
+                      text="Non trovo stampanti (la stampa da qui funziona su Windows). Premi «Apri in Word» "
+                           "e stampa da lì.").pack(anchor="w", pady=(12, 0))
+        bar = ttk.Frame(body)
+        bar.pack(fill="x", pady=(16, 0))
+        ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="Apri in Word", command=self.apri).pack(side="right", padx=(0, 8))
+        if nomi:
+            ttk.Button(bar, text="Stampa", style="Save.TButton", command=self.stampa).pack(side="right", padx=(0, 8))
+
+    def stampa(self):
+        if self.on_print(self.path, self.var.get()):
+            self.destroy()
+
+    def apri(self):
+        open_path(self.path)
+        self.destroy()
+
+
+class ModelloWordDialog(ModalDialog):
+    """Un tuo modello Word con dei {{SEGNAPOSTO}}: scegli la persona e il programma compila il file."""
+
+    def __init__(self, app, on_create, modello=None):
+        super().__init__(app, "Da un mio modello Word")
+        self.app, self.on_create = app, on_create
+        self.cartella = VX.cartella_modelli_tuoi(data_dir())
+        VX.prepara_cartella_modelli(self.cartella)
+        self.extra_vars, self._dyn = {}, []
+        body = self.body = ttk.Frame(self, padding=16)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(1, weight=1)
+        self.var_mod = tk.StringVar(value=modello or "")
+        self.var_pers = tk.StringVar()
+        self.var_data = tk.StringVar(value=fmt_date(date.today()))
+        self.var_tk = tk.StringVar()
+        ttk.Label(body, text="Modello").grid(row=0, column=0, sticky="w", pady=5, padx=(0, 10))
+        mr = ttk.Frame(body)
+        mr.grid(row=0, column=1, sticky="ew", pady=5)
+        self.cb_mod = ttk.Combobox(mr, textvariable=self.var_mod, values=VX.elenco_modelli(self.cartella), width=40)
+        self.cb_mod.pack(side="left")
+        ttk.Button(mr, text="Scegli un file…", command=self.scegli_file).pack(side="left", padx=(8, 0))
+        ttk.Button(mr, text="Apri la cartella dei modelli", command=lambda: open_path(self.cartella)).pack(
+            side="left", padx=(8, 0))
+        ttk.Label(body, text="Persona").grid(row=1, column=0, sticky="w", pady=5)
+        pers = list(app.users_cache)
+        cbp = ttk.Combobox(body, textvariable=self.var_pers, values=pers, width=46)
+        bind_autocomplete(cbp, self.var_pers, lambda: pers)
+        cbp.grid(row=1, column=1, sticky="w", pady=5)
+        ttk.Label(body, text="Data").grid(row=2, column=0, sticky="w", pady=5)
+        ttk.Entry(body, textvariable=self.var_data, width=14).grid(row=2, column=1, sticky="w", pady=5)
+        ttk.Label(body, text="Ticket (INC)").grid(row=3, column=0, sticky="w", pady=5)
+        ttk.Entry(body, textvariable=self.var_tk, width=20).grid(row=3, column=1, sticky="w", pady=5)
+        self.box = ttk.Frame(body)
+        self.box.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.lbl = ttk.Label(body, style="Hint.TLabel", wraplength=560, justify="left")
+        self.lbl.grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.err = ttk.Label(body, foreground=RED, wraplength=560, justify="left")
+        self.err.grid(row=6, column=0, columnspan=2, sticky="w")
+        bar = ttk.Frame(body)
+        bar.grid(row=7, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text="Crea il Word", style="Save.TButton", command=self.crea).pack(side="right", padx=(0, 8))
+        self.cb_mod.bind("<<ComboboxSelected>>", lambda e: self.aggiorna())
+        self.var_mod.trace_add("write", lambda *_: self.aggiorna())
+        self.aggiorna()
+
+    def percorso(self):
+        nome = self.var_mod.get().strip()
+        if not nome:
+            return ""
+        return nome if os.path.isabs(nome) else os.path.join(self.cartella, nome)
+
+    def scegli_file(self):
+        p = filedialog.askopenfilename(parent=self, title="Scegli il modello Word", filetypes=[("Word", "*.docx")])
+        if p:
+            self.var_mod.set(p)
+
+    def aggiorna(self):
+        for w in self._dyn:
+            w.destroy()
+        self._dyn, self.extra_vars = [], {}
+        p = self.percorso()
+        if not p or not os.path.isfile(p):
+            self.lbl.configure(text="Scegli un modello. Nella cartella ci sono due esempi: aprili con Word per vedere come "
+                                    "si scrivono i segnaposto (MAIUSCOLO tra doppie graffe, per esempio {{MATRICOLA}}).")
+            return
+        try:
+            nomi = VX.segnaposto_nel_modello(p)
+        except Exception as e:
+            self.lbl.configure(text="Non riesco a leggere il modello: %s" % e)
+            return
+        standard = {c for c, _ in VX.CAMPI_STANDARD}
+        mie = [n for n in nomi if n not in standard]
+        for i, n in enumerate(mie):
+            lab = ttk.Label(self.box, text=n.replace("_", " ").capitalize())
+            lab.grid(row=i, column=0, sticky="w", pady=4, padx=(0, 10))
+            var = self.extra_vars[n] = tk.StringVar()
+            ent = ttk.Entry(self.box, textvariable=var, width=46)
+            ent.grid(row=i, column=1, sticky="w", pady=4)
+            self._dyn += [lab, ent]
+        self.lbl.configure(text="Compilo da solo: %s.%s" % (
+            ", ".join(n for n in nomi if n in standard) or "niente",
+            ("\nDa scrivere tu: " + ", ".join(mie) + ".") if mie else ""))
+
+    def crea(self):
+        p = self.percorso()
+        if not p or not os.path.isfile(p):
+            self.err.configure(text="Scegli un modello Word.")
+            return
+        nome = self.var_pers.get().strip()
+        if not nome:
+            self.err.configure(text="Scegli la persona.")
+            return
+        dt = parse_date(self.var_data.get())
+        if not dt:
+            self.err.configure(text="Scrivi la data così: gg/mm/aaaa.")
+            return
+        extra = {k: v.get().strip() for k, v in self.extra_vars.items()}
+        if self.on_create(p, nome, fmt_date(dt), self.var_tk.get().strip(), extra, "Altri documenti"):
+            self.destroy()
+
+
 class SerieVerbaliDialog(ModalDialog):
     """Verbali in serie: scegli piano o stanza e il tipo di verbale, e per ogni persona ne esce uno."""
 
@@ -10394,6 +10678,11 @@ class MergeDuplicatesDialog(ModalDialog):
             self.destroy()
 
 
+RUI = {}
+if RG is not None and registri_ui is not None:
+    RUI = registri_ui.install(sys.modules[__name__])      # finestre delle liste della versione 3
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -10569,6 +10858,72 @@ class App(tk.Tk):
                     padding=(6, 6), relief="flat")
         s.map("Treeview.Heading", background=[("active", NAVY_DARK)])
 
+    def _menu_strumenti(self, menubar):
+        """Menu «Strumenti»: le liste e gli strumenti della versione 3."""
+        st = tk.Menu(menubar, tearoff=0)
+        if RG is not None and RUI:
+            for coll in RG.COLL_ORDINE:
+                st.add_command(label="%s…" % RG.SCHEMA[coll]["titolo"],
+                               command=lambda c=coll: self.open_registro(c))
+        if RG is not None and RUI:
+            st.add_separator()
+            st.add_command(label="Giro delle stampanti (dal telefono)…", command=self.open_giro)
+            st.add_command(label="Trova sulla pianta…", command=self.open_trova)
+            st.add_command(label="Foto per ServiceNow (INC…_1, _2)…", command=self.open_foto_snow)
+        menubar.add_cascade(label="Strumenti", menu=st)
+        self.menu_strumenti = st
+
+    def open_giro(self):
+        if RG is None or not RUI:
+            return None
+        return RUI["GiroDialog"](self)
+
+    def novita_versione(self):
+        """Il pezzo «NOVITA' DI QUESTA VERSIONE» del file LEGGIMI.txt (vuoto se il file non c'è)."""
+        try:
+            with open(resource_path("LEGGIMI.txt"), encoding="utf-8") as fh:
+                righe = fh.read().splitlines()
+        except (OSError, UnicodeError):
+            return ""
+        out, dentro = [], False
+        for r in righe:
+            if r.strip().upper().startswith("NOVITA' DI QUESTA VERSIONE") or r.strip().upper().startswith("NOVITÀ DI QUESTA VERSIONE"):
+                dentro = True
+                continue
+            if dentro and r.strip() and set(r.strip()) <= set("=-") and out:
+                break
+            if dentro and r.strip().isupper() and len(r.strip()) > 12 and out:
+                break
+            if dentro:
+                out.append(r)
+        return "\n".join(out).strip()
+
+    def open_aiuto(self, solo_novita=False):
+        if RG is None or not RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file delle liste (registri.py e registri_ui.py).")
+            return None
+        dlg = RUI["AiutoDialog"](self, self.novita_versione())
+        if solo_novita and self.novita_versione():
+            dlg.mostra(0)
+        return dlg
+
+    def open_foto_snow(self):
+        if RG is None or not RUI:
+            return None
+        return RUI["FotoServiceNowDialog"](self)
+
+    def open_trova(self):
+        if RG is None or not RUI:
+            return None
+        return RUI["TrovaDialog"](self)
+
+    def open_registro(self, coll):
+        if RG is None or not RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file delle liste "
+                                          "(registri.py e registri_ui.py).")
+            return None
+        return RUI["RegistroDialog"](self, coll)
+
     def _build_menu(self):
         menubar = tk.Menu(self)
         m = tk.Menu(menubar, tearoff=0)
@@ -10602,6 +10957,12 @@ class App(tk.Tk):
         m.add_separator()
         m.add_command(label="Esci", command=self.on_close)
         menubar.add_cascade(label="File", menu=m)
+        self._menu_strumenti(menubar)
+        aiuto = tk.Menu(menubar, tearoff=0)
+        aiuto.add_command(label="Come si usa…", command=self.open_aiuto)
+        aiuto.add_command(label="Novità di questa versione…", command=lambda: self.open_aiuto(solo_novita=True))
+        menubar.add_cascade(label="Aiuto", menu=aiuto)
+        self.menu_aiuto = aiuto
         self.config(menu=menubar)
 
     def _build_header(self):
@@ -11520,6 +11881,16 @@ class App(tk.Tk):
             side="left")
         ttk.Button(bf2, text="Copia per ServiceNow", command=self.copy_selected_servicenow).pack(
             side="left", padx=(8, 0))
+        if VB is not None and VX is not None:
+            vmb = ttk.Menubutton(bf2, text="Crea verbale da questo intervento…")
+            vmenu_r = tk.Menu(vmb, tearoff=0)
+            for tipo_v in VB.TIPI_ORDINE:
+                vmenu_r.add_command(label=VB.TIPI[tipo_v][0] + "…",
+                                    command=lambda t=tipo_v: self.verbale_dall_intervento(t))
+            vmb["menu"] = vmenu_r
+            vmb.pack(side="left", padx=(14, 0))
+            ttk.Button(bf2, text="Verbali di questo ticket", command=self.verbali_del_ticket).pack(
+                side="left", padx=(8, 0))
         self.lbl_reg_status = ttk.Label(bf2, text="", foreground=GREEN, font=("Segoe UI", 10, "bold"))
         self.lbl_reg_status.pack(side="left", padx=(14, 0))
 
@@ -11925,6 +12296,9 @@ class App(tk.Tk):
             vb.pack(side="left", padx=(24, 0))
             ttk.Button(bf, text="Suoi verbali", command=self.show_user_verbali).pack(
                 side="left", padx=(8, 0))
+            if VX is not None:
+                ttk.Button(bf, text="Cartella verbali", command=self.apri_cartella_persona).pack(
+                    side="left", padx=(8, 0))
 
     def refresh_users(self):
         self.users_data = self.db.users_with_counts()
@@ -13417,13 +13791,14 @@ class App(tk.Tk):
         tf.grid(row=2, column=0, sticky="nsew")
         tf.columnconfigure(0, weight=1)
         tf.rowconfigure(0, weight=1)
-        cols = ("data", "sede", "edificio", "piano", "stampante", "modello", "colore", "note")
+        cols = ("data", "sede", "edificio", "piano", "stampante", "modello", "colore", "contatore", "note")
         self.toner_tree = ttk.Treeview(tf, columns=cols, show="headings", selectmode="browse")
         for c, title, width, stretch in (
                 ("data", "Data e ora", 130, False), ("sede", "Sede", 90, False),
                 ("edificio", "Edificio", 170, False), ("piano", "Piano", 100, False),
                 ("stampante", "Stampante", 170, False), ("modello", "Modello", 110, False),
-                ("colore", "Colore", 80, False), ("note", "Note", 240, True)):
+                ("colore", "Colore", 80, False), ("contatore", "Contatore", 90, False),
+                ("note", "Note", 240, True)):
             self.toner_tree.heading(c, text=title)
             self.toner_tree.column(c, width=width, anchor="w", stretch=stretch)
         for nome in TONER_NOMI:
@@ -13516,7 +13891,8 @@ class App(tk.Tk):
             self.toner_rows_by_id[str(r["id"])] = r
             self.toner_tree.insert("", "end", iid=str(r["id"]), tags=(r["colore"],), values=(
                 fmt_dt(r["data_ora"]), r["sede"], r["edificio"], floor_label(r["piano"]),
-                r["stampante"], r["modello"], r["colore"], r["note"]))
+                r["stampante"], r["modello"], r["colore"],
+                CNT.migliaia(r["contatore"]) if CNT is not None and r["contatore"] else "", r["note"]))
         counts = Counter(r["colore"] for r in self.toner_rows)
         self.lbl_t_count.configure(text="Cambi toner trovati: %d" % len(self.toner_rows))
         self.lbl_t_colors.configure(text="   ".join(
@@ -14073,6 +14449,9 @@ class App(tk.Tk):
                        command=lambda t=tipo: self.new_verbale(t)).pack(side="left", padx=(0, 8))
         ttk.Button(top, text="Verbali in serie…", command=self.verbali_serie).pack(
             side="left", padx=(16, 8))
+        if VX is not None:
+            ttk.Button(top, text="Da un mio modello Word…", command=self.verbale_da_modello_word).pack(
+                side="left", padx=(0, 8))
         mb = ttk.Menubutton(top, text="Modelli Word")
         menu = tk.Menu(mb, tearoff=0)
         menu.add_command(label="Apri la cartella dei modelli", command=self.open_templates_folder)
@@ -14130,6 +14509,16 @@ class App(tk.Tk):
         ttk.Button(bf, text="Firme…", command=self.edit_firme).pack(side="left", padx=(8, 0))
         ttk.Button(bf, text="Togli dall'elenco", style="Danger.TButton",
                    command=self.delete_verbale).pack(side="left", padx=(8, 0))
+        if VX is not None:
+            bf2 = ttk.Frame(v)
+            bf2.grid(row=5, column=0, sticky="ew", pady=(6, 0))
+            ttk.Button(bf2, text="Stampa…", command=self.stampa_verbale).pack(side="left")
+            ttk.Button(bf2, text="Scansione firmata…", command=self.scansione_verbale).pack(
+                side="left", padx=(8, 0))
+            ttk.Button(bf2, text="Apri la scansione", command=self.apri_scansione).pack(
+                side="left", padx=(8, 0))
+            ttk.Button(bf2, text="Vai all'intervento del ticket", command=self.ticket_del_verbale).pack(
+                side="left", padx=(8, 0))
         ttk.Label(v, style="Hint.TLabel", wraplength=1000, justify="left",
                   text="I verbali fatti sul telefono (con foto e firme) arrivano con File > Importa "
                        "dati dal telefono: qui compaiono con «Word da creare»; selezionali e "
@@ -14365,16 +14754,30 @@ class App(tk.Tk):
 
     def make_verbale(self, tipo, d, photos, parent, edit_row=None):
         """Chiamata dal modulo: sceglie dove salvare, crea il Word e lo registra nell'elenco."""
+        if not edit_row and VX is not None:
+            doppio = self.verbale_doppio(tipo, d)
+            if doppio is not None:
+                scelta = messagebox.askyesnocancel(
+                    APP_NAME, "C'è già un verbale uguale (stessa persona, stesso apparecchio, stesso giorno):\n\n"
+                              "%s - %s\n\nSì = apro quello per correggerlo (niente doppioni)\n"
+                              "No = creo un nuovo verbale lo stesso\nAnnulla = torno al modulo"
+                              % (doppio["soggetto"], doppio["dettaglio"]), parent=parent)
+                if scelta is None:
+                    return False
+                if scelta:
+                    self.modifica_verbale_riga(doppio)
+                    return True
         if edit_row and edit_row["file"]:
             init_dir, init_name = os.path.split(edit_row["file"])
         else:
-            init_dir = self.settings.get("cartella_verbali", "")
+            init_dir = self.cartella_verbali_per(tipo, d) or self.settings.get("cartella_verbali", "")
             init_name = VB.nome_file_proposto(tipo, d)
         kw = {"initialdir": init_dir} if init_dir and os.path.isdir(init_dir) else {}
         path = filedialog.asksaveasfilename(
             parent=parent, title="Salva il verbale Word", defaultextension=".docx",
             initialfile=init_name, filetypes=[("Documento Word", "*.docx")], **kw)
         if not path:
+            self._pulisci_cartelle_vuote(init_dir if not edit_row else "")
             return False
         uid = edit_row["uid"] if edit_row else VB.nuovo_codice()
         foto_dir = os.path.join(verbali_foto_root(), uid)
@@ -14430,10 +14833,13 @@ class App(tk.Tk):
                     os.remove(full)
         except OSError:
             pass
+        self._copia_in_cartella(path, ready, uid)
         dati = dict(d)
         dati["_foto"] = [os.path.basename(p) for p in ready]
         dati["_firme"] = firme_names
         dati["_cartaceo"] = {k: True for k in sorted(cart)}
+        if edit_row and old.get("_scansione"):
+            dati["_scansione"] = old["_scansione"]
         soggetto, dettaglio = riassunto_verbale(tipo, d)
         data_iso = (parse_date(d["data"]) or date.today()).isoformat()
         now = now_utc_iso()
@@ -14461,6 +14867,250 @@ class App(tk.Tk):
                                parent=parent):
             open_path(path)
         return True
+
+    # ---------------- verbali: le aggiunte della versione 3 ----------------
+    def base_verbali(self):
+        """La cartella «Verbali Help Desk INAIL» (si cambia da «Dati per i verbali»)."""
+        base = (self.settings.get("cartella_verbali_base") or "").strip()
+        if not base and VX is not None:
+            base = VX.base_predefinita(os.path.expanduser("~"))
+        return base
+
+    def cartella_verbali_per(self, tipo, d):
+        """La cartella ordinata di un verbale (la preparo): base / tipo / «Cognome Nome - matricola»."""
+        if VX is None or VB is None or tipo not in VB.TIPI:
+            return ""
+        nome, mat = VX.persona_di(tipo, d)
+        u = self.users_by_key.get(key_name(nome)) if nome else None
+        if u and str(u.get("matricola") or "").strip():
+            mat = str(u["matricola"]).strip()
+        path = VX.cartella_verbale(self.base_verbali(), VB.TIPI[tipo][0], tipo, d, mat)
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError:
+            return ""
+        return path
+
+    def _pulisci_cartelle_vuote(self, path):
+        """Dopo un «Annulla»: tolgo le cartelle vuote che avevo preparato (la persona, poi il tipo)."""
+        base = os.path.normcase(os.path.abspath(self.base_verbali() or "?"))
+        for _ in range(2):
+            p = os.path.abspath(path or "")
+            if not path or os.path.normcase(p) == base or not os.path.normcase(p).startswith(base + os.sep):
+                return
+            try:
+                os.rmdir(p)
+            except OSError:
+                return
+            path = os.path.dirname(p)
+
+    def verbale_doppio(self, tipo, d):
+        """Un verbale già nell'elenco uguale a questo (stesso tipo, persona, apparecchio e giorno), se c'è."""
+        if VX is None:
+            return None
+        soggetto, dettaglio = riassunto_verbale(tipo, d)
+        data_iso = (parse_date(d.get("data", "")) or date.today()).isoformat()
+        return VX.trova_doppio(self.db.search_verbali(), tipo, soggetto, dettaglio, data_iso)
+
+    def _copia_in_cartella(self, path, foto, uid):
+        """Accanto al Word, nella cartella ordinata: le foto e (se c'è) la scansione del foglio firmato."""
+        base = os.path.normcase(os.path.abspath(self.base_verbali() or "?"))
+        full = os.path.normcase(os.path.abspath(path))
+        if not full.startswith(base + os.sep):
+            return
+        try:
+            folder, stem = os.path.dirname(path), os.path.splitext(os.path.basename(path))[0]
+            if foto:
+                fd = os.path.join(folder, "Foto - " + stem)
+                os.makedirs(fd, exist_ok=True)
+                for i, p in enumerate(foto, 1):
+                    shutil.copy2(p, os.path.join(fd, "%02d%s" % (i, os.path.splitext(p)[1] or ".jpg")))
+            scan = os.path.join(verbali_foto_root(), uid, "scansione_firmata.pdf")
+            if os.path.isfile(scan):
+                shutil.copy2(scan, os.path.join(folder, stem + " - firmato.pdf"))
+        except OSError:
+            pass
+
+    def apri_cartella_persona(self, user=None):
+        """Dalla scheda persona: apre la cartella dei suoi verbali (se ce n'è più d'una, una per tipo, chiede quale)."""
+        user = user or self.selected_user()
+        if not user or VX is None:
+            return
+        trovate = VX.cartelle_persona(self.base_verbali(), user["nome"], user.get("matricola") or "")
+        if not trovate:
+            messagebox.showinfo(APP_NAME, "Per %s non c'è ancora nessuna cartella di verbali.\n\nSi crea da sola con "
+                                "il primo verbale (cartella: %s)." % (user["nome"], self.base_verbali()))
+            return
+        if len(trovate) == 1:
+            open_path(trovate[0])
+            return
+        menu = tk.Menu(self, tearoff=0)
+        for p in trovate:
+            menu.add_command(label=os.path.basename(os.path.dirname(p)), command=lambda q=p: open_path(q))
+        self._menu_cartelle = menu
+        try:
+            menu.tk_popup(self.winfo_pointerx(), self.winfo_pointery())
+        finally:
+            menu.grab_release()
+
+    def esegui_stampa(self, path, stampante):
+        try:
+            subprocess.Popen(VX.comando_stampa(path, stampante),
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except Exception as e:
+            messagebox.showerror(APP_NAME, "Non riesco a mandare in stampa:\n%s" % e)
+            return False
+        messagebox.showinfo(APP_NAME, "Mandato in stampa%s.\n\nSe non esce niente controlla che Word sia installato "
+                            "e la stampante accesa." % ((" su " + stampante) if stampante else ""))
+        return True
+
+    def stampa_verbale(self):
+        r = self.selected_verbale()
+        if not r or VX is None:
+            return
+        if not r["file"] or not os.path.isfile(r["file"]):
+            messagebox.showinfo(APP_NAME, "Il file Word non si trova più:\n%s\n\nRifallo con «Modifica e ricrea…»." % r["file"])
+            return
+        StampaDialog(self, r["file"], self.esegui_stampa)
+
+    def scansione_verbale(self, path=None):
+        """Il foglio firmato a mano: foto (o PDF) -> PDF in bianco e nero, collegato al verbale e messo nella sua cartella."""
+        r = self.selected_verbale()
+        if not r or VX is None:
+            return None
+        path = path or filedialog.askopenfilename(
+            parent=self, title="Scegli la foto o il PDF del foglio firmato",
+            filetypes=[("Foto o PDF", "*.jpg *.jpeg *.png *.pdf"), ("Tutti i file", "*.*")])
+        if not path:
+            return None
+        folder = os.path.join(verbali_foto_root(), r["uid"])
+        dest = os.path.join(folder, "scansione_firmata.pdf")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            if path.lower().endswith(".pdf"):
+                shutil.copyfile(path, dest)
+            else:
+                VX.foto_in_pdf(path, dest)
+            try:
+                dati = json.loads(r["dati"] or "{}")
+            except ValueError:
+                dati = {}
+            dati["_scansione"] = "scansione_firmata.pdf"
+            self.db.update_verbale(r["id"], r["data"], r["soggetto"], r["dettaglio"], dati, r["file"],
+                                   r["n_foto"], modificato=now_utc_iso())
+            if r["file"] and os.path.isdir(os.path.dirname(r["file"])):
+                stem = os.path.splitext(os.path.basename(r["file"]))[0]
+                shutil.copyfile(dest, os.path.join(os.path.dirname(r["file"]), stem + " - firmato.pdf"))
+        except Exception as e:
+            messagebox.showerror(APP_NAME, "Non sono riuscito a salvare la scansione:\n%s" % e)
+            return None
+        self.refresh_verbali()
+        messagebox.showinfo(APP_NAME, "Scansione salvata e collegata al verbale.%s" % (
+            "\nÈ anche nella cartella del Word." if r["file"] else ""))
+        return dest
+
+    def apri_scansione(self):
+        r = self.selected_verbale()
+        if not r:
+            return
+        p = os.path.join(verbali_foto_root(), r["uid"], "scansione_firmata.pdf")
+        if not os.path.isfile(p):
+            messagebox.showinfo(APP_NAME, "Questo verbale non ha ancora la scansione del foglio firmato.\n\n"
+                                "Usa «Scansione firmata…».")
+            return
+        open_path(p)
+
+    def ticket_del_verbale(self):
+        """Dal verbale all'intervento: il Registro filtrato sul suo ticket."""
+        r = self.selected_verbale()
+        if not r or VX is None:
+            return
+        try:
+            inc = VX.ticket_di(r["tipo"], json.loads(r["dati"] or "{}"))
+        except ValueError:
+            inc = ""
+        if not inc:
+            messagebox.showinfo(APP_NAME, "Questo verbale non ha un ticket collegato.\n\nPuoi scriverlo con «Modifica e ricrea…» "
+                                "(campo «Ticket collegato»).")
+            return
+        self.reset_filters()
+        self.var_f_ticket.set(re.sub(r"^[A-Za-z]+", "", inc))
+        self.nb.select(self.tab_reg)
+
+    def verbali_del_ticket(self):
+        """Dall'intervento ai verbali: l'elenco dei verbali filtrato sul suo ticket."""
+        r = self.selected_row()
+        if not r:
+            messagebox.showinfo(APP_NAME, "Seleziona prima un intervento dall'elenco.")
+            return
+        inc = VX.chiave_ticket(r["ticket"]) if VX is not None else ""
+        if not inc:
+            messagebox.showinfo(APP_NAME, "Questo intervento non ha un ticket (INC…).")
+            return
+        self.var_v_tipo.set("(Tutti)")
+        self.var_v_search.set(inc)
+        self.nb.select(self.tab_verb)
+
+    def verbale_dall_intervento(self, tipo):
+        """Dal Registro: nuovo verbale con la persona e il ticket dell'intervento già scritti."""
+        r = self.selected_row()
+        if not r:
+            messagebox.showinfo(APP_NAME, "Seleziona prima un intervento dall'elenco.")
+            return None
+        if not self.verbali_ready():
+            return None
+        inc = VX.chiave_ticket(r["ticket"]) if VX is not None else ""
+        nome, mat = r["utente"], (r["matricola"] or "")
+        if tipo == "trasferimento":
+            ini = {"assegnatario": nome, "contatti": r["telefono"] or "", "ticket": inc}
+        elif tipo == "presa_in_carico":
+            ini = {"utente": "%s (matricola %s)" % (nome, mat) if mat else nome, "inc": inc,
+                   "seriale": r["seriale_pc"] or ""}
+        elif tipo == "assegnazione":
+            ini = {"utente": nome, "matricola": mat, "ticket": inc}
+        else:
+            ini = {"ticket": inc}
+        self.new_verbale(tipo, ini)
+        return ini
+
+    def crea_word_da_modello(self, template, nome, data_it, ticket="", extra=None, cartella_tipo="Altri documenti",
+                             dotazione=None):
+        """Compila un tuo modello Word per una persona e lo salva nella sua cartella. True se riuscito."""
+        u = self.users_by_key.get(key_name(nome))
+        user = dict(u) if u else {"nome": nome}
+        dot = dotazione if dotazione is not None else dotazione_text(user.get("dotazione"), sep="\n")
+        valori = VX.valori_persona(user, self.settings, data_it, ticket, dot)
+        valori.update({k: v for k, v in (extra or {}).items()})
+        cart = os.path.join(self.base_verbali(), VX.pulisci_nome(cartella_tipo),
+                            VX.nome_cartella_persona(user.get("nome") or nome, user.get("matricola") or ""))
+        stem = os.path.splitext(os.path.basename(template))[0]
+        dest = unique_path(cart, VX.pulisci_nome("%s - %s - %s" % (stem, user.get("nome") or nome, data_it.replace("/", "-"))), ".docx")
+        try:
+            vuoti = VX.compila_modello(template, dest, valori)
+        except Exception as e:
+            messagebox.showerror(APP_NAME, "Non sono riuscito a creare il Word:\n%s" % e)
+            return False
+        msg = "Creato:\n%s" % dest
+        if vuoti:
+            msg += "\n\nSono rimasti da compilare a mano: %s." % ", ".join(vuoti)
+        if messagebox.askyesno(APP_NAME, msg + "\n\nLo apro ora?"):
+            open_path(dest)
+        return True
+
+    def verbale_da_modello_word(self, modello=None):
+        if VX is None or not self.verbali_ready():
+            return None
+        return ModelloWordDialog(self, self.crea_word_da_modello, modello)
+
+    def word_restituzione(self, nome, data_it=None, note="", dotazione=None):
+        """Dalla checklist di cessazione: il Word di restituzione apparati (il tuo modello se lo hai sostituito)."""
+        if VX is None:
+            return False
+        cartella = VX.cartella_modelli_tuoi(data_dir())
+        VX.prepara_cartella_modelli(cartella)
+        return self.crea_word_da_modello(os.path.join(cartella, VX.NOME_RESTITUZIONE), nome,
+                                         data_it or fmt_date(date.today()), "", {"NOTE": note},
+                                         "Restituzione apparati", dotazione)
 
     def _drop_files(self, files, folder):
         for f in files:
@@ -14505,6 +15155,10 @@ class App(tk.Tk):
         r = self.selected_verbale()
         if not r or not self.verbali_ready():
             return
+        self.modifica_verbale_riga(r)
+
+    def modifica_verbale_riga(self, r):
+        """Apre il modulo di un verbale già nell'elenco per correggerlo e rifare il Word."""
         try:
             ini = json.loads(r["dati"] or "{}")
         except ValueError:
@@ -14788,6 +15442,10 @@ class App(tk.Tk):
             self.after_toner_change()
         if res["bolle_nuove"] or res["bolle_aggiornate"]:
             self.refresh_scorta()
+        rg = res.get("registri") or {}
+        if rg.get("nuovi") or rg.get("aggiornati") or rg.get("gia_presenti"):
+            lines.append("Liste (trasferte, banco di lavoro, rubrica…): nuove %d, aggiornate %d, già presenti %d"
+                         % (rg.get("nuovi", 0), rg.get("aggiornati", 0), rg.get("gia_presenti", 0)))
         lines.extend(rap_righe)
         messagebox.showinfo(APP_NAME, "Importazione completata.\n\n" + "\n".join(lines))
         self.after(300, lambda: self.offer_merge_after(prima))

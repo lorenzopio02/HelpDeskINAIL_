@@ -1,7 +1,54 @@
 HELP DESK INAIL - PC + app per iPhone
 =====================================
 
-NOVITA' DI QUESTA VERSIONE (VERSIONE 2: TICKET)
+NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI E TANTE LISTE)
+ - TUTTO IN UN'UNICA VERSIONE: PC e telefono hanno le stesse funzioni nuove e si scambiano tutto con il solito file.
+   Nel PC c'e' il nuovo menu "Aiuto" (Come si usa / Novita'); nel telefono: Altro > "Aiuto: come si usa", con
+   guide passo-passo e 4 brevi video fatti con le schermate vere del telefono.
+ - VERBALI:
+   * NIENTE DOPPIONI: se fai due volte lo stesso verbale (stesso tipo, stessa persona, stesso dettaglio, stesso
+     giorno) l'app te lo dice prima di crearne un altro. Il numero INC e le parole tra parentesi non contano.
+   * VERBALE <-> TICKET: nel verbale scrivi il numero INC (nella presa in carico c'e' gia' il campo "INC"). Compare
+     nell'elenco, si cerca, e dal verbale vai all'intervento del ticket (PC: "Vai all'intervento del ticket";
+     telefono: "Interventi di questo ticket") e dall'intervento ai suoi verbali.
+   * CARTELLE IN ORDINE (PC): cartella "Verbali Help Desk INAIL", dentro una cartella per ogni tipo di verbale e
+     dentro una per ogni persona ("Cognome Nome - matricola"). Il Word e le foto finiscono li'. "Apri la cartella"
+     nella scheda della persona apre la sua cartella.
+   * STAMPA DAL PC: "Stampa..." nella scheda Verbali, con la scelta della stampante.
+   * CONDIVIDI DAL TELEFONO: "Condividi" manda il verbale per mail, AirDrop, WhatsApp...
+   * FOGLIO FIRMATO SU CARTA: PC "Scansione firmata..." e telefono "Scatta il foglio": l'app raddrizza il foglio,
+     lo rende in bianco e nero e lo mette in un PDF nella cartella della persona, collegato al verbale.
+   * MODELLI WORD TUOI: si creano e si cambiano SOLO dal PC ("Da un mio modello Word...", "Modelli Word"). Dal
+     telefono non si possono creare: ci sono solo i verbali gia' pronti.
+ - STAMPANTI:
+   * GIRO DELLE STAMPANTI (telefono: Altro > Giro delle stampanti; PC: Strumenti > Giro delle stampanti): per ogni
+     stampante tocchi com'e' (tutto a posto, toner, carta, errore). Con l'errore scrivi quale e aggiungi una foto.
+     Il numero di serie si legge con la fotocamera e la stampante giusta si apre da sola. Se apri il ticket su
+     ServiceNow tocchi "Ho aperto il ticket" e scrivi SOLO il numero INC: data e ora le mette l'app e la stampante
+     prende il bollino rosso. Non c'e' nessun pulsante "chiama il tecnico".
+   * CONTATORE PAGINE AL CAMBIO TONER: quando registri un cambio scrivi il contatore della stampante (facoltativo).
+     Con due letture l'app calcola la resa del toner (quante pagine ha fatto) e dice su quale contatore servira'
+     il prossimo cambio. E' una stima e si basa solo su numeri interi. Viaggia tra PC e telefono.
+ - LISTE NUOVE (PC: menu Strumenti; telefono: Altro): trasferte e appuntamenti (anche l'importo speso per il
+   rimborso, PDF del mese, file calendario .ics), banco di lavoro PC e cellulari (a "Consegnato" propone il
+   verbale), checklist nuovo arrivo e cessazione (voci modificabili), magazzino piccoli materiali (ogni consegna
+   scala la scorta), rubrica per sede, linee e SIM, sale riunioni, apparati di rete e proiettori (switch, access
+   point, UPS: con numero di serie e stato colorato) e prese di rete / porte dello switch.
+ - TROVA SULLA PIANTA (PC: Strumenti; telefono: Altro): scrivi il cognome, vedi piano, stanza e postazione e la
+   stanza si accende sulla pianta (serve la foto della pianta del piano con la stanza segnata).
+ - FOTO CON FRECCE E FOTO PER SERVICENOW (PC e telefono): disegni frecce, cerchi, rettangoli, scritte sopra una
+   foto; le foto per un ticket escono ridotte e rinominate INC0012345_1.jpg, INC0012345_2.jpg...
+ - LETTORE DI CODICI A BARRE USB (PC): per il programma e' una tastiera che scrive il codice e preme Invio. Nelle
+   schede delle persone, delle stampanti e delle liste Invio porta alla casella dopo (non salva per sbaglio).
+ - COSA NON HO POTUTO PROVARE: tutto e' stato provato con dati inventati e con programmi che simulano il PC e
+   Chrome in formato iPhone. NON ho potuto provare su un Windows vero, su un iPhone vero, con stampanti vere, con la
+   fotocamera vera, con un lettore barcode vero e con il tuo ServiceNow. Le schermate del PC nelle immagini sono
+   disegni di anteprima, non fotografie. Prova prima con pochi dati e dimmi cosa non va.
+ - PER I PROGRAMMATORI DI DOMANI: nuovi file registri.py/registri_ui.py (liste), verbali_extra.py (doppioni, cartelle,
+   scansione), contatore.py (contatore pagine) sul PC e registri.js, registri_ui.js, giro.js, trova.js, aiuto.js,
+   foto.js, scansione.js, contatore.js sul telefono: le regole sono le STESSE e dei test le confrontano.
+
+NOVITA' DELLA VERSIONE 2 (TICKET)
  - SCHEDA DA 10 SECONDI (PC e telefono): sotto "Per cosa mi hanno chiamato" e "Come ho risolto" ci sono i
    pulsanti con le frasi piu' comuni (Password, Stampante, PC lento... / Riavvio, Spooler, Driver...):
    un tocco e la frase viene scritta, senza ripetere quello che c'e' gia'. Sopra, "Ultimi:" = le ultime

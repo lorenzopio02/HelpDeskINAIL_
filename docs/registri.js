@@ -1,0 +1,408 @@
+/* Registri: il motore comune delle liste della versione 3 (trasferte, banco di lavoro, checklist, rubrica,
+   linee e SIM, sale riunioni, apparati di rete, prese, magazzino, giro stampanti).
+   Stesse regole del programma del PC (registri.py): il test v3/parity_registri.py le confronta su molti esempi.
+   Lo schema qui sotto viene scritto dal PC-file registri.py (v3/sync_schema.py): non va cambiato a mano. */
+(function () {
+  "use strict";
+  /*SCHEMA_BEGIN*/
+  const SCHEMA = {"trasferta": {"titolo": "Trasferte e appuntamenti", "una": "voce", "icona": "🚗", "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Trasferta", "Appuntamento"], "default": "Trasferta"}, {"k": "data", "l": "Data", "t": "d", "r": 1, "default": "oggi"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "luogo", "l": "Luogo / indirizzo", "t": "t"}, {"k": "partenza", "l": "Partenza (ora)", "t": "o", "ab": "Partenza"}, {"k": "arrivo", "l": "Rientro (ora)", "t": "o", "ab": "Rientro"}, {"k": "km", "l": "Km percorsi", "t": "n", "ab": "Km"}, {"k": "speso", "l": "Importo speso per il rimborso (€)", "t": "e", "ab": "Speso"}, {"k": "motivo", "l": "Motivo", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "scontrino", "l": "Foto dello scontrino (facoltativa)", "t": "f", "max": 3}], "titolo_voce": ["data", "sede", "luogo"], "sotto_voce": ["motivo"], "colonne": ["data", "tipo", "sede", "partenza", "arrivo", "km", "speso", "motivo"], "ordina": [["data", "desc"], ["partenza", "desc"]], "filtri": ["tipo", "sede"], "persone": false}, "banco": {"titolo": "Banco di lavoro (PC e cellulari)", "una": "apparato", "icona": "🛠", "campi": [{"k": "tipo", "l": "Che cos'è", "t": "s", "opz": ["PC", "Cellulare", "Altro"], "default": "PC"}, {"k": "modello", "l": "Modello", "t": "t"}, {"k": "seriale", "l": "Seriale / IMEI", "t": "t"}, {"k": "persona", "l": "Per chi è", "t": "p"}, {"k": "stato", "l": "Stato", "t": "s", "opz": ["Da configurare", "In corso", "Pronto", "Consegnato"], "default": "Da configurare"}, {"k": "data_in", "l": "Arrivato il", "t": "d", "default": "oggi"}, {"k": "data_fine", "l": "Consegnato il", "t": "d"}, {"k": "ticket", "l": "Ticket (INC…)", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "storico", "l": "Cosa è successo", "t": "g"}], "titolo_voce": ["persona", "modello"], "sotto_voce": ["tipo", "seriale"], "colonne": ["persona", "tipo", "modello", "seriale", "stato", "data_in"], "ordina": [["@stato_banco", "asc"], ["persona", "asc"], ["modello", "asc"]], "filtri": ["stato", "tipo"], "persone": true}, "checklist": {"titolo": "Checklist nuovo arrivo / cessazione", "una": "checklist", "icona": "☑", "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Nuovo arrivo", "Cessazione"], "default": "Nuovo arrivo"}, {"k": "persona", "l": "Persona", "t": "p", "r": 1}, {"k": "data", "l": "Data", "t": "d", "default": "oggi"}, {"k": "voci", "l": "Da fare", "t": "c"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["persona"], "sotto_voce": ["tipo", "data"], "colonne": ["persona", "tipo", "data", "@avanzamento"], "ordina": [["persona", "asc"], ["data", "desc"]], "filtri": ["tipo"], "persone": true}, "rubrica": {"titolo": "Rubrica per sede", "una": "contatto", "icona": "📒", "campi": [{"k": "nome", "l": "Nome", "t": "t", "r": 1}, {"k": "ruolo", "l": "Chi è", "t": "s", "opz": ["Tecnico Konica", "Referente locale", "Assistenza", "Fornitore", "Altro"], "default": "Referente locale"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "telefono", "l": "Telefono", "t": "tel"}, {"k": "cellulare", "l": "Cellulare", "t": "tel"}, {"k": "email", "l": "Email", "t": "mail"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["nome"], "sotto_voce": ["ruolo", "sede"], "colonne": ["nome", "ruolo", "sede", "telefono", "cellulare", "email"], "ordina": [["nome", "asc"]], "filtri": ["sede", "ruolo"], "persone": true}, "linea": {"titolo": "Linee e SIM", "una": "linea", "icona": "📶", "campi": [{"k": "numero", "l": "Numero di telefono", "t": "tel", "r": 1}, {"k": "operatore", "l": "Operatore", "t": "t"}, {"k": "sim", "l": "SIM (numero seriale)", "t": "t"}, {"k": "persona", "l": "Di chi è", "t": "p"}, {"k": "apparecchio", "l": "Su quale apparecchio", "t": "t"}, {"k": "imei", "l": "IMEI", "t": "t"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "stato", "l": "Stato", "t": "s", "opz": ["Attiva", "Sospesa", "Cessata"], "default": "Attiva"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["numero", "persona"], "sotto_voce": ["operatore", "sede"], "colonne": ["numero", "persona", "operatore", "sim", "apparecchio", "sede", "stato"], "ordina": [["persona", "asc"], ["numero", "asc"]], "filtri": ["sede", "stato", "@senza_apparecchio"], "persone": true}, "sala": {"titolo": "Sale riunioni", "una": "sala", "icona": "🎦", "campi": [{"k": "nome", "l": "Nome della sala", "t": "t", "r": 1}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "piano", "l": "Piano", "t": "t"}, {"k": "capienza", "l": "Posti", "t": "i"}, {"k": "dotazione", "l": "Cosa c'è (schermo, videocamera, microfoni…)", "t": "a"}, {"k": "accensione", "l": "Come si accende tutto", "t": "a"}, {"k": "problemi", "l": "Problemi avuti", "t": "g"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["nome"], "sotto_voce": ["sede", "piano"], "colonne": ["nome", "sede", "piano", "capienza", "@problemi"], "ordina": [["sede", "asc"], ["nome", "asc"]], "filtri": ["sede"], "persone": false}, "rete": {"titolo": "Apparati di rete e proiettori", "una": "apparato", "icona": "📡", "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Switch", "Access point", "UPS", "Proiettore", "Altro"], "default": "Switch"}, {"k": "nome", "l": "Nome / etichetta", "t": "t", "r": 1}, {"k": "modello", "l": "Modello", "t": "t"}, {"k": "seriale", "l": "Numero di serie", "t": "t"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "piano", "l": "Piano", "t": "t"}, {"k": "stanza", "l": "Stanza", "t": "t"}, {"k": "ip", "l": "Indirizzo IP", "t": "t"}, {"k": "stato", "l": "Stato", "t": "s", "opz": ["Funziona", "Da controllare", "Guasto"], "default": "Funziona"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "foto", "l": "Foto", "t": "f", "max": 3}], "titolo_voce": ["nome"], "sotto_voce": ["tipo", "sede", "piano", "stanza"], "colonne": ["nome", "tipo", "modello", "seriale", "sede", "piano", "stanza", "stato"], "ordina": [["sede", "asc"], ["tipo", "asc"], ["nome", "asc"]], "filtri": ["tipo", "sede", "stato"], "persone": false}, "presa": {"titolo": "Prese di rete e porte dello switch", "una": "presa", "icona": "🔌", "campi": [{"k": "sede", "l": "Sede", "t": "sede"}, {"k": "stanza", "l": "Stanza", "t": "t", "r": 1}, {"k": "presa", "l": "Presa (numero scritto sulla placca)", "t": "t", "r": 1}, {"k": "switch", "l": "Switch / armadio", "t": "t"}, {"k": "porta", "l": "Porta dello switch", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["stanza", "presa"], "sotto_voce": ["switch", "porta"], "colonne": ["sede", "stanza", "presa", "switch", "porta", "note"], "ordina": [["sede", "asc"], ["@stanza_naturale", "asc"], ["@presa_naturale", "asc"]], "filtri": ["sede"], "persone": false}, "materiale": {"titolo": "Magazzino piccoli materiali", "una": "materiale", "icona": "📦", "campi": [{"k": "nome", "l": "Materiale", "t": "t", "r": 1}, {"k": "categoria", "l": "Tipo (mouse, tastiera, cavo…)", "t": "t"}, {"k": "quantita", "l": "Quanti ce ne sono", "t": "i", "default": "0"}, {"k": "soglia", "l": "Avvisami quando ne restano", "t": "i", "default": "1"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "movimenti", "l": "Entrate e consegne", "t": "g"}], "titolo_voce": ["nome"], "sotto_voce": ["categoria"], "colonne": ["nome", "categoria", "quantita", "soglia", "@scorta"], "ordina": [["categoria", "asc"], ["nome", "asc"]], "filtri": ["@sotto_soglia"], "persone": false}, "giro": {"titolo": "Giro delle stampanti", "una": "controllo", "icona": "🖨", "nascosta": true, "campi": [{"k": "stampante", "l": "Stampante (uid)", "t": "t", "r": 1}, {"k": "quando", "l": "Quando (aaaa-mm-gg hh:mm)", "t": "t"}, {"k": "stato", "l": "Com'è", "t": "s", "opz": ["OK", "Toner basso", "Carta", "Errore", "Altro"], "default": "OK"}, {"k": "errore", "l": "Che errore dà", "t": "a"}, {"k": "foto", "l": "Foto", "t": "f", "max": 3}, {"k": "ticket", "l": "Ticket aperto (INC…)", "t": "t"}, {"k": "ticket_ora", "l": "Ticket aperto il (aaaa-mm-gg hh:mm)", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["stato"], "sotto_voce": ["errore"], "colonne": ["quando", "stato", "errore", "ticket"], "ordina": [["quando", "desc"]], "filtri": [], "persone": false}, "modello_cl": {"titolo": "Modello checklist", "una": "modello", "icona": "☑", "nascosta": true, "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Nuovo arrivo", "Cessazione"], "default": "Nuovo arrivo"}, {"k": "voci", "l": "Voci", "t": "c"}], "titolo_voce": ["tipo"], "sotto_voce": [], "colonne": ["tipo"], "ordina": [["tipo", "asc"]], "filtri": [], "persone": false}};
+  const COLL_ORDINE = ["trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale"];
+  const STATI_BANCO = ["Da configurare", "In corso", "Pronto", "Consegnato"], STATI_GIRO = ["OK", "Toner basso", "Carta", "Errore", "Altro"], STATI_RETE = ["Funziona", "Da controllare", "Guasto"], VOCI_ARRIVO = ["Account e posta creati", "PC configurato", "PC consegnato con verbale firmato", "Cellulare e SIM consegnati con verbale", "Monitor, tastiera e mouse consegnati", "Accessi e permessi richiesti", "Stampante installata", "Telefono Teams attivo", "Postazione e stanza segnate nella scheda", "Persona avvisata dei contatti dell'help desk"], VOCI_CESSAZIONE = ["PC ritirato", "Cellulare e SIM ritirati", "Cuffie e accessori ritirati", "Verbale di restituzione compilato e firmato", "Account e accessi disattivati", "Posta e documenti salvati", "Postazione liberata", "Inventario aggiornato"], MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+  /*SCHEMA_END*/
+  const MAX_FOTO_DATA = 700000;
+
+  /* ---------------- pulizia dei valori ---------------- */
+  const unaRiga = (t, n) => String(t == null ? "" : t).split(/\s+/).filter(Boolean).join(" ").slice(0, n == null ? 120 : n);
+  function testoLungo(t, n) {
+    const s = String(t == null ? "" : t).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    const righe = s.split("\n").map(r => r.split(/\s+/).filter(Boolean).join(" "));
+    while (righe.length && !righe[0]) righe.shift();
+    while (righe.length && !righe[righe.length - 1]) righe.pop();
+    const out = [];
+    for (const r of righe) if (r || (out.length && out[out.length - 1])) out.push(r);
+    return out.join("\n").slice(0, n == null ? 2000 : n);
+  }
+  const p2 = n => String(n).padStart(2, "0"), p4 = n => String(n).padStart(4, "0");
+  function validaData(a, m, g) {
+    if (!(m >= 1 && m <= 12 && g >= 1 && g <= 31 && a >= 1900 && a <= 2200)) return "";
+    const giorni = [31, (a % 4 === 0 && (a % 100 !== 0 || a % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (g > giorni[m - 1]) return "";
+    return `${p4(a)}-${p2(m)}-${p2(g)}`;
+  }
+  function puliscData(t) {
+    const s = unaRiga(t, 40);
+    if (!s) return "";
+    let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T].*)?$/.exec(s);
+    if (m) return validaData(+m[1], +m[2], +m[3]);
+    m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/.exec(s);
+    if (!m) return "";
+    let a = +m[3];
+    if (m[3].length === 2) a = a >= 69 ? 1900 + a : 2000 + a;
+    return validaData(a, +m[2], +m[1]);
+  }
+  function dataIt(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || "");
+  }
+  function puliscOra(t) {
+    const s = unaRiga(t, 20);
+    if (!s) return "";
+    const m = /^(\d{1,2})[:.,hH](\d{2})$/.exec(s) || /^(\d{1,2})(\d{2})$/.exec(s);
+    if (!m) return "";
+    const h = +m[1], mi = +m[2];
+    return h <= 23 && mi <= 59 ? `${p2(h)}:${p2(mi)}` : "";
+  }
+  function centesimi(t) {
+    let s = unaRiga(t, 40).split("€").join("").split(" ").join("");
+    if (!s) return null;
+    if (s.includes(",")) s = s.split(".").join("").replace(",", ".");
+    else if (s.split(".").length - 1 > 1) s = s.split(".").join("");
+    const m = /^(\d{1,9})(?:\.(\d+))?$/.exec(s);
+    if (!m) return null;
+    const dec = m[2] || "";
+    let c = parseInt((dec + "00").slice(0, 2), 10);
+    if (dec.length > 2 && dec[2] >= "5") c += 1;
+    return parseInt(m[1], 10) * 100 + c;
+  }
+  const fl = (a, b) => Math.floor(a / b);
+  function puliscEuro(t) { const c = centesimi(t); return c === null ? "" : `${fl(c, 100)}.${p2(c % 100)}`; }
+  function puliscNum(t) {
+    const c = centesimi(t); if (c === null) return "";
+    let s = `${fl(c, 100)}.${p2(c % 100)}`;
+    s = s.replace(/0+$/, "").replace(/\.$/, "");
+    return s;
+  }
+  function puliscInt(t) { const s = unaRiga(t, 20); return /^-?\d{1,7}$/.test(s) ? String(parseInt(s, 10)) : ""; }
+  function numIt(t, euro) {
+    const c = centesimi(t); if (c === null) return "";
+    if (euro) return `${fl(c, 100)},${p2(c % 100)} €`;
+    let s = `${fl(c, 100)},${p2(c % 100)}`;
+    s = s.replace(/0+$/, "").replace(/,$/, "");
+    return s;
+  }
+  const puliscTel = t => unaRiga(unaRiga(t, 40).replace(/[^0-9+ ()\/.\-]/g, ""), 30);
+  const MAIL_RE = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/;
+  const puliscMail = t => { const s = unaRiga(t, 120).toLowerCase(); return MAIL_RE.test(s) ? s : ""; };
+  function puliscChecks(v) {
+    const out = [];
+    if (Array.isArray(v)) for (const x of v) {
+      if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+      const t = unaRiga(x.t, 120);
+      if (t) out.push({ t, ok: [1, true, "1", "true"].includes(x.ok) ? 1 : 0 });
+      if (out.length >= 40) break;
+    }
+    return out;
+  }
+  function puliscLog(v) {
+    const out = [];
+    if (Array.isArray(v)) for (const x of v) {
+      if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+      const t = unaRiga(x.t, 300); let d = unaRiga(x.d, 20);
+      if (!/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/.test(d)) d = "";
+      if (t) out.push({ d, t });
+      if (out.length >= 200) break;
+    }
+    return out;
+  }
+  function puliscFoto(v, massimo) {
+    const out = [];
+    if (Array.isArray(v)) for (const x of v) {
+      if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+      const data = String(x.data == null ? "" : x.data);
+      if (!data.startsWith("data:image/") || !data.includes(",") || data.length > MAX_FOTO_DATA) continue;
+      const nome = unaRiga(x.nome, 60).replace(/[^A-Za-z0-9._\- ]/g, "_") || "foto.jpg";
+      out.push({ nome, data });
+      if (out.length >= (massimo || 3)) break;
+    }
+    return out;
+  }
+  function puliscCampo(c, v) {
+    const t = c.t;
+    if (t === "t" || t === "p" || t === "sede") return unaRiga(v, t !== "t" ? 80 : 120);
+    if (t === "a") return testoLungo(v);
+    if (t === "d") return puliscData(v);
+    if (t === "o") return puliscOra(v);
+    if (t === "n") return puliscNum(v);
+    if (t === "e") return puliscEuro(v);
+    if (t === "i") return puliscInt(v);
+    if (t === "s") { const s = unaRiga(v, 60); return c.opz.includes(s) ? s : (c.default || ""); }
+    if (t === "tel") return puliscTel(v);
+    if (t === "mail") return puliscMail(v);
+    if (t === "b") return [1, true, "1", "true", "Sì", "si"].includes(v) ? 1 : 0;
+    if (t === "c") return puliscChecks(v);
+    if (t === "g") return puliscLog(v);
+    if (t === "f") return puliscFoto(v, c.max || 3);
+    return unaRiga(v, 120);
+  }
+  function puliscRecord(coll, dati, oggi) {
+    const sch = SCHEMA[coll], d = dati && typeof dati === "object" && !Array.isArray(dati) ? dati : {}, out = {};
+    for (const c of sch.campi) {
+      let v = puliscCampo(c, d[c.k]);
+      const vuoto = v === "" || (Array.isArray(v) && !v.length) || v === 0;
+      if (vuoto && !(c.k in d) && c.default) v = c.default === "oggi" ? (oggi || "") : c.default;
+      out[c.k] = v;
+    }
+    return out;
+  }
+  function valida(coll, dati) {
+    const err = [];
+    for (const c of SCHEMA[coll].campi) if (c.r && !dati[c.k]) err.push(`Manca: ${c.l.split(" (")[0]}.`);
+    if (coll === "trasferta" && dati.partenza && dati.arrivo && dati.arrivo < dati.partenza) err.push("L'ora di rientro è prima di quella di partenza.");
+    return err;
+  }
+
+  /* ---------------- come si mostrano le righe ---------------- */
+  function checksProgresso(voci) { voci = voci || []; return [voci.filter(x => x.ok).length, voci.length]; }
+  function mostra(coll, k, d) {
+    const c = SCHEMA[coll].campi.find(x => x.k === k), v = d[k];
+    if (!c) return "";
+    const t = c.t;
+    if (t === "d") return dataIt(v);
+    if (t === "e") return v !== "" && v != null ? numIt(v, true) : "";
+    if (t === "n") return v !== "" && v != null ? numIt(v) : "";
+    if (t === "b") return v ? "Sì" : "No";
+    if (t === "c") { const [f, tot] = checksProgresso(v); return tot ? `${f}/${tot}` : ""; }
+    if (t === "g") return v && v.length ? String(v.length) : "";
+    if (t === "f") return v && v.length ? `${v.length} foto` : "";
+    return String(v == null ? "" : v);
+  }
+  const unisci = (coll, chiavi, d) => chiavi.map(k => mostra(coll, k, d)).filter(x => x).join(" · ");
+  const titolo = (coll, d) => unisci(coll, SCHEMA[coll].titolo_voce, d) || (SCHEMA[coll].una.charAt(0).toUpperCase() + SCHEMA[coll].una.slice(1));
+  const sotto = (coll, d) => unisci(coll, SCHEMA[coll].sotto_voce, d);
+  function scortaBassa(d) {
+    const q = String(d.quantita || "0"), s = String(d.soglia || "0");
+    if (!/^-?\d+$/.test(q) || !/^-?\d+$/.test(s)) return false;
+    return parseInt(q, 10) <= parseInt(s, 10);
+  }
+  function cella(coll, k, d) {
+    if (k === "@avanzamento") { const [f, tot] = checksProgresso(d.voci); return tot ? `${f} di ${tot}` : ""; }
+    if (k === "@problemi") return d.problemi && d.problemi.length ? String(d.problemi.length) : "";
+    if (k === "@scorta") return scortaBassa(d) ? "Sotto soglia" : "Ok";
+    return mostra(coll, k, d);
+  }
+  function etichettaColonna(coll, k) {
+    if (k === "@avanzamento") return "Fatto";
+    if (k === "@problemi") return "Problemi";
+    if (k === "@scorta") return "Scorta";
+    const c = SCHEMA[coll].campi.find(x => x.k === k);
+    return c ? (c.ab || c.l.split(" (")[0]) : k;
+  }
+  function testoRicerca(coll, d) {
+    const parti = [];
+    for (const c of SCHEMA[coll].campi) {
+      const v = d[c.k], t = c.t;
+      if (t === "c" || t === "g") parti.push(...(v || []).map(x => x.t));
+      else if (t === "f") continue;
+      else if (t === "d") { parti.push(dataIt(v)); parti.push(String(v == null ? "" : v)); }
+      else parti.push(String(v == null ? "" : v));
+    }
+    return parti.filter(p => p).join(" ").toLowerCase();
+  }
+  function corrisponde(coll, d, cerca) {
+    const testo = testoRicerca(coll, d);
+    return String(cerca == null ? "" : cerca).toLowerCase().split(/\s+/).filter(Boolean).every(t => testo.includes(t));
+  }
+
+  /* ---------------- ordine ---------------- */
+  function chiaveNaturale(s) {
+    const out = [];
+    for (const p of String(s == null ? "" : s).toLowerCase().split(/(\d+)/)) {
+      if (p === "") continue;
+      out.push(/^\d+$/.test(p) ? [0, parseInt(p, 10), ""] : [1, 0, p]);
+    }
+    return out;
+  }
+  function chiaveCampo(coll, d, k) {
+    if (k === "@stato_banco") return [STATI_BANCO.includes(d.stato) ? STATI_BANCO.indexOf(d.stato) : 9];
+    if (k === "@stanza_naturale") return chiaveNaturale(d.stanza);
+    if (k === "@presa_naturale") return chiaveNaturale(d.presa);
+    const v = d[k];
+    return typeof v === "string" ? [v.toLowerCase()] : [String(v)];
+  }
+  function cmp(a, b) {
+    if (Array.isArray(a) && Array.isArray(b)) {
+      const n = Math.min(a.length, b.length);
+      for (let i = 0; i < n; i++) { const r = cmp(a[i], b[i]); if (r) return r; }
+      return a.length - b.length;
+    }
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+  function ordina(coll, righe) {
+    let out = righe.slice();
+    for (const [k, verso] of SCHEMA[coll].ordina.slice().reverse())
+      out = out.map((r, i) => [r, i]).sort((x, y) => (cmp(chiaveCampo(coll, x[0].dati, k), chiaveCampo(coll, y[0].dati, k)) * (verso === "desc" ? -1 : 1)) || (x[1] - y[1])).map(x => x[0]);
+    return out;
+  }
+
+  /* ---------------- calcoli specifici ---------------- */
+  function vociDaModello(tipo, modelli) {
+    for (const m of modelli || []) if (m.tipo === tipo && m.voci && m.voci.length) return m.voci.map(x => ({ t: x.t, ok: 0 }));
+    return (tipo === "Nuovo arrivo" ? VOCI_ARRIVO : VOCI_CESSAZIONE).map(t => ({ t, ok: 0 }));
+  }
+  function matSposta(d, delta, chi, adesso, nota) {
+    const q = parseInt(d.quantita || "0", 10) || 0, nuovo = q + delta;
+    if (nuovo < 0) throw new Error(`Ne restano solo ${q}.`);
+    const out = Object.assign({}, d);
+    out.quantita = String(nuovo);
+    const verso = delta > 0 ? `Carico +${delta}` : `Consegna ${delta}`;
+    const riga = verso + (chi ? " · " + unaRiga(chi, 80) : "") + (nota ? " · " + unaRiga(nota, 100) : "");
+    out.movimenti = (d.movimenti || []).concat([{ d: adesso, t: riga }]);
+    return out;
+  }
+  const bancoProssimo = stato => STATI_BANCO.includes(stato) ? STATI_BANCO[Math.min(STATI_BANCO.indexOf(stato) + 1, STATI_BANCO.length - 1)] : STATI_BANCO[0];
+  function bancoImposta(d, nuovo, adesso) {
+    if (!STATI_BANCO.includes(nuovo) || nuovo === d.stato) return d;
+    const out = Object.assign({}, d);
+    out.stato = nuovo;
+    out.storico = (d.storico || []).concat([{ d: adesso, t: `${d.stato || "—"} → ${nuovo}` }]);
+    if (nuovo === "Consegnato" && !out.data_fine) out.data_fine = adesso.slice(0, 10);
+    if (nuovo !== "Consegnato") out.data_fine = "";
+    return out;
+  }
+  const logAggiungi = (lista, testo, adesso) => { const t = unaRiga(testo, 300); return (lista || []).concat(t ? [{ d: adesso, t }] : []); };
+  const senzaApparecchio = d => !(d.apparecchio || d.imei);
+  function trasferteMese(righe, anno, mese) {
+    const pref = `${p4(anno)}-${p2(mese)}-`;
+    const voci = righe.filter(r => (r.dati.data || "").startsWith(pref));
+    voci.sort((a, b) => cmp([a.dati.data, a.dati.partenza || ""], [b.dati.data, b.dati.partenza || ""]));
+    let km10 = 0, cent = 0, n = 0;
+    for (const r of voci) {
+      const d = r.dati;
+      if ((d.tipo || "Trasferta") === "Trasferta") n++;
+      const c = centesimi(d.km); if (c !== null) km10 += fl(c + 5, 10);
+      const s = centesimi(d.speso); if (s !== null) cent += s;
+    }
+    return { voci, tot: { n, km10, cent } };
+  }
+  const kmTesto = km10 => km10 % 10 ? `${fl(km10, 10)},${km10 % 10}` : String(fl(km10, 10));
+  const euroTesto = cent => `${fl(cent, 100)},${p2(cent % 100)} €`;
+  function trasferteRiepilogo(righe) {
+    let km10 = 0, cent = 0, n = 0;
+    for (const r of righe) {
+      const d = r.dati;
+      if ((d.tipo || "Trasferta") === "Trasferta") n++;
+      const c = centesimi(d.km); if (c !== null) km10 += fl(c + 5, 10);
+      const s = centesimi(d.speso); if (s !== null) cent += s;
+    }
+    return `${n} ${n === 1 ? "trasferta" : "trasferte"} · ${kmTesto(km10)} km · ${euroTesto(cent)}`;
+  }
+  function riepilogo(coll, righe) {
+    const n = righe.length, conta = f => righe.filter(f).length;
+    if (coll === "trasferta") return trasferteRiepilogo(righe);
+    if (coll === "banco") return STATI_BANCO.map(s => [conta(r => r.dati.stato === s), s]).filter(x => x[0]).map(x => `${x[0]} ${x[1].toLowerCase()}`).join(" · ") || "Nessun apparato";
+    if (coll === "checklist") return `${n} checklist, ${conta(r => { const [f, t] = checksProgresso(r.dati.voci); return f < t; })} da finire`;
+    if (coll === "materiale") { const b = conta(r => scortaBassa(r.dati)); return b ? `${n} materiali, ${b} sotto soglia` : `${n} materiali`; }
+    if (coll === "linea") return `${n} linee, ${conta(r => senzaApparecchio(r.dati))} senza apparecchio`;
+    if (coll === "rete") {
+      const g = conta(r => r.dati.stato === "Guasto"), c = conta(r => r.dati.stato === "Da controllare");
+      return `${n} apparati` + (g ? ` · ${g} guasti` : "") + (c ? ` · ${c} da controllare` : "");
+    }
+    return `${n} voci`;
+  }
+  function filtra(coll, righe, filtri) {
+    return righe.filter(r => {
+      const d = r.dati; let ok = true;
+      for (const [k, v] of Object.entries(filtri || {})) {
+        if (!v) continue;
+        if (k === "@sotto_soglia") ok = ok && scortaBassa(d);
+        else if (k === "@senza_apparecchio") ok = ok && senzaApparecchio(d);
+        else ok = ok && String(d[k] == null ? "" : d[k]).toLowerCase() === String(v).toLowerCase();
+      }
+      return ok;
+    });
+  }
+
+  /* ---------------- calendario (.ics) ---------------- */
+  const icsTesto = t => String(t == null ? "" : t).split("\\").join("\\\\").split(";").join("\\;").split(",").join("\\,").split("\n").join("\\n");
+  function icsRiga(s, n) {
+    n = n || 60;
+    if (s.length <= n) return [s];
+    const out = [s.slice(0, n)]; let resto = s.slice(n);
+    while (resto) { out.push(" " + resto.slice(0, n - 1)); resto = resto.slice(n - 1); }
+    return out;
+  }
+  function giornoDopo(iso) {
+    let a = +iso.slice(0, 4), m = +iso.slice(5, 7), g = +iso.slice(8, 10);
+    const giorni = [31, (a % 4 === 0 && (a % 100 !== 0 || a % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    g++;
+    if (g > giorni[m - 1]) { g = 1; m++; if (m > 12) { m = 1; a++; } }
+    return `${p4(a)}-${p2(m)}-${p2(g)}`;
+  }
+  function ics(righe, adesso) {
+    const stamp = adesso.slice(0, 4) + adesso.slice(5, 7) + adesso.slice(8, 10) + "T" + adesso.slice(11, 13) + adesso.slice(14, 16) + "00";
+    const L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Help Desk INAIL//IT", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+    for (const r of righe) {
+      const d = r.dati;
+      if (!d.data) continue;
+      const tipo = d.tipo || "Trasferta", dove = d.sede || d.luogo || "";
+      let sommario;
+      if (tipo === "Trasferta") sommario = "Trasferta" + (dove ? " a " + dove : "");
+      else { const q = d.motivo || dove; sommario = "Appuntamento" + (q ? ": " + q : ""); }
+      const desc = [d.motivo, d.note].filter(x => x).join(" · ");
+      L.push("BEGIN:VEVENT", "UID:" + r.uid + "@helpdesk-inail", "DTSTAMP:" + stamp + "Z");
+      const g = d.data.split("-").join("");
+      if (d.partenza) {
+        const ini = g + "T" + d.partenza.replace(":", "") + "00";
+        let fine = d.arrivo && d.arrivo > d.partenza ? d.arrivo : null;
+        if (fine === null) { const h = +d.partenza.slice(0, 2) + 1; fine = h <= 23 ? `${p2(h)}:${d.partenza.slice(3)}` : "23:59"; }
+        L.push("DTSTART:" + ini, "DTEND:" + g + "T" + fine.replace(":", "") + "00");
+      } else L.push("DTSTART;VALUE=DATE:" + g, "DTEND;VALUE=DATE:" + giornoDopo(d.data).split("-").join(""));
+      L.push("SUMMARY:" + icsTesto(sommario));
+      if (dove || d.luogo) L.push("LOCATION:" + icsTesto([d.luogo, d.sede].filter(x => x).join(" – ")));
+      if (desc) L.push("DESCRIPTION:" + icsTesto(desc));
+      L.push("END:VEVENT");
+    }
+    L.push("END:VCALENDAR");
+    const out = [];
+    for (const s of L) out.push(...icsRiga(s));
+    return out.join("\r\n") + "\r\n";
+  }
+
+  /* ---------------- archivio (IndexedDB «registri») e scambio col PC ---------------- */
+  let A = null;           // {getAll, put, get}
+  const attach = adapter => { A = adapter; };
+  const nuovoUid = () => "r" + Array.from(crypto.getRandomValues(new Uint8Array(7)), b => p2(b.toString(16))).join("");
+  async function lista(coll, conEliminate) {
+    return (await A.getAll()).filter(r => r.coll === coll && (conEliminate || !r.eliminata));
+  }
+  async function salva(coll, dati, uid, modificato, oggi) {
+    const rec = { uid: uid || nuovoUid(), coll, dati: puliscRecord(coll, dati, oggi || ""), modificato: modificato || new Date().toISOString(), eliminata: 0 };
+    await A.put(rec);
+    return rec.uid;
+  }
+  async function elimina(uid, modificato) {
+    const r = await A.get(uid);
+    if (r) { r.eliminata = 1; r.modificato = modificato || new Date().toISOString(); await A.put(r); }
+  }
+  /* da inviare al PC = modificato dopo l'ultimo invio e non ancora toccato dopo l'arrivo dal PC */
+  const daInviare = (r, last) => (!last || r.modificato > last) && r.modificato !== r.daPC;
+  async function esporta(modo, last) {
+    return (await A.getAll()).filter(r => modo === "all" || daInviare(r, last))
+      .map(r => ({ uid: r.uid, coll: r.coll, dati: r.dati, modificato: r.modificato, eliminata: r.eliminata ? 1 : 0 }));
+  }
+  async function conta(last) { return (await A.getAll()).filter(r => daInviare(r, last)).length; }
+  /* i record arrivati dal PC si segnano «daPC»: così non rimbalzano indietro nei file «solo le novità» */
+  async function importa(items, daPc) {
+    const res = { nuovi: 0, aggiornati: 0, gia_presenti: 0, saltati: 0 };
+    for (const it of items || []) {
+      if (!it || typeof it !== "object") { res.saltati++; continue; }
+      const uid = unaRiga(it.uid, 40), coll = it.coll, mod = unaRiga(it.modificato, 40);
+      if (!uid || !SCHEMA[coll] || !mod) { res.saltati++; continue; }
+      const cur = await A.get(uid);
+      if (cur && !(mod > cur.modificato)) { res.gia_presenti++; continue; }
+      const rec = { uid, coll, dati: puliscRecord(coll, it.dati, ""), modificato: mod, eliminata: it.eliminata === 1 || it.eliminata === true ? 1 : 0 };
+      if (daPc) rec.daPC = mod;
+      await A.put(rec);
+      res[cur ? "aggiornati" : "nuovi"]++;
+    }
+    return res;
+  }
+
+  window.REG = {
+    SCHEMA, COLL_ORDINE, STATI_BANCO, STATI_GIRO, STATI_RETE, VOCI_ARRIVO, VOCI_CESSAZIONE, MESI,
+    unaRiga, testoLungo, puliscData, dataIt, puliscOra, centesimi, puliscEuro, puliscNum, puliscInt, numIt, puliscTel, puliscMail,
+    puliscChecks, puliscLog, puliscFoto, puliscCampo, puliscRecord, valida, mostra, titolo, sotto, cella, etichettaColonna, testoRicerca,
+    corrisponde, chiaveNaturale, ordina, checksProgresso, vociDaModello, scortaBassa, matSposta, bancoProssimo, bancoImposta, logAggiungi,
+    senzaApparecchio, trasferteMese, kmTesto, euroTesto, riepilogo, filtra, ics, attach, lista, salva, elimina, esporta, conta, importa, nuovoUid
+  };
+})();
