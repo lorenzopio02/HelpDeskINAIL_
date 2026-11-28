@@ -10,6 +10,34 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 39, PC):
+   * FINESTRE CONTROLLATE UNA PER UNA: ho controllato tutte le finestre del PC (sono 47, schede comprese) con il tuo
+     schermo 1920x1080 ingrandito al 150%. Oltre a "Nuovo intervento" e "Presenze del mese" erano troppo alte la
+     scheda "Stampante" e la scheda "Stanza" (sotto non si vedevano "Chiudi" e "Elimina"). Ora: "Stanza" e "Stampante"
+     hanno la barra a destra e la rotellina, e i loro pulsanti stanno in una barra fissa in fondo. Inoltre OGNI
+     finestra, appena si apre, si allarga da sola quanto serve ai suoi contenuti (mai oltre lo schermo): questo
+     sistema anche "Collegamenti rapidi" e "Nuovo apparecchio", che erano al limite. Se lo schermo e' piu' piccolo, la
+     finestra si ferma ai bordi e dove c'e' la barra a destra si scorre. Il controllo sul PC e' una STIMA fatta senza
+     aprire Windows: se vedi ancora una finestra tagliata, mandami lo screenshot.
+   * VERBALI IN ONEDRIVE: la cartella "Verbali Help Desk INAIL" ora sta direttamente dentro OneDrive (non piu' in
+     Documenti), con la stessa struttura di prima: una cartella per ogni tipo di verbale e, dentro, "Cognome Nome -
+     matricola". Dal telefono la leggi con l'app OneDrive. Il programma cerca prima "OneDrive - INAIL", poi il
+     OneDrive personale. Se OneDrive non c'e' sul PC, usa il «Lavoro» del desktop o Documenti, come prima. Il database
+     (le schede) resta sul disco del PC, NON in OneDrive, perche' SQLite in una cartella sincronizzata rischia di
+     rovinarsi. I verbali gia' fatti nella vecchia cartella (Documenti) li ritrovo all'avvio e ti chiedo se li sposto:
+     i file si spostano (non si cancellano) e nell'elenco restano apribili. Per scegliere un'altra cartella: scheda
+     Verbali > "Dati per i verbali..." > "Cartella dei verbali" > "Scegli...". Anche le finestre "Salva con nome..."
+     partono da OneDrive.
+   * PRESENZE: "TPO report mese": il file Excel del mese (con lo stesso nome di prima, cioe'
+     Presenze_<tuo nome>_Firenze_NOVEMBRE_2026_.xlsx) si salva in OneDrive nella cartella "TPO report mese",
+     dentro una cartella per ogni mese ("2026-11 NOVEMBRE"; le cartelle si ordinano per data). La prima volta le crea
+     il programma. La cartella "TPO report mese" la puoi spostare dove vuoi: il programma la ritrova da solo in
+     OneDrive (fino a tre livelli di cartelle) e, se l'hai portata fuori, ti chiede dove e' ("Cambia cartella...").
+     Sotto il foglio vedi sempre "Si salva in: ..." e con "Apri la cartella del mese" ci arrivi con un clic. Il file
+     NON viene spedito da nessuna parte: lo alleghi tu alla mail, come prima.
+   * DA RICORDARE: dal telefono l'app non puo' salvare dentro OneDrive da sola (iPhone non lo permette a una pagina
+     web): per mettere un file del telefono in OneDrive usa Condividi > "Salva su File" > OneDrive. Dopo aver
+     scaricato il nuovo .exe, ricostruiscilo come le altre volte.
  - ULTIMA TANDA (28/11): LE NOVITA' PIU' RECENTI, TUTTE SU PC E TELEFONO. Le prime sono per il lavoro di ogni giorno:
    * CERCA TUTTO (PC: Strumenti > "Cerca tutto" oppure Ctrl+K; telefono: Altro > Cerca tutto, il primo strumento):
      una sola casella per un cognome, il seriale di un PC, un IMEI (anche solo le ultime cifre), un telefono, un INC
@@ -56,9 +84,9 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    * VERBALE <-> TICKET: nel verbale scrivi il numero INC (nella presa in carico c'e' gia' il campo "INC"). Compare
      nell'elenco, si cerca, e dal verbale vai all'intervento del ticket (PC: "Vai all'intervento del ticket";
      telefono: "Interventi di questo ticket") e dall'intervento ai suoi verbali.
-   * CARTELLE IN ORDINE (PC): cartella "Verbali Help Desk INAIL", dentro una cartella per ogni tipo di verbale e
-     dentro una per ogni persona ("Cognome Nome - matricola"). Il Word e le foto finiscono li'. "Apri la cartella"
-     nella scheda della persona apre la sua cartella.
+   * CARTELLE IN ORDINE (PC): cartella "Verbali Help Desk INAIL" dentro OneDrive, dentro una cartella per ogni tipo di
+     verbale e dentro una per ogni persona ("Cognome Nome - matricola"). Il Word e le foto finiscono li'. "Apri la
+     cartella" nella scheda della persona apre la sua cartella.
    * STAMPA DAL PC: "Stampa..." nella scheda Verbali, con la scelta della stampante.
    * CONDIVIDI DAL TELEFONO: "Condividi" manda il verbale per mail, AirDrop, WhatsApp...
    * FOGLIO FIRMATO SU CARTA: PC "Scansione firmata..." e telefono "Scatta il foglio": l'app raddrizza il foglio,

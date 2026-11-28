@@ -1382,6 +1382,32 @@ def grab_clipboard_images(stage_dir):
     return []
 
 
+def cartella_onedrive():
+    """La cartella OneDrive di lavoro di questo PC (es. «OneDrive - INAIL»), oppure «»."""
+    if VX is None:
+        return ""
+    try:
+        trovate = VX.cartelle_onedrive(os.path.expanduser("~"))
+    except Exception:
+        return ""
+    return trovate[0] if trovate else ""
+
+
+_salva_originale = filedialog.asksaveasfilename
+
+
+def _salva_con_nome_in_onedrive(*args, **kwargs):
+    """Come «Salva con nome», ma se non c'è una cartella indicata parte da OneDrive (si legge anche dal telefono)."""
+    if not kwargs.get("initialdir"):
+        od = cartella_onedrive()
+        if od:
+            kwargs["initialdir"] = od
+    return _salva_originale(*args, **kwargs)
+
+
+filedialog.asksaveasfilename = _salva_con_nome_in_onedrive
+
+
 def open_path(path):
     try:
         os.startfile(path)  # solo Windows
@@ -3272,6 +3298,35 @@ class Database:
                 (uid, tipo, data_iso, soggetto, dettaglio, json.dumps(dati, ensure_ascii=False),
                  file, n_foto, now, modificato or now, word_il))
         return cur.lastrowid
+
+    def riscrivi_percorsi_verbali(self, vecchia, nuova):
+        """Dopo aver spostato la cartella dei verbali: i percorsi (del Word e della scansione) nel programma seguono i file
+        che ora stanno davvero al nuovo posto. -> quanti verbali aggiornati"""
+        def nuovo(v):
+            n = VX.riscrivi_prefisso(v, vecchia, nuova) if VX is not None else v
+            return n if n != v and os.path.exists(n) and not os.path.exists(v) else v
+
+        def passa(o):
+            if isinstance(o, str):
+                return nuovo(o)
+            if isinstance(o, list):
+                return [passa(x) for x in o]
+            if isinstance(o, dict):
+                return {k: passa(x) for k, x in o.items()}
+            return o
+        n = 0
+        with self.conn:
+            for r in self.conn.execute("SELECT id, file, dati FROM verbali").fetchall():
+                try:
+                    dati = json.loads(r["dati"] or "{}")
+                except ValueError:
+                    dati = {}
+                f2, d2 = nuovo(r["file"] or ""), passa(dati)
+                if f2 != (r["file"] or "") or d2 != dati:
+                    self.conn.execute("UPDATE verbali SET file=?, dati=? WHERE id=?",
+                                      (f2, json.dumps(d2, ensure_ascii=False), r["id"]))
+                    n += 1
+        return n
 
     def update_verbale(self, vid, data_iso, soggetto, dettaglio, dati, file, n_foto,
                        modificato=None, word_il=None):
@@ -5829,15 +5884,73 @@ class ModalDialog(tk.Toplevel):
         self.title(title)
         self.configure(bg=LIGHT)
         self.transient(parent)
+        self._sf = None                 # corpo scorrevole (se la finestra lo usa)
+        self._barra = None              # barra dei bottoni sempre visibile in basso
         if geometry:
             self.geometry(geometry)
         self.bind("<Escape>", lambda e: self.destroy())
         self.after(50, self._grab)
+        self.after(120, self._adatta_schermo)
 
     def _grab(self):
         try:
             self.grab_set()
         except tk.TclError:
+            pass
+
+    def corpo_scorrevole(self):
+        """Corpo della finestra che scorre con la barra a destra e la rotellina, piu' una barra in
+        basso (per i bottoni) che resta sempre visibile. Restituisce (contenitore, barra)."""
+        self._barra = ttk.Frame(self, padding=(16, 8))
+        self._barra.pack(side="bottom", fill="x")
+        self._sf = ScrollFrame(self)
+        self._sf.pack(fill="both", expand=True)
+        self.bind("<MouseWheel>", self._rotella_corpo, add="+")
+        return self._sf.inner, self._barra
+
+    def _rotella_corpo(self, event):
+        """Rotellina sul corpo scorrevole (non su liste, tendine, disegni o caselle di testo che
+        hanno ancora da scorrere per conto loro)."""
+        try:
+            if self._sf is None:
+                return
+            w = event.widget
+            cls = w.winfo_class()
+            if cls in ("Treeview", "Listbox", "TCombobox"):
+                return
+            if cls == "Canvas" and w is not self._sf.canvas:
+                return
+            if cls == "Text" and w.yview() != (0.0, 1.0):
+                return
+            if not str(w).startswith(str(self)):
+                return
+            self._sf.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+        except Exception:
+            pass
+
+    def _adatta_schermo(self):
+        """Se la finestra e' piu' bassa (o piu' stretta) di quello che serve ai suoi contenuti, la
+        allarga fino al bordo dello schermo: niente bottoni nascosti sotto il bordo. Non la rimpicciolisce
+        mai e non tocca quelle a tutto schermo."""
+        try:
+            if not self.winfo_exists() or self.state() == "zoomed":
+                return
+            self.update_idletasks()
+            sh, sw = int(self.winfo_screenheight()), int(self.winfo_screenwidth())
+            if self._sf is not None:
+                serve_a = int(self._sf.inner.winfo_reqheight()) + int(self._barra.winfo_reqheight()) + 8
+                serve_l = int(self._sf.inner.winfo_reqwidth()) + 40
+            else:
+                serve_a, serve_l = int(self.winfo_reqheight()), int(self.winfo_reqwidth())
+            a0, l0 = int(self.winfo_height()), int(self.winfo_width())
+            a = min(max(a0, serve_a), sh - 120)
+            l = min(max(l0, serve_l), sw - 40)
+            x, y = int(self.winfo_x()), int(self.winfo_y())
+            nx = max(0, min(x, sw - l))
+            ny = max(0, min(y, sh - a - 90))
+            if (a, l, nx, ny) != (a0, l0, x, y):
+                self.geometry("%dx%d+%d+%d" % (l, a, nx, ny))
+        except Exception:
             pass
 
 
@@ -6883,10 +6996,8 @@ class PrinterDialog(ModalDialog):
         self.var_note = tk.StringVar()
         self.var_cnt = tk.StringVar()
 
-        body = ttk.Frame(self, padding=14)
-        body.pack(fill="both", expand=True)
+        body, barra = self.corpo_scorrevole()
         body.columnconfigure(0, weight=1)
-        body.rowconfigure(2, weight=1)
 
         top = ttk.Frame(body)
         top.grid(row=0, column=0, sticky="ew")
@@ -6952,11 +7063,9 @@ class PrinterDialog(ModalDialog):
         self.tree.grid(row=1, column=0, sticky="nsew")
         sb.grid(row=1, column=1, sticky="ns")
 
-        bottom = ttk.Frame(body)
-        bottom.grid(row=3, column=0, sticky="ew", pady=(10, 0))
-        ttk.Button(bottom, text="Elimina il cambio selezionato", style="Danger.TButton",
+        ttk.Button(barra, text="Elimina il cambio selezionato", style="Danger.TButton",
                    command=self.delete_toner_selected).pack(side="left")
-        ttk.Button(bottom, text="Chiudi", command=self.destroy).pack(side="right")
+        ttk.Button(barra, text="Chiudi", command=self.destroy).pack(side="right")
 
         self.set_now()
         self.refresh()
@@ -8092,8 +8201,7 @@ class RoomDialog(ModalDialog):
         self.v_codice = tk.StringVar(value=room["codice"])
         self.v_scriv = tk.StringVar(value=str(room["scrivanie"]) if room["scrivanie"] else "")
         self.v_persona = tk.StringVar()
-        body = ttk.Frame(self, padding=14)
-        body.pack(fill="both", expand=True)
+        body, barra = self.corpo_scorrevole()
         body.columnconfigure(1, weight=1)
         self.lbl_head = ttk.Label(body, style="Hint.TLabel")
         self.lbl_head.grid(row=0, column=0, columnspan=2, sticky="w")
@@ -8200,11 +8308,9 @@ class RoomDialog(ModalDialog):
         self.lbl_pos.pack(side="left")
         ttk.Button(pf, text="Segna sulla pianta", command=self.mark_on_plan).pack(
             side="left", padx=(10, 0))
-        bt = ttk.Frame(body)
-        bt.grid(row=15, column=0, columnspan=2, sticky="ew", pady=(14, 0))
-        ttk.Button(bt, text="Elimina la stanza", style="Danger.TButton",
+        ttk.Button(barra, text="Elimina la stanza", style="Danger.TButton",
                    command=self.delete_room).pack(side="left")
-        ttk.Button(bt, text="Chiudi", command=self.destroy).pack(side="right")
+        ttk.Button(barra, text="Chiudi", command=self.destroy).pack(side="right")
         self.refresh()
 
     def room(self):
@@ -8972,7 +9078,7 @@ class VerbaliSettingsDialog(ModalDialog):
     FIELDS = (("Nome del tecnico (compare nei censimenti)", "tecnico"),
               ("Sede (città)", "sede_citta"), ("Indirizzo della sede", "indirizzo"), ("CAP", "cap"))
 
-    def __init__(self, parent, settings, on_save):
+    def __init__(self, parent, settings, on_save, base_attuale=""):
         super().__init__(parent, "Dati per i verbali")
         self.resizable(False, False)
         self.on_save = on_save
@@ -8984,13 +9090,24 @@ class VerbaliSettingsDialog(ModalDialog):
             self.vars[key] = tk.StringVar(value=settings.get(key, ""))
             ttk.Entry(body, textvariable=self.vars[key], width=40).grid(row=i, column=1,
                                                                         sticky="ew", pady=5)
+        nf = len(self.FIELDS)
+        ttk.Label(body, text="Cartella dei verbali").grid(row=nf, column=0, sticky="w", pady=5, padx=(0, 14))
+        self.vars["cartella_verbali_base"] = tk.StringVar(value=settings.get("cartella_verbali_base", ""))
+        rowc = ttk.Frame(body)
+        rowc.grid(row=nf, column=1, sticky="ew", pady=5)
+        ttk.Entry(rowc, textvariable=self.vars["cartella_verbali_base"], width=34).pack(side="left", fill="x", expand=True)
+        ttk.Button(rowc, text="Scegli…", command=self.choose_base).pack(side="left", padx=(6, 0))
         ttk.Label(body, style="Hint.TLabel", wraplength=480, justify="left",
-                  text="Questi dati si propongono da soli nei nuovi verbali di censimento. "
+                  text=("Ora i verbali vanno in: %s\nLasciala vuota per usare la cartella consigliata dentro OneDrive. "
+                        "Dentro ci sono le cartelle per tipo di verbale e, sotto, «Cognome Nome - matricola»." % (base_attuale or "(da scegliere)"))
+                  ).grid(row=nf + 1, column=0, columnspan=2, sticky="w", pady=(0, 4))
+        ttk.Label(body, style="Hint.TLabel", wraplength=480, justify="left",
+                  text="Gli altri dati si propongono da soli nei nuovi verbali di censimento. "
                        "Li puoi comunque cambiare ogni volta.").grid(
-            row=len(self.FIELDS), column=0, columnspan=2, sticky="w", pady=(8, 0))
+            row=nf + 2, column=0, columnspan=2, sticky="w", pady=(8, 0))
         # immagine della firma: SOLO per il tecnico (per l'utente si firma col dito o a mano)
         sig = ttk.LabelFrame(body, text="La mia firma (immagine del tecnico)", padding=10)
-        sig.grid(row=len(self.FIELDS) + 1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        sig.grid(row=nf + 3, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         self.lbl_sig = ttk.Label(sig, text="", wraplength=440, justify="left")
         self.lbl_sig.pack(anchor="w")
         srow = ttk.Frame(sig)
@@ -9006,10 +9123,15 @@ class VerbaliSettingsDialog(ModalDialog):
             anchor="w", pady=(6, 0))
         self._show_signature()
         btns = ttk.Frame(body)
-        btns.grid(row=len(self.FIELDS) + 2, column=0, columnspan=2, sticky="e", pady=(14, 0))
+        btns.grid(row=nf + 4, column=0, columnspan=2, sticky="e", pady=(14, 0))
         ttk.Button(btns, text="Annulla", command=self.destroy).pack(side="right")
         ttk.Button(btns, text="Salva", style="Save.TButton", command=self.save).pack(
             side="right", padx=(0, 8))
+
+    def choose_base(self, scelta=None):
+        scelta = scelta or filedialog.askdirectory(parent=self, title="Dove tengo i verbali?", mustexist=False)
+        if scelta:
+            self.vars["cartella_verbali_base"].set(scelta)
 
     def _show_signature(self):
         self.lbl_sig.configure(text="Firma salvata: sì (si usa con «Mia firma salvata»)."
@@ -10781,6 +10903,7 @@ class App(tk.Tk):
         self.after(700, self.check_model_names)
         self._prom_chiesto = None
         self.after(2500, self.controlla_promemoria_presenze)
+        self.after(4500, self.controlla_verbali_vecchi)
 
     # ---------------- promemoria di fine mese: «invia per email le presenze» ----------------
     def controlla_promemoria_presenze(self, oggi=None):
@@ -15022,6 +15145,51 @@ class App(tk.Tk):
             base = VX.base_predefinita(os.path.expanduser("~"))
         return base
 
+    def proponi_spostamento(self, vecchia, nuova, parent=None):
+        """I verbali già fatti stanno in «vecchia» e ora la cartella è «nuova»: chiedo se li sposto (e li ritrovo nell'elenco)."""
+        if VX is None or not vecchia or not os.path.isdir(vecchia) or not VX.ha_file(vecchia):
+            return None
+        if not messagebox.askyesno(APP_NAME, "Ho trovato dei verbali già fatti in:\n%s\n\nLa cartella dei verbali ora è:\n%s\n\n"
+                                   "Li sposto lì? I file non si cancellano: si spostano, e nell'elenco dei verbali "
+                                   "restano apribili." % (vecchia, nuova), parent=parent or self):
+            return False
+        spostati, rimasti, errori = VX.sposta_cartella(vecchia, nuova)
+        try:
+            self.db.riscrivi_percorsi_verbali(vecchia, nuova)
+            if (self.settings.get("cartella_verbali") or "").strip():
+                self.settings["cartella_verbali"] = VX.riscrivi_prefisso(self.settings["cartella_verbali"], vecchia, nuova)
+                save_settings(self.settings)
+            self.refresh_verbali()
+        except Exception as e:
+            errori.append(str(e))
+        msg = "Spostati %d file in:\n%s" % (spostati, nuova)
+        if rimasti:
+            msg += "\n\n%d file erano già presenti al nuovo posto e sono rimasti dove erano." % len(rimasti)
+        if errori:
+            msg += "\n\nNon sono riuscito a spostare tutto:\n" + "\n".join(errori[:5])
+        messagebox.showinfo(APP_NAME, msg, parent=parent or self)
+        return True
+
+    def controlla_verbali_vecchi(self):
+        """Una volta sola, all'avvio: i verbali fatti prima di OneDrive (nel disco) li porto dove stanno ora."""
+        try:
+            if VX is None or self.settings.get("verbali_spostati") in ("si", "no"):
+                return None
+            if (self.settings.get("cartella_verbali_base") or "").strip():
+                return None                                  # la cartella l'hai scelta tu: non tocco niente
+            vecchia = VX.base_vecchia(os.path.expanduser("~"))
+            nuova = self.base_verbali()
+            if os.path.normcase(os.path.normpath(vecchia)) == os.path.normcase(os.path.normpath(nuova)):
+                return None
+            if not os.path.isdir(vecchia) or not VX.ha_file(vecchia):
+                return None
+            r = self.proponi_spostamento(vecchia, nuova)
+            self.settings["verbali_spostati"] = "si" if r else "no"
+            save_settings(self.settings)
+            return r
+        except Exception:
+            return None
+
     def cartella_verbali_per(self, tipo, d):
         """La cartella ordinata di un verbale (la preparo): base / tipo / «Cognome Nome - matricola»."""
         if VX is None or VB is None or tipo not in VB.TIPI:
@@ -15394,10 +15562,14 @@ class App(tk.Tk):
             return
 
         def save(values):
+            prima = self.base_verbali()
             self.settings.update(values)
             if not save_settings(self.settings):
                 messagebox.showwarning(APP_NAME, "Non sono riuscito a salvare le impostazioni.")
-        VerbaliSettingsDialog(self, self.settings, save)
+            dopo = self.base_verbali()
+            if prima and dopo and os.path.normcase(os.path.normpath(prima)) != os.path.normcase(os.path.normpath(dopo)):
+                self.proponi_spostamento(prima, dopo)
+        VerbaliSettingsDialog(self, self.settings, save, base_attuale=self.base_verbali())
 
     def open_templates_folder(self):
         if not self.verbali_ready():

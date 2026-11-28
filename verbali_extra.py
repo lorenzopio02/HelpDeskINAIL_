@@ -108,13 +108,107 @@ def persona_di(tipo, d):
     return "", ""
 
 
-def base_predefinita(home, esiste=os.path.isdir):
-    """Dove mettere «Verbali Help Desk INAIL» la prima volta: dentro «Lavoro» sul desktop se c'è, altrimenti in Documenti."""
+def cartelle_onedrive(home, esiste=os.path.isdir, ambiente=None, elenco=os.listdir):
+    """Le cartelle di OneDrive trovate su questo PC, quella di lavoro (es. «OneDrive - INAIL») per prima."""
+    amb = os.environ if ambiente is None else ambiente
+    trovate, viste = [], set()
+
+    def aggiungi(p):
+        if not p:
+            return
+        k = os.path.normcase(os.path.normpath(p))
+        if k not in viste and esiste(p):
+            viste.add(k)
+            trovate.append(p)
+
+    try:
+        nomi = sorted(elenco(home))
+    except (OSError, TypeError):
+        nomi = []
+    aggiungi(amb.get("OneDriveCommercial"))
+    for n in nomi:
+        if n.lower().startswith("onedrive - "):
+            aggiungi(os.path.join(home, n))
+    aggiungi(amb.get("OneDrive"))
+    aggiungi(amb.get("OneDriveConsumer"))
+    for n in nomi:
+        if n.lower() == "onedrive":
+            aggiungi(os.path.join(home, n))
+    return trovate
+
+
+def base_vecchia(home, esiste=os.path.isdir):
+    """Dove la mettevano le versioni di prima (sul disco): dentro «Lavoro» sul desktop se c'è, altrimenti in Documenti."""
     for rel in (("Desktop", "Lavoro"), ("Desktop", "lavoro"), ("OneDrive", "Desktop", "Lavoro"), ("Documents",), ("Documenti",)):
         p = os.path.join(home, *rel)
         if esiste(p):
             return os.path.join(p, NOME_CARTELLA_BASE)
     return os.path.join(home, "Documents", NOME_CARTELLA_BASE)
+
+
+def base_predefinita(home, esiste=os.path.isdir, ambiente=None, elenco=os.listdir):
+    """Dove mettere «Verbali Help Desk INAIL» la prima volta: direttamente dentro OneDrive (cosi' si legge anche dal telefono);
+    se OneDrive non c'è, come prima: nel «Lavoro» del desktop o in Documenti."""
+    od = cartelle_onedrive(home, esiste, ambiente, elenco)
+    if od:
+        return os.path.join(od[0], NOME_CARTELLA_BASE)
+    return base_vecchia(home, esiste)
+
+
+def riscrivi_prefisso(valore, vecchia, nuova):
+    """Se «valore» è un percorso dentro «vecchia», lo rimette dentro «nuova»; altrimenti lo lascia com'è."""
+    if not isinstance(valore, str) or not vecchia:
+        return valore
+    v, o = os.path.normcase(os.path.normpath(valore)), os.path.normcase(os.path.normpath(vecchia))
+    if v == o:
+        return nuova
+    if v.startswith(o + os.sep):
+        resto = os.path.normpath(valore)[len(os.path.normpath(vecchia)):].lstrip("\\/")
+        return os.path.join(nuova, resto)
+    return valore
+
+
+def ha_file(cartella):
+    """True se nella cartella (o sotto) c'è almeno un file."""
+    for _r, _d, files in os.walk(cartella):
+        if files:
+            return True
+    return False
+
+
+def sposta_cartella(vecchia, nuova):
+    """Porta tutto il contenuto di «vecchia» dentro «nuova» (senza mai cancellare niente che non sia una cartella vuota).
+    Un file che esiste già al nuovo posto resta dov'è. -> (spostati, rimasti, errori)"""
+    import shutil
+    spostati, rimasti, errori = 0, [], []
+    if not os.path.isdir(vecchia):
+        return 0, [], []
+    os.makedirs(nuova, exist_ok=True)
+    for radice, dirs, files in os.walk(vecchia):
+        rel = os.path.relpath(radice, vecchia)
+        dest_dir = nuova if rel == "." else os.path.join(nuova, rel)
+        for d in dirs:
+            try:
+                os.makedirs(os.path.join(dest_dir, d), exist_ok=True)
+            except OSError as e:
+                errori.append("%s: %s" % (os.path.join(dest_dir, d), e))
+        for f in files:
+            src, dst = os.path.join(radice, f), os.path.join(dest_dir, f)
+            if os.path.exists(dst):
+                rimasti.append(src)
+                continue
+            try:
+                os.makedirs(dest_dir, exist_ok=True)
+                shutil.move(src, dst)
+                spostati += 1
+            except OSError as e:
+                errori.append("%s: %s" % (src, e))
+    for radice, dirs, files in os.walk(vecchia, topdown=False):      # tolgo solo le cartelle rimaste vuote
+        try:
+            os.rmdir(radice)
+        except OSError:
+            pass
+    return spostati, rimasti, errori
 
 
 def cartella_verbale(base, titolo_tipo, tipo, d, matricola=""):

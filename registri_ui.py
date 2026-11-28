@@ -1775,6 +1775,8 @@ def install(H):
         """Foglio presenze del mese (Presidio INAIL di Firenze): mese e anno, un tocco su ogni giorno per cambiarlo,
         poi l'Excel identico al modello. Il file lo crea presenze.py (copia fedele del codice della pagina originale)."""
         COLORI = {"L": ("#eaf3fb", "#002D5C"), "F": ("#e6f4ea", "#14532d"), "M": ("#fde8ea", "#a91b29"), "V": ("#f2f4f7", "#7c8896")}
+        BREVI = {"Festa del Lavoro": "Lavoro", "Festa della Repubblica": "Repubblica", "Santo Stefano": "S. Stefano",
+                 "San Francesco": "S.Francesco", "San Giovanni": "S. Giovanni"}
 
         def __init__(self, app):
             super().__init__(app, "📅  Presenze del mese")
@@ -1783,8 +1785,17 @@ def install(H):
             self.app = app
             oggi_d = date.today()
             self.y, self.m, self.stati = oggi_d.year, oggi_d.month - 1, []
-            body = ttk.Frame(self, padding=(14, 12, 14, 12))
-            body.pack(fill="both", expand=True)
+            # i pulsanti principali stanno in una barra fissa in fondo; tutto il resto scorre
+            # (rotellina o barra a destra), cosi' la finestra non esce mai dallo schermo.
+            outer = ttk.Frame(self)
+            outer.pack(fill="both", expand=True)
+            fine = ttk.Frame(outer, padding=(16, 8, 16, 10))
+            fine.pack(side="bottom", fill="x")
+            self.barra_fissa = fine
+            self.sf = H.ScrollFrame(outer)
+            self.sf.pack(fill="both", expand=True)
+            body = self.sf.inner
+            self.bind("<MouseWheel>", self._rotella, add="+")
             ttk.Label(body, style="Hint.TLabel", wraplength=640, justify="left",
                       text="Foglio presenze del Presidio INAIL di Firenze. Scegli mese e anno: sabati, domeniche e festivi si sistemano da soli. "
                            "Clicca un giorno per cambiarlo (8 ord. → 8 ferie → 8 malattia → vuoto), poi crea l'Excel identico al modello.").pack(anchor="w")
@@ -1799,6 +1810,8 @@ def install(H):
             ca = ttk.Combobox(bar, textvariable=self.var_a, values=[str(a) for a in range(2024, 2041)], state="readonly", width=6)
             ca.pack(side="left")
             ca.bind("<<ComboboxSelected>>", lambda e: self.da_menu())
+            cm.bind("<MouseWheel>", self._rotella_tendina)
+            ca.bind("<MouseWheel>", self._rotella_tendina)
             ttk.Button(bar, text="›", width=3, command=lambda: self.sposta(1)).pack(side="left", padx=6)
             self.var_patrono = tk.BooleanVar(value=True)
             ttk.Checkbutton(bar, text="24 giugno festivo (San Giovanni)", variable=self.var_patrono, command=self.carica).pack(side="left", padx=(14, 0))
@@ -1808,9 +1821,13 @@ def install(H):
             self.lbl_tot.pack(anchor="w", pady=(6, 2))
             self.lbl_file = ttk.Label(body, text="", style="Hint.TLabel")
             self.lbl_file.pack(anchor="w")
-            fine = ttk.Frame(body)
-            fine.pack(fill="x", pady=(10, 0))
+            dove = ttk.Frame(body)
+            dove.pack(fill="x", pady=(2, 0))
+            self.lbl_dove = ttk.Label(dove, text="", style="Hint.TLabel", wraplength=560, justify="left")
+            self.lbl_dove.pack(side="left", anchor="w")
+            ttk.Button(dove, text="Cambia cartella…", command=self.cambia_cartella).pack(side="left", padx=(10, 0))
             ttk.Button(fine, text="Crea il file Excel…", style="Save.TButton", command=self.salva).pack(side="left")
+            ttk.Button(fine, text="Apri la cartella del mese", command=self.apri_cartella).pack(side="left", padx=(8, 0))
             ttk.Button(fine, text="Ripristina il mese", command=self.carica).pack(side="left", padx=8)
             ttk.Button(fine, text="Chiudi", command=self.destroy).pack(side="right")
             # ---- email e promemoria ----
@@ -1827,7 +1844,7 @@ def install(H):
             self.txt_corpo = tk.Text(mail, height=5, width=70, wrap="word")
             self.txt_corpo.grid(row=3, column=1, sticky="we", pady=2)
             self.txt_corpo.insert("1.0", st.get("presenze_corpo") or PRS.EMAIL_CORPO)
-            ttk.Label(mail, style="Hint.TLabel", text="Nel testo valgono {mese} (Novembre), {mese_maiuscolo} (NOVEMBRE), {anno} e {firma}.\nCon la webmail Aruba: crea e salva il file qui sopra, apri la webmail, incolla indirizzi, oggetto e testo copiati con i pulsanti e allega il file.", justify="left").grid(row=4, column=1, sticky="w")
+            ttk.Label(mail, style="Hint.TLabel", text="Nel testo valgono {mese} (Novembre), {mese_maiuscolo} (NOVEMBRE), {anno} e {firma}.\nCon la webmail Aruba: crea e salva il file qui sopra, apri la webmail, incolla indirizzi, oggetto e testo copiati con i pulsanti e allega il file (con «Apri la cartella del mese» lo trovi subito).", justify="left").grid(row=4, column=1, sticky="w")
             b1 = ttk.Frame(mail)
             b1.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
             ttk.Button(b1, text="Apri la webmail Aruba", style="Save.TButton", command=self.apri_webmail).pack(side="left")
@@ -1845,6 +1862,40 @@ def install(H):
             self.lbl_mail.grid(row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
             self.bottoni = {}
             self.carica()
+            self.after(30, self.adatta)
+
+        # ---- finestra che non esce dallo schermo ----
+        def adatta(self):
+            """Altezza = quella che serve, ma mai oltre lo schermo (resta spazio per la barra delle applicazioni)."""
+            try:
+                self.update_idletasks()
+                sh, sw = int(self.winfo_screenheight()), int(self.winfo_screenwidth())
+                larg = int(self.sf.inner.winfo_reqwidth()) + 40
+                alto = int(self.sf.inner.winfo_reqheight()) + int(self.barra_fissa.winfo_reqheight()) + 8
+                alto = min(alto, sh - 120)
+                larg = min(max(larg, 760), sw - 40)
+                self.geometry("%dx%d+%d+8" % (larg, alto, max(0, (sw - larg) // 2)))
+            except Exception:
+                pass
+
+        def _rotella(self, e):
+            try:
+                w = e.widget
+                cls = w.winfo_class()
+                if cls in ("Treeview", "Listbox", "TCombobox"):
+                    return
+                if cls == "Text" and w.yview() != (0.0, 1.0):
+                    return                                  # la casella di testo scorre da sola
+                self.sf.canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+            except Exception:
+                pass
+
+        def _rotella_tendina(self, e):
+            try:
+                self.sf.canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+            except Exception:
+                pass
+            return "break"
 
         # ---- email ----
         def impostazioni(self):
@@ -1935,6 +1986,10 @@ def install(H):
             self.carica()
 
         def carica(self):
+            try:
+                self._base_cache = self.cartella_report(crea=False, chiedi=False)
+            except Exception:
+                self._base_cache = ""
             self.stati = self.PRS.stato_base(self.y, self.m, self.var_patrono.get())
             self.var_m.set(self.PRS.NOMI[self.m])
             self.var_a.set(str(self.y))
@@ -1954,32 +2009,131 @@ def install(H):
                 st = self.stati[d - 1]
                 bg, fg = self.COLORI[st]
                 w = PRS.dow(self.y, self.m, d)
-                testo = "%d\n%s\n%s" % (d, (fe[d].split(",")[0][:9] if d in fe else " "), PRS.ETICHETTE[st])
-                b = tk.Button(self.griglia, text=testo, width=9, height=3, bg=bg, fg="#d12233" if (w in (0, 6)) and st == "V" else fg,
+                nome_f = fe[d].split(",")[0] if d in fe else ""
+                testo = "%d\n%s\n%s" % (d, (self.BREVI.get(nome_f, nome_f)[:11] if nome_f else " "), PRS.ETICHETTE[st])
+                b = tk.Button(self.griglia, text=testo, width=11, height=3, bg=bg, fg="#d12233" if (w in (0, 6)) and st == "V" else fg,
                               relief="solid", bd=1, font=("Segoe UI", 9), command=lambda dd=d: self.cambia(dd))
                 b.grid(row=1 + pos // 7, column=pos % 7, padx=2, pady=2)
                 self.bottoni[d] = b
             o, f, x, g = PRS.totali(self.stati)
             self.lbl_tot.configure(text="Ordinarie: %d ore   ·   Ferie/R.O.L.: %d ore   ·   Malattia: %d ore   ·   Giorni lavorativi: %d" % (o, f, x, g))
             self.lbl_file.configure(text=PRS.nome_file(self.y, self.m))
+            try:
+                base = getattr(self, "_base_cache", "")
+                self.lbl_dove.configure(text=("Si salva in: %s" % os.path.join(base, PRS.sottocartella_mese(self.y, self.m))) if base else
+                                        "Si salva in OneDrive, nella cartella «%s», in una sottocartella per mese (la prima volta la creo io)." % PRS.NOME_CARTELLA_REPORT)
+            except Exception:
+                pass
 
         def cambia(self, d):
             PRS = self.PRS
             self.stati[d - 1] = PRS.ORDINE[(PRS.ORDINE.index(self.stati[d - 1]) + 1) % len(PRS.ORDINE)]
             self.disegna()
 
-        def salva(self, path=None):
+        # ---- dove si salva: OneDrive \ «TPO report mese» \ una cartella per mese ----
+        def _onedrive(self):
+            try:
+                import verbali_extra as VX
+                return VX.cartelle_onedrive(os.path.expanduser("~"))
+            except Exception:
+                return []
+
+        def cartella_report(self, crea=True, chiedi=True):
+            """La cartella «TPO report mese». Si può spostare: se non è più dove era la cerco in OneDrive,
+            altrimenti te la chiedo. Se non c'è ancora la creo dentro OneDrive. -> percorso oppure ''"""
+            PRS, st = self.PRS, self.app.settings
+            salvata = (st.get("presenze_cartella") or "").strip()
+            if salvata and os.path.isdir(salvata):
+                return salvata
+            od = self._onedrive()
+            trovata = PRS.cerca_cartella(od)
+            if trovata:
+                self._ricorda_cartella(trovata)
+                return trovata
+            if od and crea and not salvata:                 # la prima volta la creo io; se l'avevi spostata te la chiedo
+                nuova = os.path.join(od[0], PRS.NOME_CARTELLA_REPORT)
+                try:
+                    os.makedirs(nuova, exist_ok=True)
+                except OSError:
+                    nuova = ""
+                if nuova:
+                    self._ricorda_cartella(nuova)
+                    return nuova
+            if not chiedi:
+                return ""
+            if salvata:
+                messagebox.showinfo(APP_NAME, "Non trovo più la cartella «%s» dove l'avevi messa:\n%s\n\nScegli dove si trova adesso (o creane una nuova)." % (PRS.NOME_CARTELLA_REPORT, salvata), parent=self)
+            else:
+                messagebox.showinfo(APP_NAME, "Non trovo OneDrive su questo PC.\n\nScegli la cartella dove vuoi tenere i report dei mesi (di solito «%s» dentro OneDrive)." % PRS.NOME_CARTELLA_REPORT, parent=self)
+            scelta = filedialog.askdirectory(parent=self, title="Dov'è la cartella «%s»?" % PRS.NOME_CARTELLA_REPORT, mustexist=False)
+            if scelta:
+                try:
+                    os.makedirs(scelta, exist_ok=True)
+                except OSError:
+                    return ""
+                self._ricorda_cartella(scelta)
+                return scelta
+            return ""
+
+        def _ricorda_cartella(self, path):
+            self.app.settings["presenze_cartella"] = path
+            H.save_settings(self.app.settings)
+
+        def cambia_cartella(self, scelta=None):
             PRS = self.PRS
-            path = path or filedialog.asksaveasfilename(parent=self, title="Salva il foglio presenze", defaultextension=".xlsx",
-                                                        initialfile=PRS.nome_file(self.y, self.m), filetypes=[("Excel", "*.xlsx")])
-            if not path:
+            scelta = scelta or filedialog.askdirectory(parent=self, title="Scegli la cartella «%s»" % PRS.NOME_CARTELLA_REPORT, mustexist=False)
+            if not scelta:
                 return None
             try:
+                os.makedirs(scelta, exist_ok=True)
+            except OSError as e:
+                messagebox.showerror(APP_NAME, "Non riesco a usare questa cartella.\n\n%s" % e, parent=self)
+                return None
+            self._ricorda_cartella(scelta)
+            self._base_cache = scelta
+            self.disegna()
+            return scelta
+
+        def percorso_file(self, crea=False):
+            base = self.cartella_report(crea=crea, chiedi=False)
+            if not base:
+                return ""
+            return self.PRS.percorso_report(base, self.y, self.m)
+
+        def apri_cartella(self):
+            base = self.cartella_report()
+            if not base:
+                return None
+            cart = os.path.join(base, self.PRS.sottocartella_mese(self.y, self.m))
+            try:
+                os.makedirs(cart, exist_ok=True)
+            except OSError:
+                cart = base
+            if hasattr(H, "open_path"):
+                H.open_path(cart)
+            return cart
+
+        def salva(self, path=None):
+            PRS = self.PRS
+            automatico = not path
+            if not path:
+                path = self.percorso_file(crea=True)
+                if not path:
+                    base = self.cartella_report()          # chiede dove si trova la cartella
+                    if not base:
+                        return None
+                    path = PRS.percorso_report(base, self.y, self.m)
+                if os.path.exists(path) and not messagebox.askyesno(APP_NAME, "Il file di questo mese esiste già:\n%s\n\nLo sostituisco?" % path, parent=self):
+                    return None
+            try:
+                if automatico:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)      # la cartella del mese
                 with open(path, "wb") as fh:
                     fh.write(PRS.costruisci_file(self.y, self.m, list(self.stati)))
             except OSError as e:
                 messagebox.showerror(APP_NAME, "Non riesco a salvare il file.\n\n%s" % e, parent=self)
                 return None
+            self.lbl_dove.configure(text="Salvato: %s" % path)
             if hasattr(H, "open_path"):
                 H.open_path(path)
             return path

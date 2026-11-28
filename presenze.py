@@ -4,6 +4,7 @@ un test (parity_presenze) confronta il file che esce da qui con quello del codic
 import base64
 import datetime
 import io
+import os
 import re
 import zipfile
 
@@ -72,6 +73,37 @@ def stato_base(y, m, patrono):
 
 def nome_file(y, m):
     return 'Presenze_LorenzoPio_Sica_Firenze_%s_%d_.xlsx' % (MESI[m], y)
+
+
+NOME_CARTELLA_REPORT = 'TPO report mese'
+
+
+def sottocartella_mese(y, m):
+    """«2026-11 NOVEMBRE»: una cartella per mese, in ordine di data anche nell'elenco di Windows."""
+    return '%d-%02d %s' % (y, m + 1, MESI[m])
+
+
+def percorso_report(base, y, m):
+    """base / «2026-11 NOVEMBRE» / Presenze_LorenzoPio_Sica_Firenze_NOVEMBRE_2026_.xlsx"""
+    return os.path.join(base, sottocartella_mese(y, m), nome_file(y, m))
+
+
+def cerca_cartella(radici, nome=NOME_CARTELLA_REPORT, profondita=3):
+    """Cerca (senza entrare troppo in fondo) una cartella chiamata «nome» dentro le radici date, per esempio OneDrive:
+    serve quando l'hai spostata. -> percorso oppure ''"""
+    nome_l = nome.lower()
+    for radice in radici:
+        if not radice or not os.path.isdir(radice):
+            continue
+        base_n = os.path.normpath(radice).count(os.sep)
+        for cur, dirs, _files in os.walk(radice):
+            dirs[:] = sorted(d for d in dirs if not d.startswith('.'))
+            if os.path.normpath(cur).count(os.sep) - base_n >= profondita:
+                dirs[:] = []
+            for d in dirs:
+                if d.lower() == nome_l:
+                    return os.path.join(cur, d)
+    return ''
 
 
 def totali(stati):
