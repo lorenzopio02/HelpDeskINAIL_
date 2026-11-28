@@ -11071,7 +11071,7 @@ class App(tk.Tk):
     def _build_tabs(self):
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True, padx=14, pady=(10, 14))
-        self.tab_new = ttk.Frame(self.nb, padding=18)
+        self.tab_new = ttk.Frame(self.nb, padding=(4, 4, 4, 8))
         self.tab_reg = ttk.Frame(self.nb, padding=14)
         self.tab_users = ttk.Frame(self.nb, padding=18)
         self.tab_print = ttk.Frame(self.nb, padding=10)
@@ -11089,8 +11089,16 @@ class App(tk.Tk):
 
     # ---------------- scheda: nuovo intervento ----------------
     def _build_form(self):
-        f = self.tab_new
+        # barra in basso (Salva / Svuota) SEMPRE visibile; il modulo sopra si scorre con la
+        # rotellina o con la barra a destra, cosi' niente resta nascosto sotto il bordo.
+        self.form_bar = ttk.Frame(self.tab_new, padding=(16, 8, 16, 0))
+        self.form_bar.pack(side="bottom", fill="x")
+        self.sf_new = ScrollFrame(self.tab_new)
+        self.sf_new.pack(fill="both", expand=True)
+        f = self.sf_new.inner
         f.columnconfigure(1, weight=1)
+        self.bind("<MouseWheel>", self._wheel_form, add="+")
+        self.bind_all("<FocusIn>", self._mostra_campo_form, add="+")
         self.form_title = ttk.Label(f, text="Nuovo intervento", font=("Segoe UI", 14, "bold"))
         self.form_title.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
 
@@ -11164,8 +11172,9 @@ class App(tk.Tk):
         ttk.Button(tk4, text="Copia per ServiceNow", command=self.copy_form_servicenow).pack(
             side="left", padx=(6, 0))
         ttk.Label(tk4, text="Stato").pack(side="left", padx=(20, 6))
-        ttk.Combobox(tk4, textvariable=self.var_stato, values=STATI_INTERVENTO, width=12,
-                     state="readonly").pack(side="left")
+        self.cb_stato = ttk.Combobox(tk4, textvariable=self.var_stato, values=STATI_INTERVENTO,
+                                     width=12, state="readonly")
+        self.cb_stato.pack(side="left")
         ttk.Label(tk4, style="Hint.TLabel",
                   text="Aperto / In attesa = «Da seguire»."
                   ).pack(side="left", padx=(10, 0))
@@ -11216,18 +11225,82 @@ class App(tk.Tk):
         self.att_strip = ttk.Frame(af)
         self.att_strip.pack(fill="x", pady=(6, 0))
 
-        btns = ttk.Frame(f)
-        btns.grid(row=10, column=1, sticky="w", pady=(14, 0))
+        btns = ttk.Frame(self.form_bar)
+        btns.pack(side="left")
         self.btn_save = ttk.Button(btns, text="Salva intervento", style="Save.TButton",
                                    command=self.save_intervento)
         self.btn_save.pack(side="left")
         self.btn_clear = ttk.Button(btns, text="Svuota", command=self.clear_form)
         self.btn_clear.pack(side="left", padx=(8, 0))
-        self.lbl_status = ttk.Label(f, text="", foreground=GREEN, font=("Segoe UI", 10, "bold"))
-        self.lbl_status.grid(row=11, column=1, sticky="w", pady=(10, 0))
-        ttk.Label(f, text="* campi obbligatori. Scorciatoia: Ctrl+S per salvare.",
-                  style="Hint.TLabel").grid(row=12, column=1, sticky="w", pady=(4, 0))
+        self.lbl_status = ttk.Label(self.form_bar, text="", foreground=GREEN,
+                                    font=("Segoe UI", 10, "bold"))
+        self.lbl_status.pack(side="left", padx=(16, 0))
+        ttk.Label(self.form_bar, text="* campi obbligatori. Scorciatoia: Ctrl+S per salvare.",
+                  style="Hint.TLabel").pack(side="right")
+        for cb in (self.cb_user, self.cb_sede, self.cb_stato):     # la rotellina sopra una tendina
+            cb.bind("<MouseWheel>", self._wheel_su_tendina)        # scorre il modulo, non cambia la voce
         self.refresh_chips()
+
+    def _form_visibile(self):
+        try:
+            return self.nb.select() == str(self.tab_new)
+        except Exception:
+            return False
+
+    def _wheel_form(self, event):
+        """Rotellina: scorre il modulo (non quando il mouse e' su una lista o su una casella
+        di testo che ha ancora da scorrere per conto suo)."""
+        try:
+            if not self._form_visibile():
+                return
+            w = event.widget
+            cls = w.winfo_class()
+            if cls in ("Treeview", "Listbox", "TCombobox"):
+                return                                  # le tendine: _wheel_su_tendina
+            if cls == "Text" and w.yview() != (0.0, 1.0):
+                return
+            if not str(w).startswith(str(self.sf_new)):
+                return                                  # mouse fuori dal modulo
+            self.sf_new.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+        except Exception:
+            pass
+
+    def _form_in_cima(self):
+        """Il modulo riparte dall'alto (dopo «Svuota», un salvataggio o l'apertura di un intervento)."""
+        try:
+            self.sf_new.canvas.yview_moveto(0)
+        except Exception:
+            pass
+
+    def _wheel_su_tendina(self, event):
+        try:
+            self.sf_new.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+        except Exception:
+            pass
+        return "break"
+
+    def _mostra_campo_form(self, event):
+        """Con il tasto Tab il campo che prende il cursore viene portato nella parte visibile."""
+        try:
+            if not self._form_visibile():
+                return
+            w = event.widget
+            if not str(w).startswith(str(self.sf_new.inner)):
+                return
+            cv = self.sf_new.canvas
+            tot = max(1, self.sf_new.inner.winfo_height())
+            alto = cv.winfo_height()
+            if tot <= alto:
+                return
+            y0 = w.winfo_rooty() - self.sf_new.inner.winfo_rooty()
+            y1 = y0 + w.winfo_height()
+            top = cv.canvasy(0)
+            if y0 < top:
+                cv.yview_moveto(max(0, y0 - 10) / tot)
+            elif y1 > top + alto:
+                cv.yview_moveto(min(tot - alto, y1 - alto + 10) / tot)
+        except Exception:
+            pass
 
     def set_now(self):
         self.var_dt.set(datetime.now().strftime("%d/%m/%Y %H:%M"))
@@ -11473,6 +11546,7 @@ class App(tk.Tk):
         self.update_att_strip()
         if getattr(self, "pannello_simili", None) is not None:
             self.pannello_simili.svuota()
+        self._form_in_cima()
         self.cb_user.focus_set()
 
     def save_intervento(self):
@@ -12191,6 +12265,7 @@ class App(tk.Tk):
         self.update_user_hint()
         if getattr(self, "pannello_simili", None) is not None:
             self.pannello_simili.svuota()
+        self._form_in_cima()
         self.nb.select(self.tab_new)
 
     def duplicate_selected(self):
@@ -12225,6 +12300,7 @@ class App(tk.Tk):
         self.update_user_hint()
         if getattr(self, "pannello_simili", None) is not None:
             self.pannello_simili.svuota()
+        self._form_in_cima()
         self.nb.select(self.tab_new)
         self.set_status("Copia pronta: data e ora sono quelle di adesso e le foto non vengono "
                         "copiate. Cambia ciò che serve e salva.")

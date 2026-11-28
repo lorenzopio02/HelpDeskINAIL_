@@ -5,6 +5,11 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
  - TUTTO IN UN'UNICA VERSIONE: PC e telefono hanno le stesse funzioni nuove e si scambiano tutto con il solito file.
    Nel PC c'e' il nuovo menu "Aiuto" (Come si usa / Novita'); nel telefono: Altro > "Aiuto: come si usa", con
    guide passo-passo e 4 brevi video fatti con le schermate vere del telefono.
+ - CORREZIONE (versione 38, PC): il modulo "Nuovo intervento" era diventato piu' alto dello schermo e sotto "Foto
+   allegate" non si vedeva piu' niente, nemmeno il pulsante per salvare. Ora il modulo SCORRE (rotellina del mouse,
+   barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
+   una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
+   tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
  - ULTIMA TANDA (28/11): LE NOVITA' PIU' RECENTI, TUTTE SU PC E TELEFONO. Le prime sono per il lavoro di ogni giorno:
    * CERCA TUTTO (PC: Strumenti > "Cerca tutto" oppure Ctrl+K; telefono: Altro > Cerca tutto, il primo strumento):
      una sola casella per un cognome, il seriale di un PC, un IMEI (anche solo le ultime cifre), un telefono, un INC
