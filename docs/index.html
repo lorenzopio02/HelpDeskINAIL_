@@ -247,6 +247,7 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
   <div class="hint" id="userHint"></div>
   <div class="chips fr" id="lastUsers"></div>
   <label for="fSede">Sede</label><input id="fSede" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" placeholder="Firenze, Livorno, DR Toscana…">
+  <button class="btn sm" type="button" id="gpsBtn" style="margin:4px 0 0">📍 Dove sono? (propone la sede)</button><div id="gpsRes" class="gpC"></div>
   <div class="row"><div><label for="fTel">Telefono</label><input id="fTel" inputmode="tel"></div><div><label for="fImei">IMEI cellulare</label><input id="fImei" inputmode="numeric" data-scan="imei"></div></div>
   <label for="fSn">Seriale del PC</label><input id="fSn" autocapitalize="characters" data-scan="serial">
   <button class="btn" type="button" id="btnCopy">📋 Copia dati utente</button>
@@ -255,6 +256,7 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
   <div class="row"><div><button class="btn" type="button" id="btnTkOpen">🔗 Apri in ServiceNow</button></div><div><button class="btn" type="button" id="btnTkCopy">📋 Copia per ServiceNow</button></div></div>
   <label for="fReq">Per cosa mi hanno chiamato *</label><textarea id="fReq"></textarea>
   <div class="chips fr" id="chReq"></div>
+  <div id="simBox"></div>
   <label for="fSol">Come ho risolto</label><textarea id="fSol"></textarea>
   <div class="chips fr" id="chSol"></div>
   <label for="fNote">Note</label><textarea id="fNote" style="min-height:56px"></textarea>
@@ -751,7 +753,7 @@ function clearForm() {
   ["fUser", "fMat", "fSede", "fTel", "fImei", "fSn", "fTicket", "fReq", "fSol", "fNote"].forEach(i => $(i).value = "");
   $("fStato").value = "Risolto"; $("fExtra").innerHTML = campiHtml("intervento", {});
   $("newTitle").textContent = "Nuovo intervento"; $("btnSave").textContent = "Salva intervento"; $("btnCancelEdit").style.display = "none"; $("btnCancelEdit").textContent = "Annulla modifica";
-  userHint(); renderThumbs(); snap();
+  userHint(); renderThumbs(); snap(); if (window.CERCA) CERCA.pulisciForm();
 }
 $("btnCancelEdit").onclick = async () => { await draftClear(); clearForm(); show($("newMsg"), ""); };
 
@@ -1111,7 +1113,7 @@ function loadInForm(i, u, copia) {
   $("newTitle").textContent = copia ? "Nuovo intervento (copia)" : "Modifica intervento";
   $("btnSave").textContent = copia ? "Salva la copia" : "Salva modifiche";
   $("btnCancelEdit").textContent = copia ? "Annulla copia" : "Annulla modifica"; $("btnCancelEdit").style.display = "block";
-  userHint(); renderThumbs(); snap(); go("new");
+  userHint(); renderThumbs(); snap(); if (window.CERCA) CERCA.pulisciForm(); go("new");
   show($("newMsg"), copia ? "Copia pronta: data e ora sono quelle di adesso e le foto non vengono copiate. Cambia ciò che serve e salva." : "");
 }
 
@@ -1158,7 +1160,7 @@ function editUser(k) {
     <button class="btn" id="eDotAdd" type="button">+ Aggiungi un apparecchio</button>
     ${isNew ? "" : `<label>Dove si siede</label><div id="eDove"></div>`}
     <button class="btn green" id="eSave" type="button">Salva</button>
-    ${isNew ? "" : `<button class="btn" id="eCopy" type="button">📋 Copia dati utente</button><button class="btn navy" id="eSee" type="button">Vedi i suoi interventi</button><button class="btn" id="eVer" type="button">📝 Nuovo verbale per questo utente</button><button class="btn red" id="eDel" type="button">Elimina utente</button>`}
+    ${isNew ? "" : `<button class="btn" id="eCopy" type="button">📋 Copia dati utente</button><button class="btn navy" id="eSee" type="button">Vedi i suoi interventi</button><button class="btn" id="eLost" type="button">📵 Telefono perso o rubato</button><button class="btn" id="eVer" type="button">📝 Nuovo verbale per questo utente</button><button class="btn red" id="eDel" type="button">Elimina utente</button>`}
     <button class="btn" id="eClose" type="button">Chiudi</button><div id="eMsg"></div></div>`;
   m.classList.remove("hidden");
   autoComplete($("eSede"), sedeItems);
@@ -1190,6 +1192,7 @@ function editUser(k) {
     if (window.ROOMS) ROOMS.dove(u.key, $("eDove"));
     $("eCopy").onclick = async () => { const ok = await copyText(userLines({ nome: u.nome, mat: $("eMat").value, sede: $("eSede").value, tel: $("eTel").value, email: cleanMail($("eMail").value), sn: $("eSn").value, imei: $("eImei").value })); show($("eMsg"), ok ? "Dati dell'utente copiati." : "Copia non riuscita.", !ok); };
     $("eVer").onclick = () => VER.chooseTipo(u);
+    $("eLost").onclick = () => CERCA.telefonoPerso(u);
     $("eSee").onclick = () => { m.classList.add("hidden"); $("rUser").value = u.nome; ["rSede", "rTicket", "rTicketNo", "rDal", "rAl", "rSearch", "rStato"].forEach(id => $(id).value = ""); if (window.TOSCANA) TOSCANA.setView("l"); go("reg"); };
     $("eDel").onclick = async () => {
       const n = (await getAll("interventi")).filter(i => keyOf(i.utente) === u.key).length;
@@ -1722,6 +1725,10 @@ function grandezzaFile(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " M
 async function leggiFileDati(file) {
   const buf = new Uint8Array(await file.arrayBuffer()), nome = file.name || "file";
   if (!buf.length) throw new Error(`Il file «${nome}» è vuoto (0 byte). Se è su iCloud o OneDrive aprilo prima nell'app File e aspetta che si scarichi; altrimenti rifallo dal PC con File › Esporta dati per il telefono.`);
+  /* file cifrato dalla protezione aziendale Microsoft (Intune, «MSMAMARPCRYPT»): lo fa l'app OneDrive del telefono quando passa il file ad altre app */
+  const MSMAM = [0x4D, 0x53, 0x4D, 0x41, 0x4D, 0x41, 0x52];
+  if (buf.length > 8 && (MSMAM.every((c, i) => buf[i + 1] === c) || MSMAM.every((c, i) => buf[i] === c)))
+    throw new Error(`Il file «${nome}» è stato cifrato dalla protezione aziendale Microsoft (Intune) dell'app OneDrive: Help Desk non può leggerlo, ma sul PC è a posto. Prova così: apri il sito OneDrive/SharePoint INAIL con Safari (non con l'app OneDrive), scarica il file, poi qui scegli quello dalla cartella «Download» dell'app File. Se il download da Safari è bloccato, è una regola dell'INAIL: va chiesto a loro.`);
   let enc = "utf-8", off = 0;
   if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) off = 3;
   else if (buf[0] === 0xFF && buf[1] === 0xFE) { enc = "utf-16le"; off = 2; }
@@ -1918,11 +1925,16 @@ wire("btnImport", "imFile", false); wire("btnRestore", "rsFile", true);
 </script>
 <script src="contatore.js"></script>
 <script src="registri.js"></script>
+<script src="ricerca.js"></script>
 <script src="registri_ui.js"></script>
+<script src="cercatutto.js"></script>
 <script src="foto.js"></script>
 <script src="scansione.js"></script>
 <script src="giro.js"></script>
 <script src="trova.js"></script>
+<script src="presenze_dati.js"></script>
+<script src="presenze.js"></script>
+<script src="applavoro.js"></script>
 <script src="aiuto.js"></script>
 <script src="verbali.js"></script>
 <script src="stanze.js"></script>

@@ -88,6 +88,11 @@ try:
 except ImportError:
     registri_ui = None
 
+try:
+    import ricerca_ui             # «Cerca tutto», telefono perso o rubato, interventi simili
+except ImportError:
+    ricerca_ui = None
+
 APP_NAME = "Help Desk INAIL"
 
 # Colori presi dal logo INAIL
@@ -646,7 +651,9 @@ def staging_dir():
 SETTINGS_DEFAULT = {"tecnico": "", "sede_citta": "Firenze", "indirizzo": "Via Delle Porte Nuove, 61",
                     "cap": "50144", "cartella_verbali": "", "mappa_pos": "",
                     "modelli_rinomina_chiesto": "", "file_protetti": "",
-                    "link_rapidi": "", "frasi_pronte": ""}
+                    "link_rapidi": "", "frasi_pronte": "",
+                    "presenze_dest": "", "presenze_firma": "", "presenze_oggetto": "", "presenze_corpo": "",
+                    "presenze_fatte": "", "presenze_attivita": "", "msg_firma": ""}
 
 
 def settings_path():
@@ -1663,6 +1670,7 @@ class Database:
                 self.conn.execute("INSERT OR IGNORE INTO sedi_lista(nome) VALUES (?)", (sede,))
         if RG is not None:
             RG.prepara(self.conn)         # tabella delle liste della versione 3
+            RG.semina_messaggi(self.conn)  # gli 8 messaggi pronti di partenza (stessi uid del telefono)
         self.conn.commit()
 
     def _seed(self):
@@ -6291,7 +6299,19 @@ class UserDialog(ModalDialog):
         ttk.Button(btns, text="Annulla", command=self.destroy).pack(side="right")
         ttk.Button(btns, text="Salva", style="Save.TButton", command=self.save).pack(
             side="right", padx=(0, 8))
+        self._user = user
+        self._app_di = parent if isinstance(parent, App) else getattr(parent, "app", parent)
+        if user is not None and "TelefonoPersoDialog" in RUI:
+            ttk.Button(btns, text="📵 Telefono perso o rubato…", command=self.telefono_perso).pack(
+                side="left")
         self.bind("<Return>", lambda e: invio_avanza(self, e) or self.save())
+
+    def telefono_perso(self):
+        """Prepara il testo per il blocco di SIM e telefono con i dati di questa persona."""
+        u = dict(self._user or {})
+        for k, v in self.vars.items():
+            u[k] = v.get()
+        return RUI["TelefonoPersoDialog"](self, self._app_di, u)
 
     def write_mail(self):
         address = clean_email(self.vars["email"].get())
@@ -10681,6 +10701,8 @@ class MergeDuplicatesDialog(ModalDialog):
 RUI = {}
 if RG is not None and registri_ui is not None:
     RUI = registri_ui.install(sys.modules[__name__])      # finestre delle liste della versione 3
+    if ricerca_ui is not None:
+        RUI.update(ricerca_ui.install(sys.modules[__name__]))
 
 
 class App(tk.Tk):
@@ -10754,8 +10776,34 @@ class App(tk.Tk):
         self.refresh_verbali()
         self.clear_form()
         self.bind("<Control-s>", lambda e: self.save_intervento())
+        self.bind("<Control-k>", lambda e: self.open_cerca())
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(700, self.check_model_names)
+        self._prom_chiesto = None
+        self.after(2500, self.controlla_promemoria_presenze)
+
+    # ---------------- promemoria di fine mese: «invia per email le presenze» ----------------
+    def controlla_promemoria_presenze(self, oggi=None):
+        """L'ultimo giorno lavorativo del mese (o nei giorni dopo, se non hai segnato «fatto») ricorda di inviare le presenze.
+        Si ripete ogni mezz'ora, ma una sola volta al giorno per mese se rispondi «Più tardi»."""
+        try:
+            self.after(30 * 60 * 1000, self.controlla_promemoria_presenze)
+        except Exception:
+            pass
+        if RG is None or not RUI or "PromemoriaPresenze" not in RUI:
+            return None
+        import presenze as PRS
+        oggi = oggi or date.today().isoformat()
+        dovuti = PRS.promemoria_dovuti(oggi, PRS.fatti_da_testo(self.settings.get("presenze_fatte", "")))
+        if not dovuti or self._prom_chiesto == (oggi, dovuti[0]["mese"]):
+            return None
+        self._prom_chiesto = (oggi, dovuti[0]["mese"])
+        return RUI["PromemoriaPresenze"](self, dovuti[0])
+
+    def segna_presenze_fatte(self, mese):
+        import presenze as PRS
+        self.settings["presenze_fatte"] = PRS.fatti_a_testo(PRS.fatti_da_testo(self.settings.get("presenze_fatte", "")) + [mese])
+        save_settings(self.settings)
 
     # ---------------- nomi dei modelli ----------------
     def check_model_names(self):
@@ -10867,8 +10915,10 @@ class App(tk.Tk):
                                command=lambda c=coll: self.open_registro(c))
         if RG is not None and RUI:
             st.add_separator()
+            st.add_command(label="Cerca tutto…  (Ctrl+K)", command=self.open_cerca)
             st.add_command(label="Giro delle stampanti (dal telefono)…", command=self.open_giro)
             st.add_command(label="Trova sulla pianta…", command=self.open_trova)
+            st.add_command(label="Presenze del mese (foglio Excel)…", command=self.open_presenze)
             st.add_command(label="Foto per ServiceNow (INC…_1, _2)…", command=self.open_foto_snow)
         menubar.add_cascade(label="Strumenti", menu=st)
         self.menu_strumenti = st
@@ -10916,6 +10966,17 @@ class App(tk.Tk):
         if RG is None or not RUI:
             return None
         return RUI["TrovaDialog"](self)
+
+    def open_cerca(self):
+        if RG is None or not RUI or "CercaTuttoDialog" not in RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma manca il file ricerca_ui.py.")
+            return None
+        return RUI["CercaTuttoDialog"](self)
+
+    def open_presenze(self):
+        if RG is None or not RUI:
+            return None
+        return RUI["PresenzeDialog"](self)
 
     def open_registro(self, coll):
         if RG is None or not RUI:
@@ -11118,6 +11179,9 @@ class App(tk.Tk):
         self.t_richiesta.grid(row=0, column=0, sticky="ew")
         self.chips_req = ttk.Frame(rf)                    # frasi pronte sotto la casella
         self.chips_req.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.pannello_simili = RUI["PannelloSimili"](rf, self, 2) if "PannelloSimili" in RUI else None
+        if self.pannello_simili is not None:                # «Già risolto altre volte»
+            self.t_richiesta.bind("<KeyRelease>", lambda e: self.pannello_simili.programma(), add="+")
 
         ttk.Label(f, text="Come ho risolto").grid(row=6, column=0, sticky="nw", pady=6,
                                                   padx=(0, 14))
@@ -11407,6 +11471,8 @@ class App(tk.Tk):
         self.btn_clear.configure(text="Svuota")
         self.update_user_hint()
         self.update_att_strip()
+        if getattr(self, "pannello_simili", None) is not None:
+            self.pannello_simili.svuota()
         self.cb_user.focus_set()
 
     def save_intervento(self):
@@ -12123,6 +12189,8 @@ class App(tk.Tk):
         self.btn_save.configure(text="Salva modifiche")
         self.btn_clear.configure(text="Annulla modifica")
         self.update_user_hint()
+        if getattr(self, "pannello_simili", None) is not None:
+            self.pannello_simili.svuota()
         self.nb.select(self.tab_new)
 
     def duplicate_selected(self):
@@ -12155,6 +12223,8 @@ class App(tk.Tk):
         self.btn_save.configure(text="Salva la copia")
         self.btn_clear.configure(text="Annulla copia")
         self.update_user_hint()
+        if getattr(self, "pannello_simili", None) is not None:
+            self.pannello_simili.svuota()
         self.nb.select(self.tab_new)
         self.set_status("Copia pronta: data e ora sono quelle di adesso e le foto non vengono "
                         "copiate. Cambia ciò che serve e salva.")
@@ -15801,12 +15871,59 @@ class App(tk.Tk):
             self.destroy()
 
 
+def promemoria_presenze_solo(oggi=None):
+    """Lanciato dalla sveglia di Windows (--promemoria-presenze): se oggi è da ricordare mostra una finestrella,
+    altrimenti non fa niente e si chiude subito."""
+    try:
+        import presenze as PRS
+    except ImportError:
+        return None
+    s = load_settings()
+    dovuti = PRS.promemoria_dovuti(oggi or date.today().isoformat(), PRS.fatti_da_testo(s.get("presenze_fatte", "")))
+    if not dovuti:
+        return None
+    r = dovuti[0]
+    root = tk.Tk()
+    root.title(APP_NAME + " - Presenze")
+    root.attributes("-topmost", True)
+    f = ttk.Frame(root, padding=18)
+    f.pack(fill="both", expand=True)
+    quando = ("Oggi è l'ultimo giorno lavorativo del mese." if r["ritardo"] == 0 else
+              "Sei in ritardo di %d %s." % (r["ritardo"], "giorno" if r["ritardo"] == 1 else "giorni"))
+    ttk.Label(f, text="📅  Invia per email le presenze di %s %d" % (PRS.NOMI[r["m"]], r["anno"]), font=("Segoe UI", 12, "bold")).pack(anchor="w")
+    ttk.Label(f, text=quando, wraplength=380, justify="left").pack(anchor="w", pady=(6, 12))
+    bar = ttk.Frame(f)
+    bar.pack(fill="x")
+
+    def apri():
+        import subprocess
+        exe, pre = PRS.comando_programma()
+        try:
+            subprocess.Popen([exe] + list(pre))
+        except OSError:
+            pass
+        root.destroy()
+
+    def fatto():
+        s["presenze_fatte"] = PRS.fatti_a_testo(PRS.fatti_da_testo(s.get("presenze_fatte", "")) + [r["mese"]])
+        save_settings(s)
+        root.destroy()
+    ttk.Button(bar, text="Apri Help Desk", command=apri).pack(side="left")
+    ttk.Button(bar, text="Già inviate", command=fatto).pack(side="left", padx=8)
+    ttk.Button(bar, text="Chiudi", command=root.destroy).pack(side="right")
+    root.mainloop()
+    return r
+
+
 def main():
     try:  # schermo nitido su Windows con scala 125%/150%
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         pass
+    if "--promemoria-presenze" in sys.argv[1:]:
+        promemoria_presenze_solo()
+        return
     App().mainloop()
 
 

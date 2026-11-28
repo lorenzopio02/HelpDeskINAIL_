@@ -5,9 +5,9 @@
 (function () {
   "use strict";
   /*SCHEMA_BEGIN*/
-  const SCHEMA = {"trasferta": {"titolo": "Trasferte e appuntamenti", "una": "voce", "icona": "🚗", "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Trasferta", "Appuntamento"], "default": "Trasferta"}, {"k": "data", "l": "Data", "t": "d", "r": 1, "default": "oggi"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "luogo", "l": "Luogo / indirizzo", "t": "t"}, {"k": "partenza", "l": "Partenza (ora)", "t": "o", "ab": "Partenza"}, {"k": "arrivo", "l": "Rientro (ora)", "t": "o", "ab": "Rientro"}, {"k": "km", "l": "Km percorsi", "t": "n", "ab": "Km"}, {"k": "speso", "l": "Importo speso per il rimborso (€)", "t": "e", "ab": "Speso"}, {"k": "motivo", "l": "Motivo", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "scontrino", "l": "Foto dello scontrino (facoltativa)", "t": "f", "max": 3}], "titolo_voce": ["data", "sede", "luogo"], "sotto_voce": ["motivo"], "colonne": ["data", "tipo", "sede", "partenza", "arrivo", "km", "speso", "motivo"], "ordina": [["data", "desc"], ["partenza", "desc"]], "filtri": ["tipo", "sede"], "persone": false}, "banco": {"titolo": "Banco di lavoro (PC e cellulari)", "una": "apparato", "icona": "🛠", "campi": [{"k": "tipo", "l": "Che cos'è", "t": "s", "opz": ["PC", "Cellulare", "Altro"], "default": "PC"}, {"k": "modello", "l": "Modello", "t": "t"}, {"k": "seriale", "l": "Seriale / IMEI", "t": "t"}, {"k": "persona", "l": "Per chi è", "t": "p"}, {"k": "stato", "l": "Stato", "t": "s", "opz": ["Da configurare", "In corso", "Pronto", "Consegnato"], "default": "Da configurare"}, {"k": "data_in", "l": "Arrivato il", "t": "d", "default": "oggi"}, {"k": "data_fine", "l": "Consegnato il", "t": "d"}, {"k": "ticket", "l": "Ticket (INC…)", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "storico", "l": "Cosa è successo", "t": "g"}], "titolo_voce": ["persona", "modello"], "sotto_voce": ["tipo", "seriale"], "colonne": ["persona", "tipo", "modello", "seriale", "stato", "data_in"], "ordina": [["@stato_banco", "asc"], ["persona", "asc"], ["modello", "asc"]], "filtri": ["stato", "tipo"], "persone": true}, "checklist": {"titolo": "Checklist nuovo arrivo / cessazione", "una": "checklist", "icona": "☑", "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Nuovo arrivo", "Cessazione"], "default": "Nuovo arrivo"}, {"k": "persona", "l": "Persona", "t": "p", "r": 1}, {"k": "data", "l": "Data", "t": "d", "default": "oggi"}, {"k": "voci", "l": "Da fare", "t": "c"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["persona"], "sotto_voce": ["tipo", "data"], "colonne": ["persona", "tipo", "data", "@avanzamento"], "ordina": [["persona", "asc"], ["data", "desc"]], "filtri": ["tipo"], "persone": true}, "rubrica": {"titolo": "Rubrica per sede", "una": "contatto", "icona": "📒", "campi": [{"k": "nome", "l": "Nome", "t": "t", "r": 1}, {"k": "ruolo", "l": "Chi è", "t": "s", "opz": ["Tecnico Konica", "Referente locale", "Assistenza", "Fornitore", "Altro"], "default": "Referente locale"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "telefono", "l": "Telefono", "t": "tel"}, {"k": "cellulare", "l": "Cellulare", "t": "tel"}, {"k": "email", "l": "Email", "t": "mail"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["nome"], "sotto_voce": ["ruolo", "sede"], "colonne": ["nome", "ruolo", "sede", "telefono", "cellulare", "email"], "ordina": [["nome", "asc"]], "filtri": ["sede", "ruolo"], "persone": true}, "linea": {"titolo": "Linee e SIM", "una": "linea", "icona": "📶", "campi": [{"k": "numero", "l": "Numero di telefono", "t": "tel", "r": 1}, {"k": "operatore", "l": "Operatore", "t": "t"}, {"k": "sim", "l": "SIM (numero seriale)", "t": "t"}, {"k": "persona", "l": "Di chi è", "t": "p"}, {"k": "apparecchio", "l": "Su quale apparecchio", "t": "t"}, {"k": "imei", "l": "IMEI", "t": "t"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "stato", "l": "Stato", "t": "s", "opz": ["Attiva", "Sospesa", "Cessata"], "default": "Attiva"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["numero", "persona"], "sotto_voce": ["operatore", "sede"], "colonne": ["numero", "persona", "operatore", "sim", "apparecchio", "sede", "stato"], "ordina": [["persona", "asc"], ["numero", "asc"]], "filtri": ["sede", "stato", "@senza_apparecchio"], "persone": true}, "sala": {"titolo": "Sale riunioni", "una": "sala", "icona": "🎦", "campi": [{"k": "nome", "l": "Nome della sala", "t": "t", "r": 1}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "piano", "l": "Piano", "t": "t"}, {"k": "capienza", "l": "Posti", "t": "i"}, {"k": "dotazione", "l": "Cosa c'è (schermo, videocamera, microfoni…)", "t": "a"}, {"k": "accensione", "l": "Come si accende tutto", "t": "a"}, {"k": "problemi", "l": "Problemi avuti", "t": "g"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["nome"], "sotto_voce": ["sede", "piano"], "colonne": ["nome", "sede", "piano", "capienza", "@problemi"], "ordina": [["sede", "asc"], ["nome", "asc"]], "filtri": ["sede"], "persone": false}, "rete": {"titolo": "Apparati di rete e proiettori", "una": "apparato", "icona": "📡", "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Switch", "Access point", "UPS", "Proiettore", "Altro"], "default": "Switch"}, {"k": "nome", "l": "Nome / etichetta", "t": "t", "r": 1}, {"k": "modello", "l": "Modello", "t": "t"}, {"k": "seriale", "l": "Numero di serie", "t": "t"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "piano", "l": "Piano", "t": "t"}, {"k": "stanza", "l": "Stanza", "t": "t"}, {"k": "ip", "l": "Indirizzo IP", "t": "t"}, {"k": "stato", "l": "Stato", "t": "s", "opz": ["Funziona", "Da controllare", "Guasto"], "default": "Funziona"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "foto", "l": "Foto", "t": "f", "max": 3}], "titolo_voce": ["nome"], "sotto_voce": ["tipo", "sede", "piano", "stanza"], "colonne": ["nome", "tipo", "modello", "seriale", "sede", "piano", "stanza", "stato"], "ordina": [["sede", "asc"], ["tipo", "asc"], ["nome", "asc"]], "filtri": ["tipo", "sede", "stato"], "persone": false}, "presa": {"titolo": "Prese di rete e porte dello switch", "una": "presa", "icona": "🔌", "campi": [{"k": "sede", "l": "Sede", "t": "sede"}, {"k": "stanza", "l": "Stanza", "t": "t", "r": 1}, {"k": "presa", "l": "Presa (numero scritto sulla placca)", "t": "t", "r": 1}, {"k": "switch", "l": "Switch / armadio", "t": "t"}, {"k": "porta", "l": "Porta dello switch", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["stanza", "presa"], "sotto_voce": ["switch", "porta"], "colonne": ["sede", "stanza", "presa", "switch", "porta", "note"], "ordina": [["sede", "asc"], ["@stanza_naturale", "asc"], ["@presa_naturale", "asc"]], "filtri": ["sede"], "persone": false}, "materiale": {"titolo": "Magazzino piccoli materiali", "una": "materiale", "icona": "📦", "campi": [{"k": "nome", "l": "Materiale", "t": "t", "r": 1}, {"k": "categoria", "l": "Tipo (mouse, tastiera, cavo…)", "t": "t"}, {"k": "quantita", "l": "Quanti ce ne sono", "t": "i", "default": "0"}, {"k": "soglia", "l": "Avvisami quando ne restano", "t": "i", "default": "1"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "movimenti", "l": "Entrate e consegne", "t": "g"}], "titolo_voce": ["nome"], "sotto_voce": ["categoria"], "colonne": ["nome", "categoria", "quantita", "soglia", "@scorta"], "ordina": [["categoria", "asc"], ["nome", "asc"]], "filtri": ["@sotto_soglia"], "persone": false}, "giro": {"titolo": "Giro delle stampanti", "una": "controllo", "icona": "🖨", "nascosta": true, "campi": [{"k": "stampante", "l": "Stampante (uid)", "t": "t", "r": 1}, {"k": "quando", "l": "Quando (aaaa-mm-gg hh:mm)", "t": "t"}, {"k": "stato", "l": "Com'è", "t": "s", "opz": ["OK", "Toner basso", "Carta", "Errore", "Altro"], "default": "OK"}, {"k": "errore", "l": "Che errore dà", "t": "a"}, {"k": "foto", "l": "Foto", "t": "f", "max": 3}, {"k": "ticket", "l": "Ticket aperto (INC…)", "t": "t"}, {"k": "ticket_ora", "l": "Ticket aperto il (aaaa-mm-gg hh:mm)", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["stato"], "sotto_voce": ["errore"], "colonne": ["quando", "stato", "errore", "ticket"], "ordina": [["quando", "desc"]], "filtri": [], "persone": false}, "modello_cl": {"titolo": "Modello checklist", "una": "modello", "icona": "☑", "nascosta": true, "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Nuovo arrivo", "Cessazione"], "default": "Nuovo arrivo"}, {"k": "voci", "l": "Voci", "t": "c"}], "titolo_voce": ["tipo"], "sotto_voce": [], "colonne": ["tipo"], "ordina": [["tipo", "asc"]], "filtri": [], "persone": false}};
-  const COLL_ORDINE = ["trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale"];
-  const STATI_BANCO = ["Da configurare", "In corso", "Pronto", "Consegnato"], STATI_GIRO = ["OK", "Toner basso", "Carta", "Errore", "Altro"], STATI_RETE = ["Funziona", "Da controllare", "Guasto"], VOCI_ARRIVO = ["Account e posta creati", "PC configurato", "PC consegnato con verbale firmato", "Cellulare e SIM consegnati con verbale", "Monitor, tastiera e mouse consegnati", "Accessi e permessi richiesti", "Stampante installata", "Telefono Teams attivo", "Postazione e stanza segnate nella scheda", "Persona avvisata dei contatti dell'help desk"], VOCI_CESSAZIONE = ["PC ritirato", "Cellulare e SIM ritirati", "Cuffie e accessori ritirati", "Verbale di restituzione compilato e firmato", "Account e accessi disattivati", "Posta e documenti salvati", "Postazione liberata", "Inventario aggiornato"], MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+  const SCHEMA = {"trasferta": {"titolo": "Trasferte e appuntamenti", "una": "voce", "icona": "🚗", "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Trasferta", "Appuntamento"], "default": "Trasferta"}, {"k": "data", "l": "Data", "t": "d", "r": 1, "default": "oggi"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "luogo", "l": "Luogo / indirizzo", "t": "t"}, {"k": "partenza", "l": "Partenza (ora)", "t": "o", "ab": "Partenza"}, {"k": "arrivo", "l": "Rientro (ora)", "t": "o", "ab": "Rientro"}, {"k": "mezzo", "l": "Mezzo usato", "t": "s", "opz": ["Auto propria", "Auto di servizio", "Treno", "Autobus", "Altro"], "default": "Auto propria", "ab": "Mezzo"}, {"k": "km", "l": "Km percorsi", "t": "n", "ab": "Km"}, {"k": "spese", "l": "Spese (treno, parcheggio, pedaggio…): ogni voce con il suo importo", "t": "x"}, {"k": "speso", "l": "Importo speso per il rimborso (€): se scrivi le spese qui sopra si calcola da solo", "t": "e", "ab": "Speso"}, {"k": "motivo", "l": "Motivo", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "scontrino", "l": "Foto dello scontrino (facoltativa)", "t": "f", "max": 3}], "titolo_voce": ["data", "sede", "luogo"], "sotto_voce": ["motivo"], "colonne": ["data", "tipo", "sede", "partenza", "arrivo", "mezzo", "km", "speso", "motivo"], "ordina": [["data", "desc"], ["partenza", "desc"]], "filtri": ["tipo", "sede"], "persone": false}, "banco": {"titolo": "Banco di lavoro (PC e cellulari)", "una": "apparato", "icona": "🛠", "campi": [{"k": "tipo", "l": "Che cos'è", "t": "s", "opz": ["PC", "Cellulare", "Altro"], "default": "PC"}, {"k": "modello", "l": "Modello", "t": "t"}, {"k": "seriale", "l": "Seriale / IMEI", "t": "t"}, {"k": "persona", "l": "Per chi è", "t": "p"}, {"k": "stato", "l": "Stato", "t": "s", "opz": ["Da configurare", "In corso", "Pronto", "Consegnato"], "default": "Da configurare"}, {"k": "data_in", "l": "Arrivato il", "t": "d", "default": "oggi"}, {"k": "data_fine", "l": "Consegnato il", "t": "d"}, {"k": "ticket", "l": "Ticket (INC…)", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "storico", "l": "Cosa è successo", "t": "g"}], "titolo_voce": ["persona", "modello"], "sotto_voce": ["tipo", "seriale"], "colonne": ["persona", "tipo", "modello", "seriale", "stato", "data_in"], "ordina": [["@stato_banco", "asc"], ["persona", "asc"], ["modello", "asc"]], "filtri": ["stato", "tipo"], "persone": true}, "checklist": {"titolo": "Checklist nuovo arrivo / cessazione", "una": "checklist", "icona": "☑", "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Nuovo arrivo", "Cessazione"], "default": "Nuovo arrivo"}, {"k": "persona", "l": "Persona", "t": "p", "r": 1}, {"k": "data", "l": "Data", "t": "d", "default": "oggi"}, {"k": "voci", "l": "Da fare", "t": "c"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["persona"], "sotto_voce": ["tipo", "data"], "colonne": ["persona", "tipo", "data", "@avanzamento"], "ordina": [["persona", "asc"], ["data", "desc"]], "filtri": ["tipo"], "persone": true}, "rubrica": {"titolo": "Rubrica per sede", "una": "contatto", "icona": "📒", "campi": [{"k": "nome", "l": "Nome", "t": "t", "r": 1}, {"k": "ruolo", "l": "Chi è", "t": "s", "opz": ["Tecnico Konica", "Referente locale", "Assistenza", "Fornitore", "Altro"], "default": "Referente locale"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "telefono", "l": "Telefono", "t": "tel"}, {"k": "cellulare", "l": "Cellulare", "t": "tel"}, {"k": "email", "l": "Email", "t": "mail"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["nome"], "sotto_voce": ["ruolo", "sede"], "colonne": ["nome", "ruolo", "sede", "telefono", "cellulare", "email"], "ordina": [["nome", "asc"]], "filtri": ["sede", "ruolo"], "persone": true}, "linea": {"titolo": "Linee e SIM", "una": "linea", "icona": "📶", "campi": [{"k": "numero", "l": "Numero di telefono", "t": "tel", "r": 1}, {"k": "operatore", "l": "Operatore", "t": "t"}, {"k": "sim", "l": "SIM (numero seriale)", "t": "t"}, {"k": "persona", "l": "Di chi è", "t": "p"}, {"k": "apparecchio", "l": "Su quale apparecchio", "t": "t"}, {"k": "imei", "l": "IMEI", "t": "t"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "stato", "l": "Stato", "t": "s", "opz": ["Attiva", "Sospesa", "Cessata"], "default": "Attiva"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["numero", "persona"], "sotto_voce": ["operatore", "sede"], "colonne": ["numero", "persona", "operatore", "sim", "apparecchio", "sede", "stato"], "ordina": [["persona", "asc"], ["numero", "asc"]], "filtri": ["sede", "stato", "@senza_apparecchio"], "persone": true}, "sala": {"titolo": "Sale riunioni", "una": "sala", "icona": "🎦", "campi": [{"k": "nome", "l": "Nome della sala", "t": "t", "r": 1}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "piano", "l": "Piano", "t": "t"}, {"k": "capienza", "l": "Posti", "t": "i"}, {"k": "dotazione", "l": "Cosa c'è (schermo, videocamera, microfoni…)", "t": "a"}, {"k": "accensione", "l": "Come si accende tutto", "t": "a"}, {"k": "problemi", "l": "Problemi avuti", "t": "g"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["nome"], "sotto_voce": ["sede", "piano"], "colonne": ["nome", "sede", "piano", "capienza", "@problemi"], "ordina": [["sede", "asc"], ["nome", "asc"]], "filtri": ["sede"], "persone": false}, "rete": {"titolo": "Apparati di rete e proiettori", "una": "apparato", "icona": "📡", "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Switch", "Access point", "UPS", "Proiettore", "Altro"], "default": "Switch"}, {"k": "nome", "l": "Nome / etichetta", "t": "t", "r": 1}, {"k": "modello", "l": "Modello", "t": "t"}, {"k": "seriale", "l": "Numero di serie", "t": "t"}, {"k": "sede", "l": "Sede", "t": "sede"}, {"k": "piano", "l": "Piano", "t": "t"}, {"k": "stanza", "l": "Stanza", "t": "t"}, {"k": "ip", "l": "Indirizzo IP", "t": "t"}, {"k": "stato", "l": "Stato", "t": "s", "opz": ["Funziona", "Da controllare", "Guasto"], "default": "Funziona"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "foto", "l": "Foto", "t": "f", "max": 3}], "titolo_voce": ["nome"], "sotto_voce": ["tipo", "sede", "piano", "stanza"], "colonne": ["nome", "tipo", "modello", "seriale", "sede", "piano", "stanza", "stato"], "ordina": [["sede", "asc"], ["tipo", "asc"], ["nome", "asc"]], "filtri": ["tipo", "sede", "stato"], "persone": false}, "presa": {"titolo": "Prese di rete e porte dello switch", "una": "presa", "icona": "🔌", "campi": [{"k": "sede", "l": "Sede", "t": "sede"}, {"k": "stanza", "l": "Stanza", "t": "t", "r": 1}, {"k": "presa", "l": "Presa (numero scritto sulla placca)", "t": "t", "r": 1}, {"k": "switch", "l": "Switch / armadio", "t": "t"}, {"k": "porta", "l": "Porta dello switch", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["stanza", "presa"], "sotto_voce": ["switch", "porta"], "colonne": ["sede", "stanza", "presa", "switch", "porta", "note"], "ordina": [["sede", "asc"], ["@stanza_naturale", "asc"], ["@presa_naturale", "asc"]], "filtri": ["sede"], "persone": false}, "materiale": {"titolo": "Magazzino piccoli materiali", "una": "materiale", "icona": "📦", "campi": [{"k": "nome", "l": "Materiale", "t": "t", "r": 1}, {"k": "categoria", "l": "Tipo (mouse, tastiera, cavo…)", "t": "t"}, {"k": "quantita", "l": "Quanti ce ne sono", "t": "i", "default": "0"}, {"k": "soglia", "l": "Avvisami quando ne restano", "t": "i", "default": "1"}, {"k": "note", "l": "Note", "t": "a"}, {"k": "movimenti", "l": "Entrate e consegne", "t": "g"}], "titolo_voce": ["nome"], "sotto_voce": ["categoria"], "colonne": ["nome", "categoria", "quantita", "soglia", "@scorta"], "ordina": [["categoria", "asc"], ["nome", "asc"]], "filtri": ["@sotto_soglia"], "persone": false}, "ore": {"titolo": "Saldo ore (straordinari e recuperi)", "una": "voce", "icona": "⏱", "campi": [{"k": "tipo", "l": "Che cos'è", "t": "s", "opz": ["Straordinario", "Recupero", "Saldo di partenza"], "default": "Straordinario"}, {"k": "data", "l": "Data", "t": "d", "r": 1, "default": "oggi"}, {"k": "durata", "l": "Quanto tempo (per esempio 1:30, 2h, 45 min; un numero solo: fino a 12 sono ore, da 13 in su minuti)", "t": "h", "r": 1, "ab": "Tempo"}, {"k": "motivo", "l": "Motivo", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["data", "tipo"], "sotto_voce": ["durata", "motivo"], "colonne": ["data", "tipo", "durata", "motivo"], "ordina": [["data", "desc"]], "filtri": ["tipo"], "persone": false}, "messaggio": {"titolo": "Messaggi pronti per i colleghi", "una": "messaggio", "icona": "✉", "campi": [{"k": "titolo", "l": "Titolo", "t": "t", "r": 1}, {"k": "testo", "l": "Testo (puoi usare {nome}, {persona}, {inc}, {oggi}, {ora}, {sede}, {firma})", "t": "a", "r": 1, "max": 1500}], "titolo_voce": ["titolo"], "sotto_voce": [], "colonne": ["titolo", "testo"], "ordina": [["titolo", "asc"]], "filtri": [], "persone": false}, "guida": {"titolo": "Guide da girare ai colleghi", "una": "guida", "icona": "📘", "campi": [{"k": "titolo", "l": "Titolo", "t": "t", "r": 1}, {"k": "testo", "l": "Istruzioni passo per passo", "t": "a", "r": 1, "max": 6000}, {"k": "foto", "l": "Immagini (screenshot)", "t": "f", "max": 6}], "titolo_voce": ["titolo"], "sotto_voce": [], "colonne": ["titolo", "testo"], "ordina": [["titolo", "asc"]], "filtri": [], "persone": false}, "giro": {"titolo": "Giro delle stampanti", "una": "controllo", "icona": "🖨", "nascosta": true, "campi": [{"k": "stampante", "l": "Stampante (uid)", "t": "t", "r": 1}, {"k": "quando", "l": "Quando (aaaa-mm-gg hh:mm)", "t": "t"}, {"k": "stato", "l": "Com'è", "t": "s", "opz": ["OK", "Toner basso", "Carta", "Errore", "Altro"], "default": "OK"}, {"k": "errore", "l": "Che errore dà", "t": "a"}, {"k": "foto", "l": "Foto", "t": "f", "max": 3}, {"k": "ticket", "l": "Ticket aperto (INC…)", "t": "t"}, {"k": "ticket_ora", "l": "Ticket aperto il (aaaa-mm-gg hh:mm)", "t": "t"}, {"k": "note", "l": "Note", "t": "a"}], "titolo_voce": ["stato"], "sotto_voce": ["errore"], "colonne": ["quando", "stato", "errore", "ticket"], "ordina": [["quando", "desc"]], "filtri": [], "persone": false}, "modello_cl": {"titolo": "Modello checklist", "una": "modello", "icona": "☑", "nascosta": true, "campi": [{"k": "tipo", "l": "Tipo", "t": "s", "opz": ["Nuovo arrivo", "Cessazione"], "default": "Nuovo arrivo"}, {"k": "voci", "l": "Voci", "t": "c"}], "titolo_voce": ["tipo"], "sotto_voce": [], "colonne": ["tipo"], "ordina": [["tipo", "asc"]], "filtri": [], "persone": false}};
+  const COLL_ORDINE = ["trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale", "ore", "messaggio", "guida"];
+  const STATI_BANCO = ["Da configurare", "In corso", "Pronto", "Consegnato"], STATI_GIRO = ["OK", "Toner basso", "Carta", "Errore", "Altro"], STATI_RETE = ["Funziona", "Da controllare", "Guasto"], VOCI_ARRIVO = ["Account e posta creati", "PC configurato", "PC consegnato con verbale firmato", "Cellulare e SIM consegnati con verbale", "Monitor, tastiera e mouse consegnati", "Accessi e permessi richiesti", "Stampante installata", "Telefono Teams attivo", "Postazione e stanza segnate nella scheda", "Persona avvisata dei contatti dell'help desk"], VOCI_CESSAZIONE = ["PC ritirato", "Cellulare e SIM ritirati", "Cuffie e accessori ritirati", "Verbale di restituzione compilato e firmato", "Account e accessi disattivati", "Posta e documenti salvati", "Postazione liberata", "Inventario aggiornato"], MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"], VOCI_SPESA = ["Treno", "Autobus", "Parcheggio", "Pedaggio", "Carburante", "Taxi", "Altro"], MSG_SEED_DATA = "2026-11-28T00:00:00.000Z", MESSAGGI_BASE = [["seed-msg-01", "PC pronto da ritirare", "Buongiorno {nome},\nil tuo PC è pronto: puoi passare a ritirarlo quando vuoi.\n\nCordiali saluti,\n{firma}\nHelp Desk"], ["seed-msg-02", "Cellulare pronto da ritirare", "Buongiorno {nome},\nil tuo cellulare è pronto: puoi passare a ritirarlo quando vuoi. Porta con te un documento per la firma del verbale.\n\nCordiali saluti,\n{firma}\nHelp Desk"], ["seed-msg-03", "Sono passato ma non c'eri", "Buongiorno {nome},\nsono passato oggi alle {ora} per risolvere il problema, ma non ti ho trovato. Dimmi quando ti è comodo e ripasso volentieri.\n\nCordiali saluti,\n{firma}\nHelp Desk"], ["seed-msg-04", "Ho chiuso il ticket", "Buongiorno {nome},\nho chiuso il ticket {inc}: il problema risulta risolto. Se dovesse ripresentarsi, rispondi pure a questo messaggio.\n\nCordiali saluti,\n{firma}\nHelp Desk"], ["seed-msg-05", "Passo da te per l'intervento", "Buongiorno {nome},\npasso da te {oggi} per l'intervento sul tuo PC. Ti va bene? Se preferisci un altro orario, dimmelo pure.\n\nCordiali saluti,\n{firma}\nHelp Desk"], ["seed-msg-06", "Serve riavviare il PC", "Buongiorno {nome},\nper completare l'intervento serve riavviare il PC. Puoi farlo appena possibile? Grazie.\n\nCordiali saluti,\n{firma}\nHelp Desk"], ["seed-msg-07", "Mi servono più informazioni", "Buongiorno {nome},\nper procedere con la richiesta {inc} mi servono alcune informazioni: (scrivi qui cosa ti serve). Grazie per la collaborazione.\n\nCordiali saluti,\n{firma}\nHelp Desk"], ["seed-msg-08", "Sostituzione dell'apparecchio", "Buongiorno {nome},\ndobbiamo sostituire il tuo apparecchio. Quando puoi passare da me? Porta anche gli accessori (caricabatterie, mouse e cavi).\n\nCordiali saluti,\n{firma}\nHelp Desk"]];
   /*SCHEMA_END*/
   const MAX_FOTO_DATA = 700000;
 
@@ -116,10 +116,83 @@
     }
     return out;
   }
+  function puliscDurata(t) {
+    let s = unaRiga(t, 30).toLowerCase().split("−").join("-").split("–").join("-");
+    const neg = s.startsWith("-");
+    s = s.replace(/^[+\-]+/, "").trim();
+    let tot = null, m = /^(\d{1,3}):(\d{1,2})$/.exec(s);
+    if (m) { if (+m[2] < 60) tot = +m[1] * 60 + +m[2]; }
+    else if ((m = /^(\d{1,3})\s*(?:h|ore|ora|o)\s*(?:(\d{1,2})\s*(?:m|min|minuti)?)?$/.exec(s))) { if (+(m[2] || 0) < 60) tot = +m[1] * 60 + +(m[2] || 0); }
+    else if ((m = /^(\d{1,5})\s*(?:m|min|minuti)$/.exec(s))) tot = +m[1];
+    else if ((m = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(s))) {
+      if (m[2] === undefined && +m[1] >= 13) tot = +m[1];
+      else { const dec = ((m[2] || "") + "00").slice(0, 2); tot = +m[1] * 60 + fl(+dec * 60 + 50, 100); }
+    }
+    if (!tot || tot > 99999) return "";
+    return String(neg ? -tot : tot);
+  }
+  function durataIt(v) {
+    const s = unaRiga(v, 12);
+    if (!/^-?\d{1,6}$/.test(s)) return "";
+    const m = parseInt(s, 10), a = Math.abs(m), h = fl(a, 60), mi = a % 60;
+    const parti = (h ? [`${h} h`] : []).concat(mi ? [`${mi} min`] : []);
+    return (m < 0 ? "-" : "") + (parti.join(" ") || "0 min");
+  }
+  const saldoIt = m => (m > 0 ? "+" : "") + durataIt(String(m));
+  function oreSaldo(righe) {
+    let tot = 0;
+    for (const r of righe) {
+      const d = r.dati || r, v = unaRiga(d.durata, 12);
+      if (!/^-?\d{1,6}$/.test(v)) continue;
+      const m = parseInt(v, 10);
+      if (d.tipo === "Recupero") tot -= Math.abs(m); else if (d.tipo === "Saldo di partenza") tot += m; else tot += Math.abs(m);
+    }
+    return tot;
+  }
+  function puliscSpese(v) {
+    const out = [];
+    if (Array.isArray(v)) for (const x of v) {
+      if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+      const e = puliscEuro(x.e);
+      if (e === "") continue;
+      out.push({ v: unaRiga(x.v, 40) || "Altro", e });
+      if (out.length >= 30) break;
+    }
+    return out;
+  }
+  const speseCent = sp => (sp || []).reduce((a, x) => a + (centesimi(x.e) || 0), 0);
+  function spesePerVoce(sp) {
+    const acc = new Map();
+    for (const x of sp || []) { const k = x.v || "Altro"; acc.set(k, (acc.get(k) || 0) + (centesimi(x.e) || 0)); }
+    return [...acc.keys()].sort((a, b) => { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; }).map(k => [k, acc.get(k)]);
+  }
+  const PARTICELLE = ["de", "di", "del", "della", "dello", "dei", "degli", "delle", "da", "dal", "dalla", "lo", "la", "le", "li", "van", "von", "mc", "mac", "d'", "dell'", "dall'"];
+  function nomeCognome(ordine) {
+    const t = unaRiga(ordine, 120).split(" ").filter(Boolean);
+    if (t.length <= 1) { const n = t.join(" "); return { cognome: n, nome: "", persona: n }; }
+    let i = 1;
+    while (i < t.length - 1 && PARTICELLE.includes(t[i - 1].toLowerCase())) i++;
+    const cog = t.slice(0, i).join(" "), nom = t.slice(i).join(" ");
+    return { cognome: cog, nome: nom, persona: nom + " " + cog };
+  }
+  const riempiMessaggio = (testo, valori) => String(testo == null ? "" : testo).replace(/\{([a-z_]+)\}/g, (m0, k) => { const v = (valori || {})[k]; return v !== undefined && v !== null && v !== "" ? String(v) : m0; });
+  function segnapostoMancanti(testo) {
+    const out = [];
+    for (const m of String(testo == null ? "" : testo).matchAll(/\{([a-z_]+)\}/g)) if (!out.includes(m[0])) out.push(m[0]);
+    return out;
+  }
+  function numeroWhatsApp(t) {
+    let n = String(t == null ? "" : t).replace(/[^0-9+]/g, "");
+    if (n.startsWith("00")) n = "+" + n.slice(2);
+    if (/^\+\d{8,15}$/.test(n)) return n.slice(1);
+    return /^3\d{8,9}$/.test(n) ? "39" + n : "";      /* un numero fisso non ha WhatsApp: si sceglie il contatto a mano */
+  }
   function puliscCampo(c, v) {
     const t = c.t;
     if (t === "t" || t === "p" || t === "sede") return unaRiga(v, t !== "t" ? 80 : 120);
-    if (t === "a") return testoLungo(v);
+    if (t === "a") return testoLungo(v, c.max || 2000);
+    if (t === "h") return puliscDurata(v);
+    if (t === "x") return puliscSpese(v);
     if (t === "d") return puliscData(v);
     if (t === "o") return puliscOra(v);
     if (t === "n") return puliscNum(v);
@@ -142,6 +215,7 @@
       if (vuoto && !(c.k in d) && c.default) v = c.default === "oggi" ? (oggi || "") : c.default;
       out[c.k] = v;
     }
+    if (coll === "trasferta" && out.spese && out.spese.length) { const cent = speseCent(out.spese); out.speso = `${fl(cent, 100)}.${p2(cent % 100)}`; }
     return out;
   }
   function valida(coll, dati) {
@@ -164,6 +238,8 @@
     if (t === "c") { const [f, tot] = checksProgresso(v); return tot ? `${f}/${tot}` : ""; }
     if (t === "g") return v && v.length ? String(v.length) : "";
     if (t === "f") return v && v.length ? `${v.length} foto` : "";
+    if (t === "h") return durataIt(v);
+    if (t === "x") return v && v.length ? `${v.length} ${v.length === 1 ? "voce" : "voci"} · ${euroTesto(speseCent(v))}` : "";
     return String(v == null ? "" : v);
   }
   const unisci = (coll, chiavi, d) => chiavi.map(k => mostra(coll, k, d)).filter(x => x).join(" · ");
@@ -192,6 +268,7 @@
     for (const c of SCHEMA[coll].campi) {
       const v = d[c.k], t = c.t;
       if (t === "c" || t === "g") parti.push(...(v || []).map(x => x.t));
+      else if (t === "x") parti.push(...(v || []).map(x => x.v));
       else if (t === "f") continue;
       else if (t === "d") { parti.push(dataIt(v)); parti.push(String(v == null ? "" : v)); }
       else parti.push(String(v == null ? "" : v));
@@ -266,13 +343,15 @@
     const voci = righe.filter(r => (r.dati.data || "").startsWith(pref));
     voci.sort((a, b) => cmp([a.dati.data, a.dati.partenza || ""], [b.dati.data, b.dati.partenza || ""]));
     let km10 = 0, cent = 0, n = 0;
+    const spese = [];
     for (const r of voci) {
       const d = r.dati;
       if ((d.tipo || "Trasferta") === "Trasferta") n++;
       const c = centesimi(d.km); if (c !== null) km10 += fl(c + 5, 10);
       const s = centesimi(d.speso); if (s !== null) cent += s;
+      spese.push(...(d.spese || []));
     }
-    return { voci, tot: { n, km10, cent } };
+    return { voci, tot: { n, km10, cent, per_voce: spesePerVoce(spese) } };
   }
   const kmTesto = km10 => km10 % 10 ? `${fl(km10, 10)},${km10 % 10}` : String(fl(km10, 10));
   const euroTesto = cent => `${fl(cent, 100)},${p2(cent % 100)} €`;
@@ -291,6 +370,7 @@
     if (coll === "trasferta") return trasferteRiepilogo(righe);
     if (coll === "banco") return STATI_BANCO.map(s => [conta(r => r.dati.stato === s), s]).filter(x => x[0]).map(x => `${x[0]} ${x[1].toLowerCase()}`).join(" · ") || "Nessun apparato";
     if (coll === "checklist") return `${n} checklist, ${conta(r => { const [f, t] = checksProgresso(r.dati.voci); return f < t; })} da finire`;
+    if (coll === "ore") return `${n} ${n === 1 ? "voce" : "voci"} · saldo ${saldoIt(oreSaldo(righe))}`;
     if (coll === "materiale") { const b = conta(r => scortaBassa(r.dati)); return b ? `${n} materiali, ${b} sotto soglia` : `${n} materiali`; }
     if (coll === "linea") return `${n} linee, ${conta(r => senzaApparecchio(r.dati))} senza apparecchio`;
     if (coll === "rete") {
@@ -398,11 +478,21 @@
     return res;
   }
 
+  /* messaggi di partenza: stessi uid e stessa data sul PC e sul telefono, così non si duplicano */
+  async function seminaMessaggi() {
+    let n = 0;
+    for (const [uid, titolo, testo] of MESSAGGI_BASE) {
+      if (!(await A.get(uid))) { await A.put({ uid, coll: "messaggio", dati: puliscRecord("messaggio", { titolo, testo }, ""), modificato: MSG_SEED_DATA, eliminata: 0 }); n++; }
+    }
+    return n;
+  }
+
   window.REG = {
     SCHEMA, COLL_ORDINE, STATI_BANCO, STATI_GIRO, STATI_RETE, VOCI_ARRIVO, VOCI_CESSAZIONE, MESI,
     unaRiga, testoLungo, puliscData, dataIt, puliscOra, centesimi, puliscEuro, puliscNum, puliscInt, numIt, puliscTel, puliscMail,
     puliscChecks, puliscLog, puliscFoto, puliscCampo, puliscRecord, valida, mostra, titolo, sotto, cella, etichettaColonna, testoRicerca,
     corrisponde, chiaveNaturale, ordina, checksProgresso, vociDaModello, scortaBassa, matSposta, bancoProssimo, bancoImposta, logAggiungi,
-    senzaApparecchio, trasferteMese, kmTesto, euroTesto, riepilogo, filtra, ics, attach, lista, salva, elimina, esporta, conta, importa, nuovoUid
+    senzaApparecchio, trasferteMese, kmTesto, euroTesto, riepilogo, filtra, ics, attach, lista, salva, elimina, esporta, conta, importa, nuovoUid,
+    puliscDurata, durataIt, saldoIt, oreSaldo, puliscSpese, speseCent, spesePerVoce, nomeCognome, riempiMessaggio, segnapostoMancanti, numeroWhatsApp, seminaMessaggi, VOCI_SPESA, MESSAGGI_BASE
   };
 })();

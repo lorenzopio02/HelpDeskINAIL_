@@ -247,6 +247,25 @@ GUIDE_PC = [
         "Scrivi il cognome (o cognome e nome): compaiono le persone in ordine alfabetico per cognome.",
         "Scegli la persona: vedi edificio, piano, stanza e postazione, chi altro c'è nella stanza e, se per quel piano hai caricato la foto della pianta e segnato la stanza, la stanza cerchiata in rosso.",
         "Se la persona non ha una stanza, assegnala da File › Sedi e piani (Piani e stanze)."]),
+    ("Cerca tutto", [
+        "Strumenti › «Cerca tutto…» (oppure Ctrl+K).",
+        "Scrivi un cognome, il seriale di un PC, un IMEI (anche le ultime cifre), un telefono, un INC o il codice di una stanza.",
+        "La tabella mostra persone, interventi, voci delle liste e stanze, con la colonna «Trovato in» (per esempio «seriale del PC»).",
+        "Doppio clic (o Invio) apre la scheda giusta. Se nel modulo stai scrivendo un intervento nuovo, il programma te lo chiede prima di aprirne un altro."]),
+    ("Telefono perso o rubato", [
+        "Apri la scheda della persona (Utenti › doppio clic) e premi «📵 Telefono perso o rubato…».",
+        "Scegli smarrimento o furto e la data: il testo si scrive da solo con modello, IMEI, numero, SIM e operatore, presi dalla scheda e da Strumenti › Linee e SIM.",
+        "Sotto il testo il programma dice cosa manca; lo completi a mano. Il numero per bloccare la SIM lo scrivi tu una volta per operatore: viene ricordato.",
+        "«Mail» apre la posta; «Copia il testo», «Copia l'IMEI» e «Copia il numero di blocco» servono per il portale dell'operatore."]),
+    ("Interventi simili", [
+        "Nel modulo «Nuovo intervento», mentre scrivi «Per cosa mi hanno chiamato», sotto la casella compare «💡 Già risolto altre volte».",
+        "Vedi fino a 3 casi con data, persona, ticket, quanto somigliano e come sono stati risolti (anche i ticket importati da ServiceNow).",
+        "«Usa questa soluzione» la copia in «Come ho risolto» senza cancellare quello che c'è; «Vedi tutto» mostra il testo completo.",
+        "Il GPS per proporre la sede esiste solo sul telefono."]),
+    ("Presenze del mese e promemoria", [
+        "Strumenti › «Presenze del mese (foglio Excel)…»: scegli mese e anno, clicca un giorno per cambiarlo, poi crea l'Excel identico al modello.",
+        "Nella stessa finestra c'è l'email già pronta (destinatari, oggetto, testo con i pulsanti «Copia»): si manda dalla webmail Aruba, allegando il file tu.",
+        "L'ultimo giorno feriale del mese il programma ti ricorda di mandare il foglio. «Sveglia di Windows» crea un'attività pianificata che lo ricorda anche a programma chiuso (se il PC aziendale lo permette)."]),
     ("Foto con frecce e foto per ServiceNow", [
         "Nelle schede delle liste che hanno le foto, «Disegna sull'ultima…» apre la foto: scegli freccia, cerchio, rettangolo, a mano o scritta, un colore, e disegna col mouse. «Annulla l'ultimo segno» toglie l'ultimo disegno; «Salva la foto» la sostituisce.",
         "Strumenti › «Foto per ServiceNow…»: scrivi il numero INC, scegli le foto (puoi disegnarci sopra), premi «Prepara le foto…» e scegli la cartella.",
@@ -329,6 +348,7 @@ def install(H):
             if coll == "checklist" and not rec and not dati.get("voci"):
                 dati["voci"] = RG.voci_da_modello(dati.get("tipo") or "Nuovo arrivo", self._modelli())
             self.vars, self.vals, self.widgets, self.check_vars = {}, {}, {}, {}
+            self.spese_vars, self.lbl_spese = {}, {}
             self._voci_toccate = bool(rec)
             bottom = ttk.Frame(self)
             bottom.pack(side="bottom", fill="x", padx=16, pady=12)
@@ -347,6 +367,8 @@ def install(H):
                 row = self._campo(body, row, c, dati.get(c["k"]))
             self.err = ttk.Label(body, style="Hint.TLabel", wraplength=620, justify="left")
             self.err.grid(row=row, column=0, columnspan=3, sticky="w", pady=(10, 0))
+            for k in list(self.spese_vars):
+                self._totale_spese(k)
 
         # ---- una riga per campo ----
         def _modelli(self):
@@ -355,8 +377,10 @@ def install(H):
         def _campo(self, body, row, c, valore):
             k, t = c["k"], c["t"]
             ttk.Label(body, text=c["l"] + (" *" if c.get("r") else "")).grid(row=row, column=0, sticky="nw", pady=5, padx=(0, 14))
-            if t in ("t", "tel", "mail", "o", "n", "e", "i", "d", "p", "sede", "s"):
+            if t in ("t", "tel", "mail", "o", "n", "e", "i", "d", "p", "sede", "s", "h"):
                 testo = valore if valore is not None else ""
+                if t == "h":
+                    testo = RG.durata_it(testo)
                 if t == "d":
                     testo = RG.data_it(testo)
                 elif t in ("e", "n") and testo != "":
@@ -381,6 +405,8 @@ def install(H):
                     ttk.Label(body, text="gg/mm/aaaa", style="Hint.TLabel").grid(row=row, column=2, sticky="w", padx=(8, 0))
                 elif t == "o":
                     ttk.Label(body, text="es. 08:30", style="Hint.TLabel").grid(row=row, column=2, sticky="w", padx=(8, 0))
+                elif t == "h":
+                    ttk.Label(body, text="es. 1:30 · 2h · 45 min", style="Hint.TLabel").grid(row=row, column=2, sticky="w", padx=(8, 0))
                 if k in ("seriale", "imei") and getattr(H, "scan_button", None):
                     H.scan_button(body, v, "imei" if k == "imei" else "serial", entry=w).grid(row=row, column=2, sticky="w", padx=(8, 0))
             elif t == "a":
@@ -388,6 +414,13 @@ def install(H):
                 w.insert("1.0", valore or "")
                 w.grid(row=row, column=1, sticky="ew", pady=5)
                 self.widgets[k] = w
+            elif t == "x":
+                self.vals[k] = [{"v": x.get("v") or "Altro", "e": RG.num_it(x.get("e"), True).replace(" €", "")} for x in (valore or [])]
+                fr = ttk.Frame(body)
+                fr.grid(row=row, column=1, columnspan=2, sticky="ew", pady=5)
+                self.widgets[k] = fr
+                self.spese_vars[k] = []
+                self._disegna_spese(k)
             elif t == "b":
                 v = tk.BooleanVar(value=bool(valore))
                 self.vars[k] = v
@@ -415,6 +448,58 @@ def install(H):
         def _svuota(self, fr):
             for ch in list(fr.winfo_children()):
                 ch.destroy()
+
+        # spese per voce (treno, parcheggio…): ogni riga ha voce e importo; il totale va da solo nell'importo da rimborsare
+        def _sync_spese(self, k):
+            self.vals[k] = [{"v": a.get(), "e": b.get()} for a, b in self.spese_vars.get(k, [])]
+
+        def _disegna_spese(self, k):
+            fr = self.widgets[k]
+            self._svuota(fr)
+            self.spese_vars[k] = []
+            for i, x in enumerate(self.vals[k]):
+                line = ttk.Frame(fr)
+                line.pack(fill="x", pady=1)
+                a, b = tk.StringVar(value=x["v"]), tk.StringVar(value=x["e"])
+                self.spese_vars[k].append((a, b))
+                ttk.Combobox(line, textvariable=a, values=RG.VOCI_SPESA, width=14).pack(side="left")
+                ttk.Entry(line, textvariable=b, width=10).pack(side="left", padx=(6, 0))
+                ttk.Label(line, text="€").pack(side="left", padx=(3, 0))
+                ttk.Button(line, text="✕", width=3, command=lambda i=i, k=k: self.togli_spesa(k, i)).pack(side="left", padx=(8, 0))
+                b.trace_add("write", lambda *a, k=k: self._totale_spese(k))
+            add = ttk.Frame(fr)
+            add.pack(fill="x", pady=(4, 0))
+            ttk.Button(add, text="＋ Aggiungi una spesa", command=lambda: self.aggiungi_spesa(k)).pack(side="left")
+            self.lbl_spese[k] = ttk.Label(add, text="", style="Hint.TLabel")
+            self.lbl_spese[k].pack(side="left", padx=(12, 0))
+            self._totale_spese(k)
+
+        def aggiungi_spesa(self, k):
+            self._sync_spese(k)
+            self.vals[k].append({"v": RG.VOCI_SPESA[0], "e": ""})
+            self._disegna_spese(k)
+
+        def togli_spesa(self, k, i):
+            self._sync_spese(k)
+            del self.vals[k][i]
+            self._disegna_spese(k)
+
+        def _totale_spese(self, k):
+            righe = self.spese_vars.get(k, [])
+            cent = sum(RG.centesimi(RG.pulisci_euro(b.get())) or 0 for a, b in righe)
+            lbl = self.lbl_spese.get(k)
+            if lbl is not None:
+                try:
+                    lbl.configure(text=("Totale spese: %s" % RG.euro_testo(cent)) if righe else "")
+                except Exception:
+                    pass
+            w, v = self.widgets.get("speso"), self.vars.get("speso")
+            if w is not None and v is not None:
+                if righe:
+                    v.set(RG.num_it("%d.%02d" % (cent // 100, cent % 100), True).replace(" €", ""))
+                    w.configure(state="readonly")
+                else:
+                    w.configure(state="normal")
 
         # elenco spuntabile
         def _disegna_checks(self, k):
@@ -528,6 +613,8 @@ def install(H):
                     d[k] = self.vars[k].get()
                 elif t == "a" and k in self.widgets:
                     d[k] = self.widgets[k].get("1.0", "end")
+                elif t == "x":
+                    d[k] = [{"v": a.get(), "e": b.get()} for a, b in self.spese_vars.get(k, [])]
                 elif k in self.vals:
                     d[k] = self.vals[k]
             return d
@@ -538,12 +625,15 @@ def install(H):
             errori = []
             for c in RG.SCHEMA[self.coll]["campi"]:
                 k, t = c["k"], c["t"]
-                if t in ("d", "o", "n", "e", "i", "mail") and RG.una_riga(grezzo.get(k)) and not pulito.get(k):
+                if t == "x" and len([x for x in grezzo.get(k, []) if RG.una_riga(x.get("e"))]) != len(pulito.get(k) or []):
+                    errori.append("«Spese»: una cifra non va bene (scrivi per esempio 12,50).")
+                if t in ("d", "o", "n", "e", "i", "h", "mail") and RG.una_riga(grezzo.get(k)) and not pulito.get(k):
                     errori.append({"d": "«%s»: scrivi la data come gg/mm/aaaa (per esempio 27/11/2026).",
                                    "o": "«%s»: scrivi l'ora come 08:30.",
                                    "n": "«%s»: scrivi un numero (per esempio 45 oppure 12,5).",
                                    "e": "«%s»: scrivi una cifra in euro (per esempio 12,50).",
                                    "i": "«%s»: scrivi un numero intero.",
+                                   "h": "«%s»: scrivi il tempo come 1:30, 2h oppure 45 min.",
                                    "mail": "«%s»: l'indirizzo email non va bene."}[t] % c["l"].split(" (")[0])
             for k in ("persona",):
                 if k in pulito and pulito[k]:
@@ -691,11 +781,208 @@ def install(H):
         "banco": [("Passa allo stato dopo", "avanza"), ("Verbale di consegna…", "verbale_banco")],
         "checklist": [("Modello delle checklist…", "modello"), ("Word di restituzione…", "word_restituzione")],
         "materiale": [("Consegna…", "consegna"), ("Carico…", "carico")],
+        "messaggio": [("✉ Usa questo messaggio…", "usa_messaggio")],
+        "guida": [("📤 Manda questa guida…", "manda_guida")],
         "rubrica": [("Copia il numero", "copia_numero")],
         "linea": [("Copia il numero", "copia_numero")],
     }
     COLORI_STATO = {"Da configurare": "#b36b00", "In corso": "#1f6fb2", "Pronto": "#2c954b", "Consegnato": "#7a8794",
                     "Funziona": "#2c954b", "Da controllare": "#b36b00", "Guasto": "#d12233"}
+
+    def _pagina_immagini(story, width, foto):
+        """Pagine in fondo al PDF con le immagini (screenshot) di una guida."""
+        from reportlab.lib.units import mm
+        from reportlab.lib.utils import ImageReader
+        from reportlab.platypus import Image, PageBreak, Paragraph, Spacer
+        from reportlab.lib.styles import getSampleStyleSheet
+        stili = getSampleStyleSheet()
+        story.append(PageBreak())
+        story.append(Paragraph("Immagini", stili["Heading2"]))
+        for i, f in enumerate(foto, 1):
+            try:
+                raw = base64.b64decode(f["data"].split(",", 1)[1])
+                w, h = ImageReader(io.BytesIO(raw)).getSize()
+                k = min(150 * mm / w, 120 * mm / h, 1.0)
+                story.append(Paragraph("Immagine %d" % i, stili["Heading3"]))
+                story.append(Image(io.BytesIO(raw), width=w * k, height=h * k))
+                story.append(Spacer(1, 5 * mm))
+            except Exception:
+                continue
+
+    def pdf_guida(path, d):
+        """PDF di una guida: titolo, passi (una riga per passo) e immagini in fondo."""
+        righe = [[x.strip()] for x in str(d.get("testo") or "").splitlines() if x.strip()]
+        foto = d.get("foto") or []
+        H.build_pdf(path, d.get("titolo") or "Guida", "guida", "Righe", ["Istruzioni"], righe, [250], "Nessun testo.",
+                    extra=(lambda story, width: _pagina_immagini(story, width, foto)) if foto else None)
+        return path
+
+    class UsaMessaggio(ModalDialog):
+        """Un messaggio pronto: scegli la persona, i segnaposto si compilano da soli, poi Mail / WhatsApp / Teams o copia."""
+
+        def __init__(self, parent, app, dati):
+            super().__init__(parent, "✉  %s" % (dati.get("titolo") or "Messaggio"))
+            self.app, self.dati, self._sporco = app, dati, False
+            self.geometry("640x640")
+            f = ttk.Frame(self, padding=14)
+            f.pack(fill="both", expand=True)
+            f.columnconfigure(1, weight=1)
+            st = app.settings
+            self.var_persona, self.var_inc = tk.StringVar(), tk.StringVar()
+            self.var_ora, self.var_quando = tk.StringVar(value=datetime.now().strftime("%H:%M")), tk.StringVar(value="oggi")
+            self.var_firma = tk.StringVar(value=st.get("msg_firma") or st.get("tecnico") or st.get("presenze_firma") or "")
+            self.var_ogg = tk.StringVar(value=dati.get("titolo") or "")
+            self._persone = list(app.db.users())
+            for riga, (et, var) in enumerate((("A chi", self.var_persona), ("Ticket (INC…)", self.var_inc), ("Ora", self.var_ora),
+                                              ("Quando", self.var_quando), ("Firma", self.var_firma), ("Oggetto (solo mail)", self.var_ogg))):
+                ttk.Label(f, text=et).grid(row=riga, column=0, sticky="w", pady=3, padx=(0, 10))
+                if var is self.var_persona:
+                    w = ttk.Combobox(f, textvariable=var, values=self._persone, width=40)
+                    H.bind_autocomplete(w, var, lambda: self._persone)
+                else:
+                    w = ttk.Entry(f, textvariable=var, width=40)
+                w.grid(row=riga, column=1, sticky="ew", pady=3)
+                if var is not self.var_ogg:
+                    var.trace_add("write", lambda *a: self.compila())
+            ttk.Label(f, text="Testo (puoi correggerlo prima di mandarlo)").grid(row=6, column=0, columnspan=2, sticky="w", pady=(10, 2))
+            self.txt = H.make_text(f, 10)
+            self.txt.grid(row=7, column=0, columnspan=2, sticky="nsew")
+            f.rowconfigure(7, weight=1)
+            self.txt.bind("<KeyRelease>", lambda e: self._tocco_a_mano())
+            self.lbl = ttk.Label(f, style="Hint.TLabel", wraplength=580, justify="left")
+            self.lbl.grid(row=8, column=0, columnspan=2, sticky="w", pady=(6, 0))
+            bar = ttk.Frame(f)
+            bar.grid(row=9, column=0, columnspan=2, sticky="w", pady=(10, 0))
+            ttk.Button(bar, text="Mail", style="Save.TButton", command=self.mail).pack(side="left")
+            ttk.Button(bar, text="WhatsApp", command=self.whatsapp).pack(side="left", padx=6)
+            ttk.Button(bar, text="Teams", command=self.teams).pack(side="left")
+            ttk.Button(bar, text="Copia il testo", command=self.copia).pack(side="left", padx=6)
+            ttk.Button(bar, text="Chiudi", command=self.destroy).pack(side="right")
+            self.compila()
+
+        def persona(self):
+            nome = self.var_persona.get().strip()
+            if not nome:
+                return {}
+            try:
+                u = self.app.db.find_user_like(nome)
+            except Exception:
+                u = None
+            return dict(u) if u else {}
+
+        def valori(self):
+            nome = self.var_persona.get().strip()
+            u = self.persona()
+            if u.get("ordine"):                      # «Cognome Nome» dalla lista INAIL: separa bene anche i cognomi doppi
+                nc = RG.nome_cognome(u["ordine"])
+            else:                                    # come lo scrivi tu: «Nome Cognome»
+                t = nome.split()
+                nc = {"nome": t[0] if t else "", "cognome": " ".join(t[1:]), "persona": nome}
+            return {"nome": nc["nome"], "persona": nc["persona"], "inc": self.var_inc.get().strip().upper(),
+                    "oggi": self.var_quando.get().strip(), "ora": self.var_ora.get().strip(), "sede": u.get("sede") or "",
+                    "firma": self.var_firma.get().strip()}
+
+        def _tocco_a_mano(self):
+            self._sporco = True
+            self._manca()
+
+        def _manca(self):
+            manca = RG.segnaposto_mancanti(self.testo())
+            self.lbl.configure(text=("Da completare a mano: " + " ".join(manca)) if manca else "")
+
+        def testo(self):
+            return self.txt.get("1.0", "end").rstrip("\n")
+
+        def compila(self):
+            if not self._sporco:
+                self.txt.delete("1.0", "end")
+                self.txt.insert("1.0", RG.riempi_messaggio(self.dati.get("testo") or "", self.valori()))
+            self._manca()
+
+        def _firma_ricorda(self):
+            if self.var_firma.get().strip() and self.app.settings.get("msg_firma") != self.var_firma.get().strip():
+                self.app.settings["msg_firma"] = self.var_firma.get().strip()
+                H.save_settings(self.app.settings)
+
+        def _apri(self, url):
+            import webbrowser
+            self._firma_ricorda()
+            webbrowser.open(url)
+            return url
+
+        def mail(self):
+            import urllib.parse
+            return self._apri("mailto:%s?subject=%s&body=%s" % (self.persona().get("email") or "", urllib.parse.quote(self.var_ogg.get()),
+                                                               urllib.parse.quote(self.testo())))
+
+        def whatsapp(self):
+            import urllib.parse
+            n = RG.numero_whatsapp(self.persona().get("telefono"))
+            url = self._apri("https://wa.me/%s?text=%s" % (n, urllib.parse.quote(self.testo())))
+            if not n:
+                self.lbl.configure(text="Non ho un cellulare per questa persona: scegli tu il contatto in WhatsApp, il testo è già pronto.")
+            return url
+
+        def teams(self):
+            import urllib.parse
+            return self._apri("https://teams.microsoft.com/l/chat/0/0?users=%s&message=%s" % (
+                urllib.parse.quote(self.persona().get("email") or "", safe=""), urllib.parse.quote(self.testo(), safe="")))
+
+        def copia(self):
+            self._firma_ricorda()
+            self.clipboard_clear()
+            self.clipboard_append(self.testo())
+            self.lbl.configure(text="Testo copiato.")
+
+    class MandaGuida(ModalDialog):
+        """Una guida da girare a un collega: testo (copia o mail) oppure PDF con le immagini."""
+
+        def __init__(self, parent, app, dati):
+            super().__init__(parent, "📤  %s" % (dati.get("titolo") or "Guida"))
+            self.app, self.dati = app, dati
+            f = ttk.Frame(self, padding=16)
+            f.pack(fill="both", expand=True)
+            n = len(dati.get("foto") or [])
+            ttk.Label(f, text=dati.get("titolo") or "", font=("Segoe UI", 12, "bold")).pack(anchor="w")
+            ttk.Label(f, style="Hint.TLabel", wraplength=420, justify="left",
+                      text="%s. Le immagini non si allegano da sole a una mail: per girarle usa il PDF." % ("%d immagini + testo" % n if n else "Solo testo")).pack(anchor="w", pady=(4, 12))
+            ttk.Button(f, text="Crea il PDF (con le immagini)…", style="Save.TButton", command=self.pdf).pack(anchor="w")
+            ttk.Button(f, text="Copia il testo", command=self.copia).pack(anchor="w", pady=6)
+            ttk.Button(f, text="Apri una mail con il testo", command=self.mail).pack(anchor="w")
+            self.lbl = ttk.Label(f, style="Hint.TLabel", wraplength=420, justify="left")
+            self.lbl.pack(anchor="w", pady=(10, 0))
+            ttk.Button(f, text="Chiudi", command=self.destroy).pack(anchor="e", pady=(10, 0))
+
+        def testo(self):
+            return "%s\n\n%s" % (self.dati.get("titolo") or "", self.dati.get("testo") or "")
+
+        def copia(self):
+            self.clipboard_clear()
+            self.clipboard_append(self.testo())
+            self.lbl.configure(text="Testo copiato.")
+
+        def mail(self):
+            import urllib.parse
+            import webbrowser
+            url = "mailto:?subject=%s&body=%s" % (urllib.parse.quote(self.dati.get("titolo") or ""), urllib.parse.quote(self.testo()))
+            webbrowser.open(url)
+            return url
+
+        def pdf(self, path=None):
+            nome = "".join(ch for ch in (self.dati.get("titolo") or "Guida") if ch.isalnum() or ch in " _-").strip() or "Guida"
+            path = path or filedialog.asksaveasfilename(parent=self, title="Salva la guida in PDF", defaultextension=".pdf",
+                                                        initialfile=nome + ".pdf", filetypes=[("PDF", "*.pdf")])
+            if not path:
+                return None
+            try:
+                pdf_guida(path, self.dati)
+            except Exception as e:
+                messagebox.showerror(APP_NAME, "Non riesco a creare il PDF.\n\n%s" % e, parent=self)
+                return None
+            self.lbl.configure(text="PDF creato: %s" % path)
+            if hasattr(H, "open_path"):
+                H.open_path(path)
+            return path
 
     class RegistroDialog(ModalDialog):
         """Elenco di una collezione con ricerca, filtri, nuovo / modifica / elimina e azioni sue."""
@@ -752,6 +1039,10 @@ def install(H):
             self.tree.bind("<Double-1>", lambda e: self.modifica())
             self.lbl = ttk.Label(self, style="Hint.TLabel", padding=(14, 6, 14, 10))
             self.lbl.pack(fill="x")
+            self.lbl_saldo = None
+            if coll == "ore":
+                self.lbl_saldo = ttk.Label(self, font=("Segoe UI", 15, "bold"), padding=(14, 0, 14, 0))
+                self.lbl_saldo.pack(fill="x", before=fr)
             self.righe = []
             self.aggiorna()
 
@@ -785,6 +1076,10 @@ def install(H):
                     tags.append("bassa")
                 self.tree.insert("", "end", iid=r["uid"], values=[RG.cella(self.coll, k, d) for k in self.sch["colonne"]], tags=tags)
             self.lbl.configure(text=RG.riepilogo(self.coll, self.righe) + ("  ·  Doppio clic per modificare." if self.righe else "  ·  Premi «Nuovo» per aggiungere."))
+            if self.lbl_saldo is not None:
+                m = RG.ore_saldo(self.tutte())      # il saldo conta tutte le voci, anche quelle nascoste dai filtri
+                self.lbl_saldo.configure(text="Saldo ore: %s  (%s)" % ("0 min" if m == 0 else RG.saldo_it(m), "a tuo credito" if m > 0 else "in debito" if m < 0 else "pari"),
+                                         foreground="#14532d" if m > 0 else "#a91b29" if m < 0 else "#1c2733")
 
         def selezionata(self):
             sel = self.tree.selection()
@@ -838,6 +1133,17 @@ def install(H):
                 self.clipboard_append(numero)
                 messagebox.showinfo(APP_NAME, "Numero copiato: %s" % numero, parent=self)
 
+        # ---- messaggi e guide ----
+        def usa_messaggio(self):
+            r = self.selezionata()
+            if r:
+                return UsaMessaggio(self, self.app, r["dati"])
+
+        def manda_guida(self):
+            r = self.selezionata()
+            if r:
+                return MandaGuida(self, self.app, r["dati"])
+
         # ---- trasferte ----
         def pdf_mese(self):
             PreparaMese(self, lambda anno, mese: self.crea_pdf_mese(anno, mese), "PDF delle trasferte: quale mese?")
@@ -854,7 +1160,8 @@ def install(H):
                 d = r["dati"]
                 orari = " – ".join(x for x in (d.get("partenza"), d.get("arrivo")) if x)
                 rows.append([RG.data_it(d.get("data")), d.get("tipo") or "", " · ".join(x for x in (d.get("sede"), d.get("luogo")) if x),
-                             orari, RG.num_it(d.get("km")), RG.num_it(d.get("speso"), True) if d.get("speso") else "",
+                             orari, (d.get("mezzo") or "") if (d.get("tipo") or "Trasferta") == "Trasferta" else "",
+                             RG.num_it(d.get("km")), RG.num_it(d.get("speso"), True) if d.get("speso") else "",
                              d.get("motivo") or "", ("%d scontrino/i in fondo" % len(d["scontrino"])) if d.get("scontrino") else ""])
             scontrini = [(r["dati"], f) for r in voci for f in (r["dati"].get("scontrino") or [])]
             totale = ("TOTALE: %d %s · %s km · importo speso %s"
@@ -862,12 +1169,18 @@ def install(H):
 
             def dopo(story, width):
                 self._riga_totale(story, width, totale)
+                if tot["per_voce"]:
+                    resto = tot["cent"] - sum(c for _, c in tot["per_voce"])
+                    parti = ["%s %s" % (k, RG.euro_testo(c)) for k, c in tot["per_voce"]]
+                    if resto > 0:
+                        parti.append("senza dettaglio %s" % RG.euro_testo(resto))
+                    self._riga_totale(story, width, "Spese per voce: " + " · ".join(parti))
                 if scontrini:
                     self._pagina_scontrini(story, width, scontrini)
             try:
                 H.build_pdf(path, "Trasferte di %s %d" % (RG.MESI[mese - 1], anno), "mese di %s %d" % (RG.MESI[mese - 1], anno), "Voci",
-                            ["Data", "Tipo", "Dove", "Orario", "Km", "Speso", "Motivo", "Scontrini"], rows,
-                            [22, 24, 55, 30, 18, 24, 70, 28], "Nessuna trasferta in questo mese.", extra=dopo if voci else None)
+                            ["Data", "Tipo", "Dove", "Orario", "Mezzo", "Km", "Speso", "Motivo", "Scontrini"], rows,
+                            [22, 22, 50, 28, 26, 16, 22, 56, 26], "Nessuna trasferta in questo mese.", extra=dopo if voci else None)
             except Exception as e:
                 messagebox.showerror(APP_NAME, "Non riesco a creare il PDF.\n\n%s" % e, parent=self)
                 return None
@@ -1457,5 +1770,251 @@ def install(H):
             self.testo.insert("1.0", "\n\n".join("%d.  %s" % (i, p) for i, p in enumerate(passi, 1)) if novita_sono_passi(titolo) else "\n".join(passi))
             self.testo.configure(state="disabled")
 
+
+    class PresenzeDialog(ModalDialog):
+        """Foglio presenze del mese (Presidio INAIL di Firenze): mese e anno, un tocco su ogni giorno per cambiarlo,
+        poi l'Excel identico al modello. Il file lo crea presenze.py (copia fedele del codice della pagina originale)."""
+        COLORI = {"L": ("#eaf3fb", "#002D5C"), "F": ("#e6f4ea", "#14532d"), "M": ("#fde8ea", "#a91b29"), "V": ("#f2f4f7", "#7c8896")}
+
+        def __init__(self, app):
+            super().__init__(app, "📅  Presenze del mese")
+            import presenze as PRS
+            self.PRS = PRS
+            self.app = app
+            oggi_d = date.today()
+            self.y, self.m, self.stati = oggi_d.year, oggi_d.month - 1, []
+            body = ttk.Frame(self, padding=(14, 12, 14, 12))
+            body.pack(fill="both", expand=True)
+            ttk.Label(body, style="Hint.TLabel", wraplength=640, justify="left",
+                      text="Foglio presenze del Presidio INAIL di Firenze. Scegli mese e anno: sabati, domeniche e festivi si sistemano da soli. "
+                           "Clicca un giorno per cambiarlo (8 ord. → 8 ferie → 8 malattia → vuoto), poi crea l'Excel identico al modello.").pack(anchor="w")
+            bar = ttk.Frame(body)
+            bar.pack(fill="x", pady=(10, 6))
+            ttk.Button(bar, text="‹", width=3, command=lambda: self.sposta(-1)).pack(side="left")
+            self.var_m = tk.StringVar()
+            self.var_a = tk.StringVar()
+            cm = ttk.Combobox(bar, textvariable=self.var_m, values=PRS.NOMI, state="readonly", width=12)
+            cm.pack(side="left", padx=6)
+            cm.bind("<<ComboboxSelected>>", lambda e: self.da_menu())
+            ca = ttk.Combobox(bar, textvariable=self.var_a, values=[str(a) for a in range(2024, 2041)], state="readonly", width=6)
+            ca.pack(side="left")
+            ca.bind("<<ComboboxSelected>>", lambda e: self.da_menu())
+            ttk.Button(bar, text="›", width=3, command=lambda: self.sposta(1)).pack(side="left", padx=6)
+            self.var_patrono = tk.BooleanVar(value=True)
+            ttk.Checkbutton(bar, text="24 giugno festivo (San Giovanni)", variable=self.var_patrono, command=self.carica).pack(side="left", padx=(14, 0))
+            self.griglia = ttk.Frame(body)
+            self.griglia.pack(pady=(4, 6))
+            self.lbl_tot = ttk.Label(body, text="", font=("Segoe UI", 11, "bold"))
+            self.lbl_tot.pack(anchor="w", pady=(6, 2))
+            self.lbl_file = ttk.Label(body, text="", style="Hint.TLabel")
+            self.lbl_file.pack(anchor="w")
+            fine = ttk.Frame(body)
+            fine.pack(fill="x", pady=(10, 0))
+            ttk.Button(fine, text="Crea il file Excel…", style="Save.TButton", command=self.salva).pack(side="left")
+            ttk.Button(fine, text="Ripristina il mese", command=self.carica).pack(side="left", padx=8)
+            ttk.Button(fine, text="Chiudi", command=self.destroy).pack(side="right")
+            # ---- email e promemoria ----
+            st = app.settings
+            mail = ttk.LabelFrame(body, text="Invia per email", padding=10)
+            mail.pack(fill="x", pady=(12, 0))
+            self.var_dest = tk.StringVar(value=st.get("presenze_dest") or PRS.DESTINATARI_PREDEFINITI)
+            self.var_firma = tk.StringVar(value=st.get("presenze_firma") or "Lorenzo Pio Sica")
+            self.var_ogg = tk.StringVar(value=st.get("presenze_oggetto") or PRS.EMAIL_OGGETTO)
+            for riga, (et, var) in enumerate((("A chi la mandi", self.var_dest), ("Firma", self.var_firma), ("Oggetto", self.var_ogg))):
+                ttk.Label(mail, text=et).grid(row=riga, column=0, sticky="w", pady=2, padx=(0, 8))
+                ttk.Entry(mail, textvariable=var, width=70).grid(row=riga, column=1, sticky="we", pady=2)
+            ttk.Label(mail, text="Testo").grid(row=3, column=0, sticky="nw", pady=2)
+            self.txt_corpo = tk.Text(mail, height=5, width=70, wrap="word")
+            self.txt_corpo.grid(row=3, column=1, sticky="we", pady=2)
+            self.txt_corpo.insert("1.0", st.get("presenze_corpo") or PRS.EMAIL_CORPO)
+            ttk.Label(mail, style="Hint.TLabel", text="Nel testo valgono {mese} (Novembre), {mese_maiuscolo} (NOVEMBRE), {anno} e {firma}.\nCon la webmail Aruba: crea e salva il file qui sopra, apri la webmail, incolla indirizzi, oggetto e testo copiati con i pulsanti e allega il file.", justify="left").grid(row=4, column=1, sticky="w")
+            b1 = ttk.Frame(mail)
+            b1.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+            ttk.Button(b1, text="Apri la webmail Aruba", style="Save.TButton", command=self.apri_webmail).pack(side="left")
+            ttk.Button(b1, text="Copia indirizzi", command=lambda: self.copia("dest")).pack(side="left", padx=(14, 0))
+            ttk.Button(b1, text="Copia oggetto", command=lambda: self.copia("oggetto")).pack(side="left", padx=6)
+            ttk.Button(b1, text="Copia testo", command=lambda: self.copia("corpo")).pack(side="left")
+            ttk.Button(b1, text="Apri nuova email nel programma di posta", command=self.apri_posta).pack(side="left", padx=(14, 0))
+            b2 = ttk.Frame(mail)
+            b2.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
+            ttk.Button(b2, text="Ho inviato: segna questo mese come fatto", command=self.segna_fatto).pack(side="left")
+            ttk.Button(b2, text="Sveglia nel calendario (.ics)…", command=self.salva_sveglia).pack(side="left", padx=6)
+            self.var_win = tk.BooleanVar(value=st.get("presenze_attivita") == "1")
+            ttk.Checkbutton(b2, text="Sveglia di Windows (ogni giorno feriale alle 9, ti avvisa solo a fine mese)", variable=self.var_win, command=self.cambia_attivita).pack(side="left", padx=(14, 0))
+            self.lbl_mail = ttk.Label(mail, text="", style="Hint.TLabel", wraplength=640, justify="left")
+            self.lbl_mail.grid(row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
+            self.bottoni = {}
+            self.carica()
+
+        # ---- email ----
+        def impostazioni(self):
+            """Salva quello che hai scritto (indirizzi, firma, oggetto, testo) per le volte dopo."""
+            st = self.app.settings
+            st["presenze_dest"], st["presenze_firma"], st["presenze_oggetto"] = self.var_dest.get().strip(), self.var_firma.get().strip(), self.var_ogg.get().strip()
+            st["presenze_corpo"] = self.txt_corpo.get("1.0", "end").strip()
+            H.save_settings(st)
+
+        def testi(self):
+            t = self.PRS.testo_email(self.y, self.m, self.var_firma.get(), self.var_ogg.get().strip() or None, self.txt_corpo.get("1.0", "end").strip() or None)
+            t["dest"] = ", ".join(self.PRS.pulisci_destinatari(self.var_dest.get()))
+            return t
+
+        def copia(self, cosa):
+            self.impostazioni()
+            self.clipboard_clear()
+            self.clipboard_append(self.testi()[cosa])
+            self.lbl_mail.configure(text={"dest": "Indirizzi copiati.", "oggetto": "Oggetto copiato.", "corpo": "Testo copiato."}[cosa])
+
+        def apri_webmail(self):
+            import webbrowser
+            webbrowser.open("https://webmail.aruba.it/")
+            self.lbl_mail.configure(text="Webmail aperta. Crea il file con «Crea il file Excel…», poi allegalo e usa «Copia…» per indirizzi, oggetto e testo.")
+
+        def apri_posta(self):
+            import urllib.parse
+            import webbrowser
+            self.impostazioni()
+            t = self.testi()
+            url = "mailto:%s?subject=%s&body=%s" % (t["dest"].replace(" ", ""), urllib.parse.quote(t["oggetto"]), urllib.parse.quote(t["corpo"]))
+            webbrowser.open(url)
+            self.lbl_mail.configure(text="Ho aperto il programma di posta. Il file Excel va allegato a mano (prima salvalo con «Crea il file Excel…»).")
+            return url
+
+        def segna_fatto(self):
+            self.app.segna_presenze_fatte(self.PRS._chiave(self.y, self.m))
+            self.lbl_mail.configure(text="Segnato: presenze di %s %d inviate." % (self.PRS.NOMI[self.m], self.y))
+
+        def salva_sveglia(self, path=None):
+            PRS = self.PRS
+            path = path or filedialog.asksaveasfilename(parent=self, title="Salva la sveglia per il calendario", defaultextension=".ics",
+                                                        initialfile="Sveglia presenze fine mese.ics", filetypes=[("Calendario", "*.ics")])
+            if not path:
+                return None
+            ics = PRS.ics_promemoria(date.today().isoformat(), adesso())
+            try:
+                with open(path, "w", encoding="utf-8", newline="") as fh:
+                    fh.write(ics)
+            except OSError as e:
+                messagebox.showerror(APP_NAME, "Non riesco a salvare il file.\n\n%s" % e, parent=self)
+                return None
+            self.lbl_mail.configure(text="Calendario salvato: aprilo e aggiungilo al calendario (ricorre ogni mese, ultimo giorno feriale alle 9 e alle 13).")
+            return path
+
+        def cambia_attivita(self, esegui=None):
+            PRS = self.PRS
+            if self.var_win.get():
+                exe, pre = PRS.comando_programma()
+                ok, msg = PRS.esegui_powershell(PRS.script_attivita(exe, pre), esegui)
+            else:
+                ok, msg = PRS.esegui_powershell(PRS.script_togli_attivita(), esegui)
+            if ok:
+                self.app.settings["presenze_attivita"] = "1" if self.var_win.get() else ""
+                H.save_settings(self.app.settings)
+                self.lbl_mail.configure(text="Sveglia di Windows attivata: ogni giorno feriale alle 9 il programma controlla e ti avvisa a fine mese." if self.var_win.get() else "Sveglia di Windows tolta.")
+            else:
+                self.var_win.set(not self.var_win.get())
+                self.lbl_mail.configure(text="Non sono riuscito a cambiare la sveglia di Windows (%s). Puoi usare la sveglia nel calendario." % (msg[:160] or "errore"))
+            return ok
+
+        def da_menu(self):
+            try:
+                mese = self.PRS.NOMI.index(self.var_m.get())
+                anno = int(self.var_a.get())
+            except ValueError:
+                return
+            self.m, self.y = mese, anno
+            self.carica()
+
+        def sposta(self, delta):
+            self.m += delta
+            if self.m < 0:
+                self.m, self.y = 11, self.y - 1
+            if self.m > 11:
+                self.m, self.y = 0, self.y + 1
+            self.y = min(2040, max(2024, self.y))
+            self.carica()
+
+        def carica(self):
+            self.stati = self.PRS.stato_base(self.y, self.m, self.var_patrono.get())
+            self.var_m.set(self.PRS.NOMI[self.m])
+            self.var_a.set(str(self.y))
+            self.disegna()
+
+        def disegna(self):
+            PRS = self.PRS
+            for w in list(self.griglia.winfo_children()):
+                w.destroy()
+            fe = PRS.festivi(self.y, self.m, self.var_patrono.get())
+            for i, g in enumerate(PRS.GIORNI):
+                tk.Label(self.griglia, text=g, fg="#d12233" if i > 4 else "#002D5C", font=("Segoe UI", 9, "bold")).grid(row=0, column=i, padx=2, pady=2)
+            primo = (PRS.dow(self.y, self.m, 1) + 6) % 7
+            self.bottoni = {}
+            for d in range(1, len(self.stati) + 1):
+                pos = primo + d - 1
+                st = self.stati[d - 1]
+                bg, fg = self.COLORI[st]
+                w = PRS.dow(self.y, self.m, d)
+                testo = "%d\n%s\n%s" % (d, (fe[d].split(",")[0][:9] if d in fe else " "), PRS.ETICHETTE[st])
+                b = tk.Button(self.griglia, text=testo, width=9, height=3, bg=bg, fg="#d12233" if (w in (0, 6)) and st == "V" else fg,
+                              relief="solid", bd=1, font=("Segoe UI", 9), command=lambda dd=d: self.cambia(dd))
+                b.grid(row=1 + pos // 7, column=pos % 7, padx=2, pady=2)
+                self.bottoni[d] = b
+            o, f, x, g = PRS.totali(self.stati)
+            self.lbl_tot.configure(text="Ordinarie: %d ore   ·   Ferie/R.O.L.: %d ore   ·   Malattia: %d ore   ·   Giorni lavorativi: %d" % (o, f, x, g))
+            self.lbl_file.configure(text=PRS.nome_file(self.y, self.m))
+
+        def cambia(self, d):
+            PRS = self.PRS
+            self.stati[d - 1] = PRS.ORDINE[(PRS.ORDINE.index(self.stati[d - 1]) + 1) % len(PRS.ORDINE)]
+            self.disegna()
+
+        def salva(self, path=None):
+            PRS = self.PRS
+            path = path or filedialog.asksaveasfilename(parent=self, title="Salva il foglio presenze", defaultextension=".xlsx",
+                                                        initialfile=PRS.nome_file(self.y, self.m), filetypes=[("Excel", "*.xlsx")])
+            if not path:
+                return None
+            try:
+                with open(path, "wb") as fh:
+                    fh.write(PRS.costruisci_file(self.y, self.m, list(self.stati)))
+            except OSError as e:
+                messagebox.showerror(APP_NAME, "Non riesco a salvare il file.\n\n%s" % e, parent=self)
+                return None
+            if hasattr(H, "open_path"):
+                H.open_path(path)
+            return path
+
+
+    class PromemoriaPresenze(ModalDialog):
+        """«Invia per email le presenze di <mese>»: si apre da sola l'ultimo giorno lavorativo (o nei giorni dopo, se non è «fatto»)."""
+
+        def __init__(self, app, dovuto):
+            super().__init__(app, "📅  Presenze del mese")
+            import presenze as PRS
+            self.app, self.dovuto, self.PRS = app, dovuto, PRS
+            f = ttk.Frame(self, padding=18)
+            f.pack(fill="both", expand=True)
+            r = dovuto
+            ttk.Label(f, text="Invia per email le presenze di %s %d" % (PRS.NOMI[r["m"]], r["anno"]), font=("Segoe UI", 13, "bold")).pack(anchor="w")
+            self.lbl = ttk.Label(f, wraplength=420, justify="left", text=("Oggi è l'ultimo giorno lavorativo del mese." if r["ritardo"] == 0 else
+                                                                           "Sei in ritardo di %d %s." % (r["ritardo"], "giorno" if r["ritardo"] == 1 else "giorni")))
+            self.lbl.pack(anchor="w", pady=(6, 12))
+            bar = ttk.Frame(f)
+            bar.pack(fill="x")
+            ttk.Button(bar, text="Apri il foglio presenze", style="Save.TButton", command=self.apri).pack(side="left")
+            ttk.Button(bar, text="Già inviate", command=self.fatto).pack(side="left", padx=8)
+            ttk.Button(bar, text="Più tardi", command=self.destroy).pack(side="right")
+
+        def apri(self):
+            self.destroy()
+            d = PresenzeDialog(self.app)
+            d.y, d.m = self.dovuto["anno"], self.dovuto["m"]
+            d.carica()
+            return d
+
+        def fatto(self):
+            self.app.segna_presenze_fatte(self.dovuto["mese"])
+            self.destroy()
+
     return {"FormRegistro": FormRegistro, "RegistroDialog": RegistroDialog, "PreparaMese": PreparaMese,
-            "ConsegnaMateriale": ConsegnaMateriale, "ModelloChecklist": ModelloChecklist, "GiroDialog": GiroDialog, "TrovaDialog": TrovaDialog, "AnnotaDialog": AnnotaDialog, "FotoServiceNowDialog": FotoServiceNowDialog, "AiutoDialog": AiutoDialog}
+            "ConsegnaMateriale": ConsegnaMateriale, "UsaMessaggio": UsaMessaggio, "MandaGuida": MandaGuida, "pdf_guida": pdf_guida, "ModelloChecklist": ModelloChecklist, "GiroDialog": GiroDialog, "TrovaDialog": TrovaDialog, "AnnotaDialog": AnnotaDialog, "FotoServiceNowDialog": FotoServiceNowDialog, "AiutoDialog": AiutoDialog, "PresenzeDialog": PresenzeDialog, "PromemoriaPresenze": PromemoriaPresenze}

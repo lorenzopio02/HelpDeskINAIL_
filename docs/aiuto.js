@@ -27,6 +27,37 @@
       "Scrivi il cognome (basta l'inizio): compaiono le persone in ordine di cognome. Tocca quella giusta.",
       "Vedi piano, stanza e postazione. Se hai la foto della pianta di quel piano con la stanza segnata, la stanza si accende e pulsa.",
       "Se la persona non ha una stanza, assegnala da Utenti › scheda della persona, «Dove si siede»." ] },
+    { id: "cerca", icona: "🔎", titolo: "Cerca tutto", passi: [
+      "Altro › Cerca tutto (è il primo strumento).",
+      "Scrivi quello che hai: un cognome, il seriale del PC, un IMEI (anche solo le ultime cifre), un numero di telefono, un INC o il codice di una stanza.",
+      "I risultati sono divisi in Persone, Interventi, Liste e appunti, Stanze. Accanto vedi dove l'ho trovato (per esempio «seriale del PC»).",
+      "Tocca il risultato: si apre la scheda giusta (la persona, l'intervento, la voce della lista o la stanza)." ] },
+    { id: "perso", icona: "📵", titolo: "Telefono perso o rubato", passi: [
+      "Utenti › tocca la persona › «📵 Telefono perso o rubato».",
+      "Scegli smarrimento o furto e la data. L'app scrive il testo con modello, IMEI, numero, SIM e operatore presi dalla scheda e da Altro › Linee e SIM.",
+      "Se manca qualcosa te lo dice («Mancano: IMEI…»): lo completi nel testo o nella scheda.",
+      "Il numero per bloccare la SIM lo scrivi tu, una volta per operatore: l'app lo ricorda e compare «Chiama il blocco».",
+      "«Mail» apre la posta con il testo; «Copia il testo» e «Copia l'IMEI» servono per il portale dell'operatore." ] },
+    { id: "gps", icona: "📍", titolo: "Sede dal GPS e interventi simili", passi: [
+      "Nuovo intervento › «📍 Dove sono?»: l'iPhone chiede il permesso di usare la posizione (la prima volta). L'app propone le sedi entro 25 km: tocca quella giusta.",
+      "La posizione non viene salvata. Se la sede non c'è, scrivi il nome in «Sede» e tocca «Segna qui la sede»: la prossima volta la propone da sola.",
+      "Mentre scrivi «Per cosa mi hanno chiamato» compare «💡 Già risolto altre volte» con come hai risolto casi simili (anche i ticket importati da ServiceNow).",
+      "«Usa questa soluzione» la copia in «Come ho risolto»: correggila se serve. «Apri» mostra tutto l'intervento." ] },
+    { id: "presenze", icona: "📅", titolo: "Presenze del mese e promemoria", passi: [
+      "Altro › Presenze del mese: scegli mese e anno, tocca un giorno per cambiarlo (8 ordinarie, 8 ferie, 8 malattia, vuoto), poi «Crea il file Excel (.xlsx)».",
+      "Sotto trovi l'email già pronta per l'indirizzo aziendale: destinatari, oggetto e testo si copiano con un tocco.",
+      "«Condividi il file» apre il foglio di condivisione: scegli Aruba Mail. Il file va allegato da te: l'app non manda niente da sola.",
+      "Quando hai inviato tocca «Ho inviato: segna questo mese come fatto».",
+      "«Metti la sveglia nel calendario» crea un evento ogni ultimo giorno feriale del mese con avviso alle 9 e alle 13. Non tiene conto dei festivi." ] },
+    { id: "ore", icona: "⏱", titolo: "Saldo ore, messaggi pronti e guide da girare", passi: [
+      "Altro › Saldo ore: scrivi straordinari e recuperi (1:30, 2h, 45 min). In alto vedi il saldo.",
+      "Trasferte: ogni spesa (treno, parcheggio…) ha la sua riga con l'importo; il totale si calcola da solo e finisce anche nel PDF del mese.",
+      "Altro › Messaggi pronti: scegli il messaggio, scrivi la persona (compila nome, sede e firma) e mandalo con Mail, WhatsApp, Teams o copia il testo.",
+      "Altro › Guide da girare: scrivi i passi, aggiungi gli screenshot e mandali ai colleghi (testo e immagini insieme, oppure in un PDF)." ] },
+    { id: "applavoro", icona: "📲", titolo: "Le mie app di lavoro (Aruba Mail, buste paga)", passi: [
+      "Altro › Le mie app di lavoro: tocca il nome per aprire l'app.",
+      "L'iPhone non lascia a una pagina aprire un'altra app: serve un Comando rapido con lo stesso nome (si crea una volta, la guida è nella pagina).",
+      "L'app Help Desk non legge niente dentro quelle app: le apre soltanto." ] },
     { id: "foto", icona: "🖼", titolo: "Foto con frecce e foto per ServiceNow", passi: [
       "Altro › Foto con frecce: scegli una foto e disegnaci sopra frecce, cerchi o scritte, poi condividila.",
       "Altro › Foto per ServiceNow: scrivi il numero INC, scegli le foto (puoi disegnarci sopra con ✏) e tocca «Prepara e condividi».",

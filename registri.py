@@ -21,6 +21,9 @@ MAX_RECORD = 4000               # record massimi per collezione che l'app tiene 
 STATI_BANCO = ["Da configurare", "In corso", "Pronto", "Consegnato"]
 STATI_GIRO = ["OK", "Toner basso", "Carta", "Errore", "Altro"]
 STATI_RETE = ["Funziona", "Da controllare", "Guasto"]
+MEZZI = ["Auto propria", "Auto di servizio", "Treno", "Autobus", "Altro"]
+VOCI_SPESA = ["Treno", "Autobus", "Parcheggio", "Pedaggio", "Carburante", "Taxi", "Altro"]
+TIPI_ORE = ["Straordinario", "Recupero", "Saldo di partenza"]
 
 VOCI_ARRIVO = ["Account e posta creati", "PC configurato", "PC consegnato con verbale firmato",
                "Cellulare e SIM consegnati con verbale", "Monitor, tastiera e mouse consegnati",
@@ -49,13 +52,15 @@ SCHEMA = {
                   _c("luogo", "Luogo / indirizzo", "t"),
                   _c("partenza", "Partenza (ora)", "o", ab="Partenza"),
                   _c("arrivo", "Rientro (ora)", "o", ab="Rientro"),
+                  _c("mezzo", "Mezzo usato", "s", opz=MEZZI, default="Auto propria", ab="Mezzo"),
                   _c("km", "Km percorsi", "n", ab="Km"),
-                  _c("speso", "Importo speso per il rimborso (€)", "e", ab="Speso"),
+                  _c("spese", "Spese (treno, parcheggio, pedaggio…): ogni voce con il suo importo", "x"),
+                  _c("speso", "Importo speso per il rimborso (€): se scrivi le spese qui sopra si calcola da solo", "e", ab="Speso"),
                   _c("motivo", "Motivo", "t"),
                   _c("note", "Note", "a"),
                   _c("scontrino", "Foto dello scontrino (facoltativa)", "f", max=3)],
         "titolo_voce": ["data", "sede", "luogo"], "sotto_voce": ["motivo"],
-        "colonne": ["data", "tipo", "sede", "partenza", "arrivo", "km", "speso", "motivo"],
+        "colonne": ["data", "tipo", "sede", "partenza", "arrivo", "mezzo", "km", "speso", "motivo"],
         "ordina": [("data", "desc"), ("partenza", "desc")],
         "filtri": ["tipo", "sede"], "persone": False},
     "banco": {
@@ -169,6 +174,29 @@ SCHEMA = {
         "colonne": ["nome", "categoria", "quantita", "soglia", "@scorta"],
         "ordina": [("categoria", "asc"), ("nome", "asc")],
         "filtri": ["@sotto_soglia"], "persone": False},
+    "ore": {
+        "titolo": "Saldo ore (straordinari e recuperi)", "una": "voce", "icona": "⏱",
+        "campi": [_c("tipo", "Che cos'è", "s", opz=TIPI_ORE, default="Straordinario"),
+                  _c("data", "Data", "d", r=1, default="oggi"),
+                  _c("durata", "Quanto tempo (per esempio 1:30, 2h, 45 min; un numero solo: fino a 12 sono ore, da 13 in su minuti)", "h", r=1, ab="Tempo"),
+                  _c("motivo", "Motivo", "t"),
+                  _c("note", "Note", "a")],
+        "titolo_voce": ["data", "tipo"], "sotto_voce": ["durata", "motivo"],
+        "colonne": ["data", "tipo", "durata", "motivo"],
+        "ordina": [("data", "desc")], "filtri": ["tipo"], "persone": False},
+    "messaggio": {
+        "titolo": "Messaggi pronti per i colleghi", "una": "messaggio", "icona": "✉",
+        "campi": [_c("titolo", "Titolo", "t", r=1),
+                  _c("testo", "Testo (puoi usare {nome}, {persona}, {inc}, {oggi}, {ora}, {sede}, {firma})", "a", r=1, max=1500)],
+        "titolo_voce": ["titolo"], "sotto_voce": [],
+        "colonne": ["titolo", "testo"], "ordina": [("titolo", "asc")], "filtri": [], "persone": False},
+    "guida": {
+        "titolo": "Guide da girare ai colleghi", "una": "guida", "icona": "📘",
+        "campi": [_c("titolo", "Titolo", "t", r=1),
+                  _c("testo", "Istruzioni passo per passo", "a", r=1, max=6000),
+                  _c("foto", "Immagini (screenshot)", "f", max=6)],
+        "titolo_voce": ["titolo"], "sotto_voce": [],
+        "colonne": ["titolo", "testo"], "ordina": [("titolo", "asc")], "filtri": [], "persone": False},
     "giro": {
         "titolo": "Giro delle stampanti", "una": "controllo", "icona": "🖨", "nascosta": True,
         "campi": [_c("stampante", "Stampante (uid)", "t", r=1),
@@ -190,7 +218,7 @@ SCHEMA = {
         "filtri": [], "persone": False},
 }
 
-COLL_ORDINE = ["trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale"]
+COLL_ORDINE = ["trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale", "ore", "messaggio", "guida"]
 
 
 # ------------------------------------------------------------------------------------------------
@@ -371,6 +399,180 @@ def pulisci_foto(v, massimo=3):
     return out
 
 
+def pulisci_durata(t):
+    """«1:30», «1h30», «2 ore», «45 min», «1,5» (ore) -> minuti come testo («90», «120», «45»); «-2:00» = negativo.
+    Vuoto se non si capisce o se è zero."""
+    s = una_riga(t, 30).lower().replace("−", "-").replace("–", "-")
+    neg = s.startswith("-")
+    s = s.lstrip("+-").strip()
+    tot = None
+    m = re.match(r"^(\d{1,3}):(\d{1,2})$", s)
+    if m:
+        if int(m.group(2)) < 60:
+            tot = int(m.group(1)) * 60 + int(m.group(2))
+    else:
+        m = re.match(r"^(\d{1,3})\s*(?:h|ore|ora|o)\s*(?:(\d{1,2})\s*(?:m|min|minuti)?)?$", s)
+        if m:
+            if int(m.group(2) or 0) < 60:
+                tot = int(m.group(1)) * 60 + int(m.group(2) or 0)
+        else:
+            m = re.match(r"^(\d{1,5})\s*(?:m|min|minuti)$", s)
+            if m:
+                tot = int(m.group(1))
+            else:
+                m = re.match(r"^(\d{1,3})(?:[.,](\d{1,2}))?$", s)
+                if m:
+                    if m.group(2) is None and int(m.group(1)) >= 13:
+                        tot = int(m.group(1))        # un numero intero da 13 in su senza unità = minuti («45»); fino a 12 = ore
+                    else:
+                        dec = ((m.group(2) or "") + "00")[:2]
+                        tot = int(m.group(1)) * 60 + (int(dec) * 60 + 50) // 100
+    if not tot or tot > 99999:
+        return ""
+    return str(-tot if neg else tot)
+
+
+def durata_it(v):
+    """Minuti -> «1 h 30 min», «2 h», «45 min», «-1 h»; vuoto se non è un numero."""
+    s = una_riga(v, 12)
+    if not re.match(r"^-?\d{1,6}$", s):
+        return ""
+    m = int(s)
+    h, mi = divmod(abs(m), 60)
+    parti = (["%d h" % h] if h else []) + (["%d min" % mi] if mi else [])
+    return ("-" if m < 0 else "") + (" ".join(parti) or "0 min")
+
+
+def saldo_it(m):
+    """Saldo in minuti -> «+3 h 30 min», «-1 h», «0 min»."""
+    return ("+" if m > 0 else "") + durata_it(str(m))
+
+
+def ore_saldo(righe):
+    """Saldo in minuti: straordinari in più, recuperi in meno, «Saldo di partenza» col suo segno."""
+    tot = 0
+    for r in righe:
+        d = r["dati"] if "dati" in r else r
+        v = una_riga(d.get("durata"), 12)
+        if not re.match(r"^-?\d{1,6}$", v):
+            continue
+        m = int(v)
+        if d.get("tipo") == "Recupero":
+            tot -= abs(m)
+        elif d.get("tipo") == "Saldo di partenza":
+            tot += m
+        else:
+            tot += abs(m)
+    return tot
+
+
+def pulisci_spese(v):
+    """Elenco di {v: voce, e: importo «12.50»}: le righe senza importo valido si scartano."""
+    out = []
+    if isinstance(v, list):
+        for x in v:
+            if not isinstance(x, dict):
+                continue
+            e = pulisci_euro(x.get("e"))
+            if e == "":
+                continue
+            out.append({"v": una_riga(x.get("v"), 40) or "Altro", "e": e})
+            if len(out) >= 30:
+                break
+    return out
+
+
+def spese_cent(spese):
+    return sum(centesimi(x.get("e")) or 0 for x in (spese or []))
+
+
+def spese_per_voce(spese):
+    """[[voce, centesimi], ...] in ordine alfabetico di voce."""
+    acc = {}
+    for x in spese or []:
+        k = x.get("v") or "Altro"
+        acc[k] = acc.get(k, 0) + (centesimi(x.get("e")) or 0)
+    return [[k, acc[k]] for k in sorted(acc, key=lambda z: z.lower())]
+
+
+PARTICELLE = ["de", "di", "del", "della", "dello", "dei", "degli", "delle", "da", "dal", "dalla", "lo", "la", "le",
+              "li", "van", "von", "mc", "mac", "d'", "dell'", "dall'"]
+
+
+def nome_cognome(ordine):
+    """«Rossi Mario» -> {cognome: Rossi, nome: Mario, persona: «Mario Rossi»}; «De Luca Anna» -> cognome «De Luca»."""
+    t = una_riga(ordine, 120).split(" ")
+    t = [x for x in t if x]
+    if len(t) <= 1:
+        n = " ".join(t)
+        return {"cognome": n, "nome": "", "persona": n}
+    i = 1
+    while i < len(t) - 1 and t[i - 1].lower() in PARTICELLE:
+        i += 1
+    cog, nom = " ".join(t[:i]), " ".join(t[i:])
+    return {"cognome": cog, "nome": nom, "persona": nom + " " + cog}
+
+
+def riempi_messaggio(testo, valori):
+    """Sostituisce {nome}, {inc}... con i valori dati; quello che manca resta com'è (si vede e si completa a mano)."""
+    def sost(m):
+        v = (valori or {}).get(m.group(1))
+        return str(v) if v not in (None, "") else m.group(0)
+    return re.sub(r"\{([a-z_]+)\}", sost, str(testo or ""))
+
+
+def numero_whatsapp(t):
+    """Numero per il collegamento wa.me: con prefisso internazionale (+39…), oppure un cellulare italiano (3…) a cui si mette 39.
+    Un numero fisso non ha WhatsApp: restituisce «» e si sceglie il contatto a mano."""
+    n = re.sub(r"[^0-9+]", "", str(t or ""))
+    if n.startswith("00"):
+        n = "+" + n[2:]
+    if re.fullmatch(r"\+\d{8,15}", n):
+        return n[1:]
+    return "39" + n if re.fullmatch(r"3\d{8,9}", n) else ""
+
+
+def segnaposto_mancanti(testo):
+    out = []
+    for m in re.finditer(r"\{([a-z_]+)\}", str(testo or "")):
+        if m.group(0) not in out:
+            out.append(m.group(0))
+    return out
+
+
+SALUTO = "Buongiorno {nome},"
+CHIUSURA = "Cordiali saluti,\n{firma}\nHelp Desk"
+MESSAGGI_BASE = [
+    ("seed-msg-01", "PC pronto da ritirare",
+     SALUTO + "\nil tuo PC è pronto: puoi passare a ritirarlo quando vuoi.\n\n" + CHIUSURA),
+    ("seed-msg-02", "Cellulare pronto da ritirare",
+     SALUTO + "\nil tuo cellulare è pronto: puoi passare a ritirarlo quando vuoi. Porta con te un documento per la firma del verbale.\n\n" + CHIUSURA),
+    ("seed-msg-03", "Sono passato ma non c'eri",
+     SALUTO + "\nsono passato oggi alle {ora} per risolvere il problema, ma non ti ho trovato. Dimmi quando ti è comodo e ripasso volentieri.\n\n" + CHIUSURA),
+    ("seed-msg-04", "Ho chiuso il ticket",
+     SALUTO + "\nho chiuso il ticket {inc}: il problema risulta risolto. Se dovesse ripresentarsi, rispondi pure a questo messaggio.\n\n" + CHIUSURA),
+    ("seed-msg-05", "Passo da te per l'intervento",
+     SALUTO + "\npasso da te {oggi} per l'intervento sul tuo PC. Ti va bene? Se preferisci un altro orario, dimmelo pure.\n\n" + CHIUSURA),
+    ("seed-msg-06", "Serve riavviare il PC",
+     SALUTO + "\nper completare l'intervento serve riavviare il PC. Puoi farlo appena possibile? Grazie.\n\n" + CHIUSURA),
+    ("seed-msg-07", "Mi servono più informazioni",
+     SALUTO + "\nper procedere con la richiesta {inc} mi servono alcune informazioni: (scrivi qui cosa ti serve). Grazie per la collaborazione.\n\n" + CHIUSURA),
+    ("seed-msg-08", "Sostituzione dell'apparecchio",
+     SALUTO + "\ndobbiamo sostituire il tuo apparecchio. Quando puoi passare da me? Porta anche gli accessori (caricabatterie, mouse e cavi).\n\n" + CHIUSURA),
+]
+MSG_SEED_DATA = "2026-11-28T00:00:00.000Z"
+
+
+def semina_messaggi(conn):
+    """Mette i messaggi di partenza (con uid fissi, uguali su PC e telefono) se non ci sono ancora."""
+    n = 0
+    for uid, titolo, testo in MESSAGGI_BASE:
+        if prendi(conn, uid) is None:
+            salva(conn, "messaggio", {"titolo": titolo, "testo": testo}, uid, MSG_SEED_DATA, "")
+            n += 1
+    return n
+
+
 def oggi_default(oggi):
     return oggi
 
@@ -380,7 +582,11 @@ def pulisci_campo(c, v, oggi=""):
     if t == "t" or t == "p" or t == "sede":
         return una_riga(v, 80 if t != "t" else 120)
     if t == "a":
-        return testo_lungo(v)
+        return testo_lungo(v, c.get("max", 2000))
+    if t == "h":
+        return pulisci_durata(v)
+    if t == "x":
+        return pulisci_spese(v)
     if t == "d":
         return pulisci_data(v)
     if t == "o":
@@ -410,7 +616,7 @@ def pulisci_campo(c, v, oggi=""):
 
 
 def valore_vuoto(t):
-    return [] if t in ("c", "g", "f") else (0 if t == "b" else "")
+    return [] if t in ("c", "g", "f", "x") else (0 if t == "b" else "")
 
 
 def pulisci_record(coll, dati, oggi=""):
@@ -423,6 +629,9 @@ def pulisci_record(coll, dati, oggi=""):
         if v in ("", [], 0) and c["k"] not in d and c.get("default"):
             v = oggi if c["default"] == "oggi" else c["default"]
         out[c["k"]] = v
+    if coll == "trasferta" and out.get("spese"):
+        cent = spese_cent(out["spese"])
+        out["speso"] = "%d.%02d" % (cent // 100, cent % 100)
     return out
 
 
@@ -464,6 +673,10 @@ def mostra(coll, k, d):
         return "%d" % len(v) if v else ""
     if t == "f":
         return "%d foto" % len(v) if v else ""
+    if t == "h":
+        return durata_it(v)
+    if t == "x":
+        return "%d %s · %s" % (len(v), "voce" if len(v) == 1 else "voci", euro_testo(spese_cent(v))) if v else ""
     return str(v or "")
 
 
@@ -512,6 +725,8 @@ def testo_ricerca(coll, d):
             parti.extend(x["t"] for x in (v or []))
         elif t == "g":
             parti.extend(x["t"] for x in (v or []))
+        elif t == "x":
+            parti.extend(x["v"] for x in (v or []))
         elif t == "f":
             continue
         elif t == "d":
@@ -641,6 +856,7 @@ def trasferte_mese(righe, anno, mese):
     km10 = 0
     cent = 0
     n = 0
+    spese = []
     for r in voci:
         d = r["dati"]
         if d.get("tipo", "Trasferta") == "Trasferta":
@@ -651,7 +867,8 @@ def trasferte_mese(righe, anno, mese):
         s = centesimi(d.get("speso"))
         if s is not None:
             cent += s
-    return voci, {"n": n, "km10": km10, "cent": cent}
+        spese.extend(d.get("spese") or [])
+    return voci, {"n": n, "km10": km10, "cent": cent, "per_voce": spese_per_voce(spese)}
 
 
 def km_testo(km10):
@@ -697,6 +914,8 @@ def riepilogo(coll, righe):
     if coll == "checklist":
         aperte = sum(1 for r in righe if checks_progresso(r["dati"].get("voci"))[0] < checks_progresso(r["dati"].get("voci"))[1])
         return "%d checklist, %d da finire" % (n, aperte)
+    if coll == "ore":
+        return "%d %s · saldo %s" % (n, "voce" if n == 1 else "voci", saldo_it(ore_saldo(righe)))
     if coll == "materiale":
         b = sum(1 for r in righe if scorta_bassa(r["dati"]))
         return "%d materiali, %d sotto soglia" % (n, b) if b else "%d materiali" % n

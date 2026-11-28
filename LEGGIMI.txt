@@ -1,10 +1,50 @@
 HELP DESK INAIL - PC + app per iPhone
 =====================================
 
-NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI E TANTE LISTE)
+NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RICERCHE)
  - TUTTO IN UN'UNICA VERSIONE: PC e telefono hanno le stesse funzioni nuove e si scambiano tutto con il solito file.
    Nel PC c'e' il nuovo menu "Aiuto" (Come si usa / Novita'); nel telefono: Altro > "Aiuto: come si usa", con
    guide passo-passo e 4 brevi video fatti con le schermate vere del telefono.
+ - ULTIMA TANDA (28/11): LE NOVITA' PIU' RECENTI, TUTTE SU PC E TELEFONO. Le prime sono per il lavoro di ogni giorno:
+   * CERCA TUTTO (PC: Strumenti > "Cerca tutto" oppure Ctrl+K; telefono: Altro > Cerca tutto, il primo strumento):
+     una sola casella per un cognome, il seriale di un PC, un IMEI (anche solo le ultime cifre), un telefono, un INC
+     o il codice di una stanza. I risultati sono divisi in Persone, Interventi, Liste e appunti, Stanze e dicono dove
+     l'ho trovato ("seriale del PC"). Un tocco (sul PC doppio clic) apre la scheda giusta.
+   * TELEFONO PERSO O RUBATO (scheda della persona: pulsante "Telefono perso o rubato"): scegli smarrimento o furto
+     e la data; il testo si scrive da solo con modello, IMEI, numero, SIM e operatore (dalla scheda e da "Linee e
+     SIM"), dice cosa manca e si manda per mail o si copia. Il numero per bloccare la SIM lo scrivi TU una volta per
+     operatore: non l'ho scritto io perche' non lo conosco con certezza, e l'app lo ricorda.
+   * SEDE DAL GPS (solo telefono: Nuovo intervento > "Dove sono?"): propone le sedi entro 25 km. La posizione NON
+     viene salvata. Le coordinate delle sedi sono quelle del centro citta': se la tua sede e' altrove, scrivi il nome
+     in "Sede" e tocca "Segna qui la sede": da quel momento la propone da sola. L'iPhone chiede il permesso la prima
+     volta (se l'hai negato: Impostazioni > Privacy e sicurezza > Localizzazione > Safari).
+   * INTERVENTI SIMILI (PC e telefono, nel modulo dell'intervento): mentre scrivi "Per cosa mi hanno chiamato"
+     compare "Gia' risolto altre volte" con fino a 3 casi simili (anche i ticket importati da ServiceNow) e come li
+     hai risolti. "Usa questa soluzione" la copia in "Come ho risolto" senza cancellare quello che c'e'. Con una
+     sola parola utile, o se il caso e' nuovo, non propone niente.
+   * SALDO ORE (Altro > Saldo ore / Strumenti > Saldo ore): straordinari e recuperi (1:30, 2h, 45 min) e il saldo in
+     alto. Scrivere un numero solo: fino a 12 sono ore, da 13 in su minuti.
+   * SPESE DI TRASFERTA PER VOCE: ogni voce (treno, parcheggio, pedaggio...) ha il suo importo; il totale si calcola
+     da solo, c'e' anche la colonna del mezzo e il riepilogo "Spese per voce" nel PDF del mese (PC e telefono).
+   * MESSAGGI PRONTI (8 di partenza, li cambi o ne aggiungi): scegli la persona, nome, sede, ora e firma si compilano
+     da soli; mandi con Mail, WhatsApp, Teams o copi. Se non trova la persona, restano i segnaposto da completare.
+   * GUIDE DA GIRARE AI COLLEGHI: testo passo-passo + screenshot; dal telefono si girano testo e immagini insieme (foglio
+     di condivisione) o in un unico PDF (anche sul PC, in PDF).
+   * PRESENZE DEL MESE (PC: Strumenti > Presenze del mese; telefono: Altro > Presenze del mese): e' il TUO foglio
+     presenze del Presidio INAIL di Firenze, identico al modello (il file Excel esce uguale); ho adattato solo colori e
+     pagine all'app. Un tocco su un giorno lo cambia (8 ordinarie, 8 ferie, 8 malattia, vuoto).
+   * EMAIL DELLE PRESENZE E PROMEMORIA DI FINE MESE: sotto il foglio c'e' l'email gia' pronta per
+     p.longhi@perfexia.it e f.leoncini@perfexia.it (destinatari, oggetto e testo con i pulsanti "Copia"). NON la mando
+     io: la mandi tu dalla webmail Aruba (o dall'app Aruba Mail) e alleghi il file. L'ultimo giorno feriale del mese
+     il PC ti ricorda di mandarla (PC: finestrella all'avvio, piu' la "Sveglia di Windows" facoltativa, un'attivita'
+     pianificata che puo' essere bloccata dalle regole del PC aziendale; telefono: avviso nell'app e, con "Metti la
+     sveglia nel calendario", un evento con avviso alle 9 e alle 13). I festivi non sono contati: se l'ultimo giorno
+     feriale e' festivo, controlla a mano.
+   * APRIRE L'APP ARUBA MAIL E LE BUSTE PAGA (telefono: Altro > Le mie app di lavoro): l'iPhone non lascia a una
+     pagina aprire un'altra app. Si crea UNA volta in Comandi rapidi un comando che apre l'app, con lo stesso nome
+     scritto nella pagina ("Aruba Mail", "TeamSystem HR"); la guida e' nella pagina. Non conosco un modo ufficiale per
+     aprire Aruba Mail con l'allegato gia' pronto: per questo l'allegato lo scegli tu dal foglio di condivisione.
+     L'app Help Desk NON legge niente dentro le buste paga: apre solo l'app (Face ID resta quello di TeamSystem).
  - VERBALI:
    * NIENTE DOPPIONI: se fai due volte lo stesso verbale (stesso tipo, stessa persona, stesso dettaglio, stesso
      giorno) l'app te lo dice prima di crearne un altro. Il numero INC e le parole tra parentesi non contano.
@@ -45,13 +85,21 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI E TANTE LISTE)
    il file PRIMA di preparare il campo per la scelta successiva. Se il file proprio non e' un file dati (vuoto,
    pagina web salvata per sbaglio, tagliato durante l'invio) l'app lo dice con parole chiare, con il nome, la
    grandezza e i primi byte del file. Se capita ancora, mandami quel messaggio.
+   CASO TROVATO (28/11): se il file passa dall'app OneDrive del telefono, la protezione aziendale Microsoft (Intune)
+   lo cifra (si riconosce da «MSMAMARPCRYPT» all'inizio) e nessun'altra app lo puo' leggere. Il telefono ora lo
+   riconosce e lo spiega. Come fare: aprire OneDrive/SharePoint INAIL da Safari (non dall'app), scaricare il file e
+   sceglierlo da «Download» nell'app File. Se il download e' bloccato, e' una regola INAIL.
  - COSA NON HO POTUTO PROVARE: tutto e' stato provato con dati inventati e con programmi che simulano il PC e
    Chrome in formato iPhone. NON ho potuto provare su un Windows vero, su un iPhone vero, con stampanti vere, con la
-   fotocamera vera, con un lettore barcode vero e con il tuo ServiceNow. Le schermate del PC nelle immagini sono
+   fotocamera vera, con un lettore barcode vero e con il tuo ServiceNow. Neanche: il GPS vero dell'iPhone, i
+   Comandi rapidi per Aruba Mail e TeamSystem HR, l'attivita' pianificata di Windows, la webmail Aruba, Teams e
+   WhatsApp aperti dai link, e il blocco di OneDrive/Intune. Le schermate del PC nelle immagini sono
    disegni di anteprima, non fotografie. Prova prima con pochi dati e dimmi cosa non va.
  - PER I PROGRAMMATORI DI DOMANI: nuovi file registri.py/registri_ui.py (liste), verbali_extra.py (doppioni, cartelle,
    scansione), contatore.py (contatore pagine) sul PC e registri.js, registri_ui.js, giro.js, trova.js, aiuto.js,
    foto.js, scansione.js, contatore.js sul telefono: le regole sono le STESSE e dei test le confrontano.
+   Ultima tanda: ricerca.py/ricerca.js (cerca tutto, interventi simili, testo del telefono perso, sedi vicine),
+   ricerca_ui.py (finestre del PC), cercatutto.js (telefono), presenze.py/presenze.js, applavoro.js.
 
 NOVITA' DELLA VERSIONE 2 (TICKET)
  - SCHEDA DA 10 SECONDI (PC e telefono): sotto "Per cosa mi hanno chiamato" e "Come ho risolto" ci sono i
