@@ -1713,8 +1713,34 @@ $("btnExport").onclick = async () => {
 };
 
 const toInt = v => { const n = parseInt(v, 10); return Number.isNaN(n) ? 0 : n; };
+/* Legge il file che arriva dal PC e lo trasforma in testo, anche se ha dei «segni invisibili» all'inizio:
+   iPhone/Safari non toglie il segno BOM del UTF-8 e poi dice «JSON Parse error: Unrecognized token ''».
+   Gestisce: BOM UTF-8, UTF-16 (con o senza BOM), caratteri invisibili/zeri all'inizio e fine.
+   Se il file proprio non è un file dati, dice com'è fatto (grandezza e primi byte) invece di un errore incomprensibile. */
+function esadecimale(buf, n) { return Array.from(buf.subarray(0, n)).map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" "); }
+function grandezzaFile(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " byte"; }
+async function leggiFileDati(file) {
+  const buf = new Uint8Array(await file.arrayBuffer()), nome = file.name || "file";
+  if (!buf.length) throw new Error(`Il file «${nome}» è vuoto (0 byte). Se è su iCloud o OneDrive aprilo prima nell'app File e aspetta che si scarichi; altrimenti rifallo dal PC con File › Esporta dati per il telefono.`);
+  let enc = "utf-8", off = 0;
+  if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) off = 3;
+  else if (buf[0] === 0xFF && buf[1] === 0xFE) { enc = "utf-16le"; off = 2; }
+  else if (buf[0] === 0xFE && buf[1] === 0xFF) { enc = "utf-16be"; off = 2; }
+  else if (buf.length >= 4 && buf[0] !== 0 && buf[1] === 0 && buf[2] !== 0 && buf[3] === 0) enc = "utf-16le";
+  else if (buf.length >= 4 && buf[0] === 0 && buf[1] !== 0 && buf[2] === 0 && buf[3] !== 0) enc = "utf-16be";
+  let t;
+  try { t = new TextDecoder(enc).decode(buf.subarray(off)); }
+  catch (e) { t = new TextDecoder("utf-8").decode(buf.subarray(off)); }
+  t = t.replace(/^[\s\u0000\uFEFF\u200B-\u200D\u2060\u00A0]+/, "").replace(/[\s\u0000\uFEFF\u200B-\u200D\u2060\u00A0]+$/, "");
+  const info = ` (file «${nome}», ${grandezzaFile(buf.length)}, primi byte: ${esadecimale(buf, 8)})`;
+  if (!/^[\[{]/.test(t)) throw new Error("Questo non sembra un file dati dell'app" + info + ". Rifallo dal PC con File › Esporta dati per il telefono e mandalo con AirDrop o dall'app File, senza aprirlo né salvarlo con altri programmi.");
+  if (!/[\]}]$/.test(t)) throw new Error("Il file è incompleto: si è interrotto durante l'invio" + info + ". Rimandalo dal PC (File › Esporta dati per il telefono); se ha le foto, prova senza foto.");
+  return t;
+}
 async function mergeFile(file, restore) {
-  let data = JSON.parse(await file.text());
+  let data;
+  try { data = JSON.parse(await leggiFileDati(file)); }
+  catch (e) { if (e && e.name === "SyntaxError") throw new Error("Il file non è leggibile (" + e.message + "). Rifallo dal PC con File › Esporta dati per il telefono."); throw e; }
   if (window.SEC && SEC.eCifrato(data)) data = await SEC.leggiFile(data);       /* file protetto dal PC (o da un altro telefono): lo apro con la password */
   if (!data || !["helpdesk-pc", "helpdesk-telefono"].includes(data.tipo)) throw new Error("Questo non è un file dell'app Help Desk.");
   if (restore && data.tipo !== "helpdesk-telefono") throw new Error("Per ripristinare serve un file creato da questa app (non quello che arriva dal PC).");
@@ -1866,13 +1892,13 @@ function wire(btn, inp, restore) {
     old.replaceWith(fresh);
     fresh.onchange = async e => {
       const f = e.target.files && e.target.files[0];
-      arm();
-      if (!f) { show($("exMsg"), "Nessun file scelto: tocca di nuovo il pulsante e riprova.", true); return; }
+      if (!f) { arm(); show($("exMsg"), "Nessun file scelto: tocca di nuovo il pulsante e riprova.", true); return; }
       if (busy) { show($("exMsg"), "Sto ancora leggendo il file di prima: aspetta un attimo e riprova.", true); return; }
       busy = true;
+      /* il campo si sostituisce SOLO dopo aver letto il file (su iPhone il file scelto può sparire insieme al campo) */
       try { const t = await mergeFile(f, restore); await loadUsers(); await loadPrn(); await stats(); show($("exMsg"), t); renderEx(); }
       catch (err) { show($("exMsg"), "Non riesco a leggere il file: " + err.message, true); }
-      busy = false;
+      busy = false; arm();
     };
     fresh.addEventListener("cancel", () => { arm(); show($("exMsg"), "Nessun file scelto: tocca di nuovo il pulsante e riprova.", true); });
   };

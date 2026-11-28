@@ -40,6 +40,11 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI E TANTE LISTE)
    foto; le foto per un ticket escono ridotte e rinominate INC0012345_1.jpg, INC0012345_2.jpg...
  - LETTORE DI CODICI A BARRE USB (PC): per il programma e' una tastiera che scrive il codice e preme Invio. Nelle
    schede delle persone, delle stampanti e delle liste Invio porta alla casella dopo (non salva per sbaglio).
+ - CORREZIONE «JSON Parse error: Unrecognized token ''» (telefono, Scambio > Ricevi dal PC): il telefono ora legge il
+   file dal PC anche se all'inizio ha segni invisibili (BOM), se e' salvato in UTF-16 o ha spazi/zeri attorno, e legge
+   il file PRIMA di preparare il campo per la scelta successiva. Se il file proprio non e' un file dati (vuoto,
+   pagina web salvata per sbaglio, tagliato durante l'invio) l'app lo dice con parole chiare, con il nome, la
+   grandezza e i primi byte del file. Se capita ancora, mandami quel messaggio.
  - COSA NON HO POTUTO PROVARE: tutto e' stato provato con dati inventati e con programmi che simulano il PC e
    Chrome in formato iPhone. NON ho potuto provare su un Windows vero, su un iPhone vero, con stampanti vere, con la
    fotocamera vera, con un lettore barcode vero e con il tuo ServiceNow. Le schermate del PC nelle immagini sono
