@@ -74,6 +74,11 @@ except ImportError:
     SEC = None
 
 try:
+    import stampanti_nuove as STN  # elenco delle 19 stampanti nuove di Firenze (sostituzione una volta sola)
+except ImportError:
+    STN = None
+
+try:
     import rapidi as RP           # ticket: apertura di ServiceNow, frasi pronte, collegamenti rapidi
 except ImportError:
     RP = None
@@ -155,7 +160,7 @@ BADGE_GIALLO_TESTO = "#8a5200"    # testo leggibile per la scorta bassa
 TONER_TESTO = {c[0]: c[2] for c in COLORI_TONER}
 
 # i due modelli di Via delle Porte Nuove (nome come scritto sul fronte della stampante)
-MODELLI_STAMPANTI = ["bizhub C250i", "bizhub C3350i"]
+MODELLI_STAMPANTI = ["bizhub C251i", "bizhub C250i", "bizhub C3350i"]
 
 # nomi usati in passato per sbaglio -> nome giusto (il programma propone di correggerli una volta sola)
 MODELLI_DA_CORREGGERE = [("bizhub C3351i", "bizhub C3350i"), ("bizhub C360i", "bizhub C250i")]
@@ -567,6 +572,8 @@ def printer_image_key(model):
     m = (model or "").casefold()
     if any(x in m for x in ("3351", "3350", "3320")):
         return "c3350i"        # la piccola (A4)
+    if "251" in m:
+        return "c251i"         # bizhub C251i (A3, quella dei nuovi piani)
     return "c250i"             # la grande (A3)
 
 # --------------------------------------------------------------------------
@@ -682,7 +689,7 @@ def staging_dir():
 # ---------------------------------------------------------------------------
 SETTINGS_DEFAULT = {"tecnico": "", "sede_citta": "Firenze", "indirizzo": "Via Delle Porte Nuove, 61",
                     "cap": "50144", "cartella_verbali": "", "mappa_pos": "",
-                    "modelli_rinomina_chiesto": "", "file_protetti": "",
+                    "modelli_rinomina_chiesto": "", "elenco_stampanti": "", "file_protetti": "",
                     "link_rapidi": "", "frasi_pronte": "",
                     "presenze_dest": "", "presenze_firma": "", "presenze_oggetto": "", "presenze_corpo": "",
                     "presenze_fatte": "", "presenze_attivita": "", "msg_firma": "",
@@ -1500,7 +1507,12 @@ CREATE TABLE IF NOT EXISTS stampanti (
     ip          TEXT NOT NULL DEFAULT '',
     note        TEXT NOT NULL DEFAULT '',
     seriale     TEXT NOT NULL DEFAULT '',
-    fuori_servizio INTEGER NOT NULL DEFAULT 0
+    fuori_servizio INTEGER NOT NULL DEFAULT 0,
+    ordine      INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS stampanti_eliminate (
+    uid    TEXT PRIMARY KEY,
+    quando TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS stampanti_unite (
     da_uid TEXT PRIMARY KEY,
@@ -1713,6 +1725,8 @@ class Database:
                 "ALTER TABLE stampanti ADD COLUMN fuori_servizio INTEGER NOT NULL DEFAULT 0")
         if "stanza_uid" not in self._columns("stampanti"):
             self.conn.execute("ALTER TABLE stampanti ADD COLUMN stanza_uid TEXT NOT NULL DEFAULT ''")
+        if "ordine" not in self._columns("stampanti"):         # posto della stampante sul piano (si trascina)
+            self.conn.execute("ALTER TABLE stampanti ADD COLUMN ordine INTEGER NOT NULL DEFAULT 0")
         if "contatore" not in self._columns("toner"):
             self.conn.execute("ALTER TABLE toner ADD COLUMN contatore INTEGER NOT NULL DEFAULT 0")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_stampanti_uid ON stampanti(uid)")
@@ -2544,6 +2558,8 @@ class Database:
         for pr in self.conn.execute("SELECT piano FROM piante WHERE edificio_id=?", (eid,)).fetchall():
             self.delete_pianta(eid, pr["piano"])
         with self.conn:
+            self._ricorda_stampanti_tolte([r["id"] for r in self.conn.execute(
+                "SELECT id FROM stampanti WHERE edificio_id=?", (eid,))])
             self.conn.execute("DELETE FROM stampanti WHERE edificio_id=?", (eid,))
             self.conn.execute("DELETE FROM edifici WHERE id=?", (eid,))
 
@@ -2551,13 +2567,13 @@ class Database:
     def printers_of(self, edificio_id):
         rows = self.conn.execute(
             "SELECT s.id, s.edificio_id, s.piano, s.nome, s.modello, s.ip, s.note, s.seriale, "
-            "s.fuori_servizio, s.stanza_uid, "
+            "s.fuori_servizio, s.stanza_uid, s.ordine, "
             + ROOM_OF_PRINTER +
             "(SELECT t.colore || '|' || t.data_ora FROM toner t WHERE t.stampante_id = s.id "
             " ORDER BY t.data_ora DESC, t.id DESC LIMIT 1) AS ultimo, "
             "(SELECT COUNT(*) FROM manutenzioni m WHERE m.stampante_id = s.id "
             " AND m.stato = 'Richiesto') AS man_richieste "
-            "FROM stampanti s WHERE s.edificio_id = ? ORDER BY s.piano DESC, s.id",
+            "FROM stampanti s WHERE s.edificio_id = ? ORDER BY s.piano DESC, s.ordine, s.id",
             (edificio_id,))
         out = [dict(r) for r in rows]
         # ultimo cambio di ogni colore e scorta bassa del modello (per i bollini e i "giorni fa")
@@ -2589,7 +2605,7 @@ class Database:
         rows = self.conn.execute(
             "SELECT s.id, s.piano, s.nome, s.modello, e.nome AS edificio FROM stampanti s "
             "JOIN edifici e ON e.id = s.edificio_id "
-            "ORDER BY e.nome COLLATE NOCASE, s.piano DESC, s.id")
+            "ORDER BY e.nome COLLATE NOCASE, s.piano DESC, s.ordine, s.id")
         return [dict(r) for r in rows]
 
     def get_stampante(self, sid):
@@ -2653,23 +2669,40 @@ class Database:
                 n_s += 1
         return n_p, n_s
 
+    def _prossimo_ordine(self, edificio_id, piano):
+        """Il posto in fondo al piano (le stampanti nuove si mettono dopo quelle che ci sono)."""
+        r = self.conn.execute("SELECT MAX(ordine) FROM stampanti WHERE edificio_id=? AND piano=?",
+                              (edificio_id, piano)).fetchone()
+        return (r[0] or 0) + 1
+
     def add_stampante(self, edificio_id, piano, nome, modello, ip, note, seriale="",
                       fuori_servizio=False, stanza_uid=""):
         with self.conn:
             cur = self.conn.execute(
                 "INSERT INTO stampanti(edificio_id, piano, nome, modello, ip, note, seriale, "
-                "fuori_servizio, stanza_uid) VALUES (?,?,?,?,?,?,?,?,?)",
+                "fuori_servizio, stanza_uid, ordine) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (edificio_id, piano, nome, modello, ip, note, clean_serial(seriale),
-                 1 if fuori_servizio else 0, stanza_uid or ""))
+                 1 if fuori_servizio else 0, stanza_uid or "", self._prossimo_ordine(edificio_id, piano)))
         return cur.lastrowid
+
+    def set_ordine_stampanti(self, edificio_id, piano, ids):
+        """Mette le stampanti del piano nell'ordine dato (da sinistra a destra): lo decide il trascinamento."""
+        with self.conn:
+            for n, sid in enumerate(ids, 1):
+                self.conn.execute("UPDATE stampanti SET ordine=? WHERE id=? AND edificio_id=? AND piano=?",
+                                  (n, sid, edificio_id, piano))
 
     def update_stampante(self, sid, piano, nome, modello, ip, note, seriale=None,
                          fuori_servizio=None, stanza_uid=None):
         """Numero di serie, stato "fuori servizio" e stanza, se non li passi, restano quelli che c'erano."""
         with self.conn:
+            vecchia = self.conn.execute("SELECT edificio_id, piano FROM stampanti WHERE id=?", (sid,)).fetchone()
             self.conn.execute(
                 "UPDATE stampanti SET piano=?, nome=?, modello=?, ip=?, note=? WHERE id=?",
                 (piano, nome, modello, ip, note, sid))
+            if vecchia and vecchia["piano"] != piano:        # cambia piano: va in fondo al nuovo piano
+                self.conn.execute("UPDATE stampanti SET ordine=? WHERE id=?",
+                                  (self._prossimo_ordine(vecchia["edificio_id"], piano), sid))
             if seriale is not None:
                 self.conn.execute("UPDATE stampanti SET seriale=? WHERE id=?",
                                   (clean_serial(seriale), sid))
@@ -2794,9 +2827,101 @@ class Database:
         return [{"da": r["da_uid"], "a": r["a_uid"]} for r in self.conn.execute(
             "SELECT da_uid, a_uid FROM stampanti_unite ORDER BY quando, da_uid")]
 
+    def _ricorda_stampanti_tolte(self, ids):
+        """Da chiamare DENTRO la transazione, prima di togliere le stampanti: le segna come tolte (il telefono le
+        toglie anche lui e non le rimanda) e toglie dal «Giro» i loro controlli."""
+        quando = now_utc_iso()
+        uids = set()
+        for sid in ids:
+            r = self.conn.execute("SELECT uid FROM stampanti WHERE id = ?", (sid,)).fetchone()
+            if r and r["uid"]:
+                uids.add(r["uid"])
+        for uid in sorted(uids):
+            self.conn.execute("INSERT OR REPLACE INTO stampanti_eliminate(uid, quando) VALUES (?,?)", (uid, quando))
+        if uids and RG is not None:
+            for g in self.conn.execute("SELECT uid, dati FROM registri WHERE coll = 'giro' AND eliminata = 0").fetchall():
+                try:
+                    st = (json.loads(g["dati"] or "{}").get("stampante") or "")
+                except ValueError:
+                    st = ""
+                if st in uids:
+                    self.conn.execute("UPDATE registri SET eliminata = 1, modificato = ? WHERE uid = ?",
+                                      (quando, g["uid"]))
+
     def delete_stampante(self, sid):
         with self.conn:
+            self._ricorda_stampanti_tolte([sid])
             self.conn.execute("DELETE FROM stampanti WHERE id=?", (sid,))
+
+    def printers_deleted(self):
+        """Le stampanti tolte (uid e quando), da dire al telefono: altrimenti le terrebbe."""
+        return [{"uid": r["uid"], "quando": r["quando"]} for r in self.conn.execute(
+            "SELECT uid, quando FROM stampanti_eliminate ORDER BY quando, uid")]
+
+    def stats_stampanti(self):
+        """Quante stampanti ci sono e quanto storico hanno (per dire cosa si perde togliendole)."""
+        c = self.conn
+        uids = {r["uid"] for r in c.execute("SELECT uid FROM stampanti") if r["uid"]}
+        n_giro = 0
+        if RG is not None:
+            n_giro = sum(1 for g in RG.lista(c, "giro") if (g["dati"].get("stampante") or "") in uids)
+        return {"stampanti": c.execute("SELECT COUNT(*) FROM stampanti").fetchone()[0],
+                "edifici": c.execute("SELECT COUNT(DISTINCT edificio_id) FROM stampanti").fetchone()[0],
+                "toner": c.execute("SELECT COUNT(*) FROM toner").fetchone()[0],
+                "manutenzioni": c.execute("SELECT COUNT(*) FROM manutenzioni").fetchone()[0],
+                "giro": n_giro,
+                "seriali": sorted({(r["seriale"] or "").strip().upper() for r in c.execute("SELECT seriale FROM stampanti")
+                                   if (r["seriale"] or "").strip()})}
+
+    def vuoti_adesso(self):
+        """Quanti toner e vaschette vuoti sono in ufficio adesso (la stessa conta di «Toner vuoti da smaltire»)."""
+        if RG is None:
+            return {"toner": 0, "vaschette": 0}
+        cambi = [{"colore": r["colore"], "data_ora": r["data_ora"]} for r in self.conn.execute(
+            "SELECT colore, data_ora FROM toner")]
+        c = RG.vuoti_conta(cambi, RG.lista(self.conn, "vuoti"))
+        return {"toner": c["toner"], "vaschette": c["vaschette"]}
+
+    def copia_di_sicurezza(self, cartella, nome):
+        """Copia il database in cartella/nome (con le istruzioni di SQLite, anche se il file è in uso)."""
+        os.makedirs(cartella, exist_ok=True)
+        dest = os.path.join(cartella, nome)
+        out = sqlite3.connect(dest)
+        try:
+            self.conn.backup(out)
+        finally:
+            out.close()
+        return dest
+
+    def sostituisci_stampanti(self, edificio_id, nuove, adesso=None):
+        """Toglie TUTTE le stampanti che ci sono (con cambi toner, interventi del tecnico e controlli del giro) e mette
+        quelle nuove nell'edificio. Le tolte vengono ricordate per il telefono. I toner vuoti ancora da smaltire restano
+        quelli di prima: la conta riparte da una voce «Già in ufficio (partenza)». Restituisce cosa è stato fatto."""
+        adesso = adesso or datetime.now()
+        prima = self.stats_stampanti()
+        vuoti = self.vuoti_adesso()
+        if RG is not None and (vuoti["toner"] or vuoti["vaschette"]):
+            oggi = adesso.strftime("%Y-%m-%d")
+            RG.salva(self.conn, "vuoti", {"tipo": RG.TIPI_VUOTI[1], "data": oggi, "ora": adesso.strftime("%H:%M"),
+                                          "toner": str(vuoti["toner"]), "vaschette": str(vuoti["vaschette"]),
+                                          "note": "Numeri di prima della sostituzione dell'elenco delle stampanti"},
+                     modificato=now_utc_iso(), oggi=oggi)
+        ids = [r["id"] for r in self.conn.execute("SELECT id FROM stampanti")]
+        per_piano = {}
+        with self.conn:
+            self._ricorda_stampanti_tolte(ids)
+            self.conn.execute("DELETE FROM stampanti")
+            for p in nuove:
+                piano = int(p["piano"])
+                per_piano[piano] = per_piano.get(piano, 0) + 1
+                stanza = self.find_stanza_by_code(edificio_id, piano, p.get("stanza") or "") if p.get("stanza") else None
+                self.conn.execute(
+                    "INSERT INTO stampanti(edificio_id, piano, nome, modello, ip, note, seriale, fuori_servizio, "
+                    "stanza_uid, uid, ordine) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (edificio_id, piano, p.get("nome") or "", p.get("modello") or "", p.get("ip") or "",
+                     p.get("note") or "", clean_serial(p.get("seriale")), 1 if p.get("fuori_servizio") else 0,
+                     stanza["uid"] if stanza else "", "st-" + uuid.uuid4().hex, per_piano[piano]))
+        return {"tolte": prima, "nuove": len(nuove), "vuoti": vuoti}
 
     def _modello_of(self, stampante_id):
         row = self.conn.execute("SELECT modello FROM stampanti WHERE id=?",
@@ -4831,10 +4956,10 @@ def build_phone_export(db, with_photos=False, settings=None):
     edifici = [{k: r[k] for k in ("uid", "nome", "sede", "piano_min", "piano_max")}
                for r in db.conn.execute("SELECT * FROM edifici ORDER BY id").fetchall()]
     stampanti = [{k: r[k] for k in ("uid", "edificio_uid", "piano", "nome", "modello", "ip", "note",
-                                    "seriale", "fuori_servizio", "stanza_uid")}
+                                    "seriale", "fuori_servizio", "stanza_uid", "ordine")}
                  for r in db.conn.execute(
                      "SELECT s.uid, e.uid AS edificio_uid, s.piano, s.nome, s.modello, s.ip, "
-                     "s.note, s.seriale, s.fuori_servizio, s.stanza_uid FROM stampanti s "
+                     "s.note, s.seriale, s.fuori_servizio, s.stanza_uid, s.ordine FROM stampanti s "
                      "JOIN edifici e ON e.id = s.edificio_id ORDER BY s.id").fetchall()]
     toner = [{k: r[k] for k in ("uid", "stampante_uid", "colore", "data_ora", "note", "contatore")}
              for r in db.conn.execute(
@@ -4853,7 +4978,8 @@ def build_phone_export(db, with_photos=False, settings=None):
     bolle, n_foto_b = bolle_for_phone(db, with_photos)
     out = {"tipo": "helpdesk-pc", "versione": 7, "creato": now, "utenti": users,
            "interventi": items, "edifici": edifici, "stampanti": stampanti,
-           "stampanti_unite": db.printer_merges(), "utenti_uniti": db.user_merges(),
+           "stampanti_unite": db.printer_merges(), "stampanti_eliminate": db.printers_deleted(),
+           "utenti_uniti": db.user_merges(),
            "toner": toner, "bolle": bolle, "manutenzioni": manutenzioni, "scorta": db.scorta_all(),
            "scorta_aggiornata": now, "verbali": verbali, "sedi": db.sedi(),
            "campi": [{k: c[k] for k in ("id", "per", "nome", "tipo")} for c in db.campi()],
@@ -11004,7 +11130,7 @@ class App(tk.Tk):
         self.bind("<Control-s>", lambda e: self.save_intervento())
         self.bind("<Control-k>", lambda e: self.open_cerca())
         self.protocol("WM_DELETE_WINDOW", self.on_close)
-        self.after(700, self.check_model_names)
+        self.after(700, self._avvio_stampanti)
         self._prom_chiesto = None
         self.after(2500, self.controlla_promemoria_presenze)
         self.after(4500, self.controlla_verbali_vecchi)
@@ -11033,6 +11159,93 @@ class App(tk.Tk):
         import presenze as PRS
         self.settings["presenze_fatte"] = PRS.fatti_a_testo(PRS.fatti_da_testo(self.settings.get("presenze_fatte", "")) + [mese])
         save_settings(self.settings)
+
+    # ---------------- elenco nuovo delle stampanti ----------------
+    def _avvio_stampanti(self):
+        self.check_elenco_stampanti()
+        self.check_model_names()
+
+    def _edificio_firenze(self):
+        """L'edificio di Via delle Porte Nuove (se non c'è lo crea); i piani vanno dal terra al 5°."""
+        trovato = None
+        for b in self.db.edifici():
+            if "porte nuove" in (b["nome"] or "").casefold():
+                trovato = b
+                break
+        if trovato is None:
+            for b in self.db.edifici():
+                if (b["sede"] or "").casefold() == STN.EDIFICIO_SEDE.casefold():
+                    trovato = b
+                    break
+        if trovato is None:
+            return self.db.add_edificio(STN.EDIFICIO_NOME, STN.EDIFICIO_SEDE, 0, 5)
+        if trovato["piano_min"] > 0 or trovato["piano_max"] < 5:
+            self.db.update_edificio(trovato["id"], trovato["nome"], trovato["sede"],
+                                    min(trovato["piano_min"], 0), max(trovato["piano_max"], 5))
+        return trovato["id"]
+
+    def testo_sostituzione_stampanti(self, st, vuoti, nuove, cartella):
+        """Il testo della domanda: cosa si toglie, cosa si mette, cosa resta uguale."""
+        n = st["stampanti"]
+        t = "Ho l'elenco nuovo delle stampanti di Via delle Porte Nuove 61: %d bizhub C251i, divise per piano.\n\n" % len(nuove)
+        if n:
+            t += ("Adesso nel programma ci sono %d stampant%s, con %d cambi toner, %d interventi del tecnico Konica "
+                  "e %d controlli del giro registrati.\n\n" % (n, "e" if n == 1 else "i", st["toner"],
+                                                               st["manutenzioni"], st["giro"]))
+        t += "Se rispondi SÌ:\n"
+        if n:
+            t += "• le %d stampanti di adesso vengono eliminate DEFINITIVAMENTE, con tutto il loro storico;\n" % n
+        t += ("• vengono inserite le %d nuove, ognuna con piano, stanza, modello e numero di serie;\n"
+              "• l'indirizzo IP lo scrivi tu dalla scheda di ogni stampante;\n" % len(nuove))
+        if vuoti["toner"] or vuoti["vaschette"]:
+            t += ("• i toner vuoti ancora da smaltire restano contati come adesso (%d toner, %d vaschette);\n"
+                  % (vuoti["toner"], vuoti["vaschette"]))
+        t += "• prima faccio una copia di sicurezza del database, nella cartella:\n   %s\n\n" % cartella
+        if n:
+            t += "Sul telefono le vecchie spariscono al prossimo scambio con il PC.\n\n"
+        t += ("SÌ = sostituisci adesso\nNO = chiedimelo la prossima volta\nANNULLA = non chiedermelo più")
+        return t
+
+    def check_elenco_stampanti(self):
+        """Una volta sola: propone di togliere le stampanti di adesso e mettere le 19 bizhub C251i di Firenze."""
+        if STN is None or self.settings.get("elenco_stampanti") == STN.ID_ELENCO:
+            return
+        st = self.db.stats_stampanti()
+        nuove = STN.elenco()
+        if st["stampanti"] == len(nuove) and set(st["seriali"]) == STN.seriali():
+            self.settings["elenco_stampanti"] = STN.ID_ELENCO       # sono già queste: niente da fare
+            save_settings(self.settings)
+            return
+        cartella = os.path.join(data_dir(), "copie_prima_delle_modifiche")
+        r = messagebox.askyesnocancel(
+            APP_NAME, self.testo_sostituzione_stampanti(st, self.db.vuoti_adesso(), nuove, cartella),
+            icon="warning")
+        if r is None:                                              # «non chiedermelo più»
+            self.settings["elenco_stampanti"] = STN.ID_ELENCO
+            save_settings(self.settings)
+            return
+        if not r:
+            return
+        nome = "interventi_prima_sostituzione_stampanti_%s.db" % datetime.now().strftime("%Y%m%d_%H%M")
+        try:
+            copia = self.db.copia_di_sicurezza(cartella, nome)
+            eid = self._edificio_firenze()
+            res = self.db.sostituisci_stampanti(eid, nuove)
+        except Exception as ex:
+            messagebox.showerror(APP_NAME, "Non sono riuscito a sostituire l'elenco delle stampanti:\n%s\n\n"
+                                           "Le stampanti che c'erano sono rimaste dove erano." % ex)
+            return
+        self.settings["elenco_stampanti"] = STN.ID_ELENCO
+        save_settings(self.settings)
+        self.refresh_buildings(select_id=eid)
+        self.after_printers_change()
+        t = res["tolte"]
+        messagebox.showinfo(
+            APP_NAME,
+            "Fatto.\n\nEliminate %d stampanti (con %d cambi toner, %d interventi del tecnico e %d controlli del giro). "
+            "Inserite %d stampanti nuove bizhub C251i.\n\nOra scrivi gli indirizzi IP: clicca su una stampante e "
+            "compila la scheda. Poi fai lo scambio con il telefono.\n\nCopia di sicurezza:\n%s"
+            % (t["stampanti"], t["toner"], t["manutenzioni"], t["giro"], res["nuove"], copia))
 
     # ---------------- nomi dei modelli ----------------
     def check_model_names(self):
@@ -13182,8 +13395,9 @@ class App(tk.Tk):
                          lambda e: self.canvas.yview_scroll(int(-e.delta / 120), "units"))
         ttk.Label(t, text="Clicca su una stampante per registrare il cambio toner o vaschetta, "
                           "vedere lo storico e gli interventi del tecnico. Con «+ Aggiungi "
-                          "stampante» la metti sul piano giusto. Clicca sul nome del piano "
-                          "(a sinistra) per aprire la pianta e le stanze.",
+                          "stampante» la metti sul piano giusto. Tieni premuto il mouse su una "
+                          "stampante e trascinala a destra o a sinistra per cambiarle posto sul piano. "
+                          "Clicca sul nome del piano (a sinistra) per aprire la pianta e le stanze.",
                   style="Hint.TLabel").grid(row=2, column=0, sticky="w", pady=(6, 0))
         leg = ttk.Frame(t)
         leg.grid(row=3, column=0, sticky="w", pady=(4, 0))
@@ -13251,6 +13465,7 @@ class App(tk.Tk):
         by_floor = {}
         for p in self.db.printers_of(b["id"]):
             by_floor.setdefault(p["piano"], []).append(p)
+        self._pr_slots, self._pr_floor_box, self._drag = {}, {}, None   # per il trascinamento delle stampanti
 
         x0, x1 = 30, width - 40
         label_w, floor_h, roof_h = 130, 178, 74
@@ -13271,9 +13486,11 @@ class App(tk.Tk):
             lowest = top + floor_h
             for p in by_floor.get(fl, []):
                 slot, p_bottom = self._draw_printer(c, p, px, top + 10)
+                self._pr_slots.setdefault(fl, []).append((p["id"], px, px + slot))
                 px += slot + 28
                 lowest = max(lowest, p_bottom + 12) if p_bottom else lowest
             bottom = max(top + floor_h, lowest)
+            self._pr_floor_box[fl] = (top, bottom)
             # poi lo sfondo del piano, messo sotto le stampanti già disegnate
             bg = [c.create_rectangle(x0, top, x1, bottom, fill="#efe7cf" if idx % 2 == 0 else "#e7ddc0",
                                      outline="#7d7355", width=2)]
@@ -13387,10 +13604,89 @@ class App(tk.Tk):
             y = box[3] + 2 if isinstance(box, tuple) and len(box) == 4 else y + 16
             if extra and extra[0] is not None:
                 y = self._draw_toner_bar(c, cx, y, extra[0][0], extra[0][1], tag) + 2
-        c.tag_bind(tag, "<Button-1>", lambda e, pid=p["id"]: self.open_printer(pid))
+        c.tag_bind(tag, "<ButtonPress-1>", lambda e, pid=p["id"]: self._pr_press(e, pid))
+        c.tag_bind(tag, "<B1-Motion>", self._pr_move)
+        c.tag_bind(tag, "<ButtonRelease-1>", self._pr_release)
         c.tag_bind(tag, "<Enter>", lambda e: c.configure(cursor="hand2"))
-        c.tag_bind(tag, "<Leave>", lambda e: c.configure(cursor=""))
+        c.tag_bind(tag, "<Leave>", lambda e: c.configure(cursor="" if not getattr(self, "_drag", None) else "fleur"))
         return slot, y
+
+    # ---------------- trascinare le stampanti lungo il piano ----------------
+    DRAG_SOGLIA = 6          # pixel di movimento prima che un clic diventi un trascinamento
+
+    def _pr_posto(self, pid):
+        """(piano, [(id, sinistra, destra) delle altre stampanti dello stesso piano]) di una stampante disegnata."""
+        for fl, slots in getattr(self, "_pr_slots", {}).items():
+            if any(x[0] == pid for x in slots):
+                return fl, [x for x in slots if x[0] != pid]
+        return None, []
+
+    def _pr_dove(self, pid, x):
+        """Dove cadrebbe la stampante lasciandola alla posizione x: (numero di posto sul piano, x della linea guida)."""
+        fl, altre = self._pr_posto(pid)
+        n = sum(1 for _i, a, b in altre if (a + b) / 2 < x)
+        if not altre:
+            return 0, None
+        if n == 0:
+            return 0, altre[0][1] - 14
+        if n == len(altre):
+            return n, altre[-1][2] + 14
+        return n, (altre[n - 1][2] + altre[n][1]) / 2
+
+    def _pr_press(self, e, pid):
+        c = self.canvas
+        x, y = c.canvasx(e.x), c.canvasy(e.y)
+        self._drag = {"id": pid, "x": x, "ox": x, "oy": y, "moved": False}
+
+    def _pr_move(self, e):
+        d = getattr(self, "_drag", None)
+        if not d:
+            return
+        c = self.canvas
+        x, y = c.canvasx(e.x), c.canvasy(e.y)
+        if not d["moved"]:
+            if abs(x - d["ox"]) < self.DRAG_SOGLIA and abs(y - d["oy"]) < self.DRAG_SOGLIA:
+                return
+            d["moved"] = True
+            tag = "pr%d" % d["id"]
+            c.tag_raise(tag)
+            box = c.bbox(tag)
+            if isinstance(box, tuple) and len(box) == 4:       # scheda bianca dietro: sopra le vicine, i testi restano leggibili
+                r = c.create_rectangle(box[0] - 8, box[1] - 6, box[2] + 8, box[3] + 6, fill=WHITE,
+                                       outline=GREEN, width=2, tags=("ghostbg",))
+                c.tag_lower(r, tag)
+        c.configure(cursor="fleur")
+        c.move("pr%d" % d["id"], x - d["x"], 0)          # la stampante scorre lungo il suo piano
+        c.move("ghostbg", x - d["x"], 0)
+        d["x"] = x
+        fl, _altre = self._pr_posto(d["id"])
+        _n, lx = self._pr_dove(d["id"], x)
+        c.delete("dropline")
+        box = self._pr_floor_box.get(fl)
+        if lx is not None and box:
+            c.create_line(lx, box[0] + 6, lx, box[1] - 6, fill=GREEN, width=4, tags=("dropline",))
+            c.tag_raise("dropline")
+
+    def _pr_release(self, e):
+        d, self._drag = getattr(self, "_drag", None), None
+        c = self.canvas
+        c.configure(cursor="hand2")
+        if not d:
+            return
+        if not d["moved"]:
+            self.open_printer(d["id"])                    # un clic semplice apre la scheda, come prima
+            return
+        c.delete("dropline")
+        c.delete("ghostbg")
+        fl, altre = self._pr_posto(d["id"])
+        b = self.current_building()
+        if fl is not None and b:
+            n, _lx = self._pr_dove(d["id"], d["x"])
+            ordine = [i for i, _a, _b in altre]
+            ordine.insert(n, d["id"])
+            if ordine != [x[0] for x in self._pr_slots.get(fl, [])]:
+                self.db.set_ordine_stampanti(b["id"], fl, ordine)
+        self.schedule_draw()                              # ridisegna: la stampante si mette nel suo posto
 
     # ---------------- scheda: piani e stanze ----------------
     def _build_rooms_view(self):

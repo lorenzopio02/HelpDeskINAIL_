@@ -10,6 +10,47 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 42, PC + telefono):
+   * STAMPANTI NUOVE DI VIA DELLE PORTE NUOVE 61 (PC + telefono): al primo avvio del nuovo programma sul PC compare una
+     domanda: "Ho l'elenco nuovo delle stampanti: 19 bizhub C251i, divise per piano". Se rispondi SI':
+       - le stampanti che ci sono adesso vengono ELIMINATE DEFINITIVAMENTE, con tutto il loro storico (cambi toner,
+         interventi del tecnico Konica e controlli del giro): la domanda ti dice quanti sono prima di toglierli;
+       - vengono inserite le 19 nuove: piano terra (4), 1 piano (3), 2 piano (2), 3 piano (3), 4 piano (4), 5 piano (3),
+         ognuna con modello bizhub C251i e numero di serie. Il nome e' la stanza ("Stanza 115", "Infermieri") e i corridoi
+         dello stesso piano sono "Corridoio 1", "Corridoio 2"...: li cambi dalla scheda di ogni stampante. Nella nota di
+         ognuna c'e' la data scritta nel tuo elenco. Il numero "0" e' rimasto come lo hai scritto ("Stanza 0");
+       - l'indirizzo IP e' vuoto: lo scrivi tu dalla scheda di ogni stampante (clic sulla stampante);
+       - i toner vuoti ancora da smaltire restano contati come prima (parte una voce "Gia' in ufficio (partenza)");
+       - il libretto errori resta com'e'. I vecchi numeri di serie non servono piu'.
+     PRIMA di eliminare il programma fa una copia di sicurezza del database nella cartella "copie_prima_delle_modifiche"
+     (dentro la cartella dei dati: C:\Users\...\AppData\Roaming\HelpDeskINAIL): se qualcosa non va, il database di prima e'
+     li'. Risposte: SI' = sostituisci adesso; NO = chiedimelo la prossima volta; ANNULLA = non chiedermelo piu'. La domanda
+     compare una volta sola. Se nel programma ci sono gia' queste 19 stampanti non chiede niente.
+     SUL TELEFONO: al prossimo scambio ("Ricevi dal PC") le stampanti tolte spariscono anche dal telefono, con i loro cambi
+     toner e interventi, e NON tornano nemmeno se arriva un file vecchio. Questo vale anche quando elimini una stampante a
+     mano dal PC (prima il telefono la teneva).
+   * FOTO DELLA C251i: la foto che hai mandato e' nel programma (PC e telefono) al posto di quella della C250i per le
+     stampanti con modello C251i. Le altre foto (C250i, C3350i) sono rimaste come prima.
+   * STAMPANTI CHE SI TRASCINANO (PC): nella scheda "Edificio" tieni premuto il mouse su una stampante e trascinala a
+     destra o a sinistra lungo il suo piano: sotto il mouse compare una scheda bianca con bordo verde e una linea verde
+     mostra dove si ferma. Quando lasci il mouse la stampante va in quel posto e ci resta (anche dopo aver chiuso il
+     programma). Un clic semplice, senza muovere il mouse, apre la scheda come prima. Si sposta solo lungo lo stesso
+     piano: per cambiare piano si usa la scheda della stampante. Una stampante nuova va in fondo al suo piano. L'ordine
+     arriva anche sul telefono (al prossimo scambio), dove le stampanti si vedono nello stesso ordine; sul telefono non
+     si trascinano.
+   * IP: il campo "Indirizzo IP" c'era gia' nella scheda di ogni stampante (PC e telefono): ora e' vuoto per le nuove.
+   * NON PROVATO CON LE COSE VERE: non ho Windows ne' un iPhone. Il PC e' provato con una finestra simulata e dati
+     inventati (sostituzione, copia di sicurezza, conteggio dei toner vuoti, trascinamento con eventi del mouse
+     simulati); il telefono con un browser vero. Non ho potuto vedere come si sente il trascinamento con il TUO mouse
+     (velocita', scorrimento della pagina mentre trascini) e come si vedono i caratteri sul tuo schermo. Dopo il nuovo
+     .exe controlla una volta: la domanda delle stampanti, le 19 stampanti con la foto, il trascinamento di una
+     stampante e, sul telefono, lo scambio che toglie le vecchie.
+   * PER AGGIORNARE: PC = metti i file nel repository GitHub e scarica il nuovo .exe dalla scheda Actions (nel file
+     .github/workflows/build.yml c'e' anche il nuovo modulo stampanti_nuove); telefono = metti la cartella "docs" nel
+     repository: alla prima apertura con la rete l'app si aggiorna da sola (versione "helpdesk-v42"). ORDINE CONSIGLIATO:
+     1) aggiorna il PC e rispondi SI' alla domanda; 2) scrivi gli IP; 3) aggiorna il telefono; 4) fai lo scambio
+     PC -> telefono ("Esporta dati per il telefono" sul PC, "Ricevi dal PC" sul telefono).
+
  - NOVITA' (versione 41, PC + telefono):
    * LIBRETTO ERRORI DELLE STAMPANTI KONICA: ogni volta che risolvi un errore scrivi il codice (per esempio C2557), il
      modello, cosa vuol dire, come l'hai risolto, l'esito, la stampante, il ticket e le foto. PC: Strumenti > "Libretto

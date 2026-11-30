@@ -88,7 +88,7 @@ label.chk{display:flex;align-items:center;gap:10px;font-weight:600;margin:8px 0;
 .tag.st-Risolto,.tag.st-Eseguito,.tag.st-OK{background:#e6f4ea;color:#14532d}
 .stats div.link{cursor:pointer}.stats b.red{color:var(--red)}
 .pr span.alert{display:block;color:var(--red);font-weight:700}
-.pr span.sn{display:block;font-size:9px;letter-spacing:-.02em;color:#5f6b7a;word-break:break-all;line-height:1.2}
+.pr span.sn{display:block;font-size:8.4px;letter-spacing:-.04em;color:#5f6b7a;word-break:break-all;line-height:1.2}
 .pr{position:relative}
 .pr.off{border-color:var(--red);background:rgba(209,34,51,.07)}.pr.off img{opacity:.45;filter:grayscale(1)}
 .dots{position:absolute;top:-6px;right:-6px;display:flex;gap:3px;z-index:1}
@@ -1319,7 +1319,7 @@ const dayDiff = dt => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(dt || ""); if (!
 const agoShort = n => n === null ? "mai" : n === 0 ? "oggi" : n === 1 ? "ieri" : `${n} gg fa`;
 const agoLong = n => n === null ? "mai registrato" : n === 0 ? "cambiato oggi" : n === 1 ? "cambiato ieri" : `cambiato ${n} giorni fa`;
 const modKey = m => (m || "").trim().replace(/\s+/g, " ").toLowerCase();
-const printerImg = s => /3351|3350|3320/i.test(s.modello || "") ? "stampante-c3350i.png" : "stampante-c250i.png";
+const printerImg = s => /3351|3350|3320/i.test(s.modello || "") ? "stampante-c3350i.png" : /251/.test(s.modello || "") ? "stampante-c251i.png" : "stampante-c250i.png";
 async function loadPrn() {
   edifici = (await getAll("edifici")).sort((a, b) => a.nome.localeCompare(b.nome, "it"));
   stampanti = await getAll("stampanti"); tonerAll = await getAll("toner");
@@ -1360,7 +1360,7 @@ function renderBld() {
   ps.forEach(s => floors.add(s.piano));
   const list = [...floors].sort((a, c) => c - a), sc = scorteNow();
   $("bld").innerHTML = `<div class="bld"><div class="roof">${esc(b.nome)}${b.sede ? " · " + esc(b.sede) : ""}</div>` + list.map(f => {
-    const here = ps.filter(s => s.piano === f);
+    const here = ps.filter(s => s.piano === f).sort((a, c) => (a.ordine || 0) - (c.ordine || 0));   /* come le hai messe sul PC (da sinistra a destra) */
     return `<div class="floor"><div class="fl" data-f="${f}">${floorLabel(f)}${window.BOL ? BOL.badge(b.uid, f) : ""}</div><div class="ps">${here.map(s => prCard(s, sc)).join("") || `<span class="meta" style="align-self:center">nessuna stampante</span>`}</div></div>`;
   }).join("") + `</div>`;
   $("bld").querySelectorAll(".pr").forEach(c => c.onclick = () => openPrinter(c.dataset.u));
@@ -1820,7 +1820,7 @@ async function mergeFile(file, restore) {
     if (data.link_rapidi) { const [win, nuovo] = RAP.ilPiuRecente(LINKCFG, RAP.puliscLink(data.link_rapidi)); if (nuovo) { LINKCFG = win; await setMeta("rapLink", win); if (fromPc) { RAPPC.link = win.modificato; await setMeta("rapPC", RAPPC); } renderLinks(); rapMsg += "\nLink rapidi aggiornati (" + (restore ? "dal backup" : "dal PC") + ")."; } }
     if (data.frasi_pronte) { const [win, nuovo] = RAP.ilPiuRecente(FRASICFG, RAP.puliscFrasi(data.frasi_pronte)); if (nuovo) { FRASICFG = win; await setMeta("rapFrasi", win); if (fromPc) { RAPPC.frasi = win.modificato; await setMeta("rapPC", RAPPC); } renderChips(); rapMsg += "\nFrasi pronte aggiornate (" + (restore ? "dal backup" : "dal PC") + ")."; } }
   }
-  let nu = 0, au = 0, ni = 0, ai = 0, sk = 0, ne = 0, ns = 0, nt = 0, pt = 0, skt = 0, nm = 0, am = 0, pm = 0, skm = 0, nsc = 0;
+  let nu = 0, au = 0, ni = 0, ai = 0, sk = 0, ne = 0, ns = 0, nt = 0, pt = 0, skt = 0, nm = 0, am = 0, pm = 0, skm = 0, nsc = 0, nel = 0;
   for (const u of data.utenti || []) {
     const nome = normName(u.nome || ""); if (!nome) continue;
     if (uniU[keyOf(nome)]) continue;      /* unita a un'altra persona sul PC: non la faccio tornare */
@@ -1858,21 +1858,35 @@ async function mergeFile(file, restore) {
   }
   if (uniNew) await setMeta("unite", uni);
   const rs = uid => { let u = String(uid || ""), n = 0; while (uni[u] && n++ < 8) u = uni[u]; return u; };
+  /* stampanti tolte sul PC: le tolgo anche qui, con i loro cambi toner e interventi del tecnico, e non le faccio tornare */
+  const elim = (await getMeta("eliminate")) || {}; let elimNew = false;
+  for (const m of data.stampanti_eliminate || []) {
+    const u = String((m && m.uid) || ""); if (!u || elim[u]) continue;
+    elim[u] = String((m && m.quando) || nowIso()); elimNew = true;
+  }
+  if (elimNew) await setMeta("eliminate", elim);
+  for (const u of Object.keys(elim)) {
+    if (!(await getKey("stampanti", u))) continue;
+    for (const t of await getAll("toner")) if (t.stampante_uid === u) await del("toner", t.uid);
+    for (const x of await getAll("manut")) if (x.stampante_uid === u) await del("manut", x.uid);
+    for (const b of await getAll("bolle")) if (b.stampante_uid === u || b.stampante_montata_uid === u) await put("bolle", { ...b, stampante_uid: b.stampante_uid === u ? "" : b.stampante_uid, stampante_montata_uid: b.stampante_montata_uid === u ? "" : b.stampante_montata_uid });
+    await del("stampanti", u); nel++;
+  }
   for (const s of data.stampanti || []) {
-    if (!s.uid || !s.edificio_uid || uni[String(s.uid)]) continue;
+    if (!s.uid || !s.edificio_uid || uni[String(s.uid)] || elim[String(s.uid)]) continue;
     const cur = await getKey("stampanti", s.uid); if (cur && !fromPc) continue;
-    await put("stampanti", { uid: String(s.uid), edificio_uid: String(s.edificio_uid), piano: toInt(s.piano), nome: String(s.nome || ""), modello: String(s.modello || ""), ip: String(s.ip || ""), note: String(s.note || ""), seriale: "seriale" in s ? String(s.seriale || "") : (cur ? cur.seriale || "" : ""), fuori_servizio: "fuori_servizio" in s ? (s.fuori_servizio ? 1 : 0) : (cur ? cur.fuori_servizio || 0 : 0), stanza_uid: "stanza_uid" in s ? String(s.stanza_uid || "") : (cur ? cur.stanza_uid || "" : "") });
+    await put("stampanti", { uid: String(s.uid), edificio_uid: String(s.edificio_uid), piano: toInt(s.piano), nome: String(s.nome || ""), modello: String(s.modello || ""), ip: String(s.ip || ""), note: String(s.note || ""), seriale: "seriale" in s ? String(s.seriale || "") : (cur ? cur.seriale || "" : ""), fuori_servizio: "fuori_servizio" in s ? (s.fuori_servizio ? 1 : 0) : (cur ? cur.fuori_servizio || 0 : 0), stanza_uid: "stanza_uid" in s ? String(s.stanza_uid || "") : (cur ? cur.stanza_uid || "" : ""), ordine: "ordine" in s ? toInt(s.ordine) : (cur ? cur.ordine || 0 : 0) });
     if (!cur) ns++;
   }
   for (const t of data.toner || []) {
-    if (!t.uid || !t.stampante_uid || !COLORI.some(c => c[0] === t.colore) || !/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(t.data_ora || "")) { skt++; continue; }
+    if (!t.uid || !t.stampante_uid || elim[String(t.stampante_uid)] || !COLORI.some(c => c[0] === t.colore) || !/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(t.data_ora || "")) { skt++; continue; }
     if (await getKey("toner", t.uid)) { pt++; continue; }
     const rec = { uid: String(t.uid), stampante_uid: rs(t.stampante_uid), colore: t.colore, data_ora: t.data_ora, note: String(t.note || ""), bolla_uid: String(t.bolla_uid || ""), contatore: CONTA.pulisciContatore(t.contatore), modificato: t.modificato || nowIso() };
     if (fromPc) rec.daPC = true;
     await put("toner", rec); nt++;
   }
   for (const x of data.manutenzioni || []) {
-    if (!x.uid || !x.stampante_uid || !/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(x.data_ora || "")) { skm++; continue; }
+    if (!x.uid || !x.stampante_uid || elim[String(x.stampante_uid)] || !/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(x.data_ora || "")) { skm++; continue; }
     const cur = await getKey("manut", x.uid);
     if (cur && !((x.modificato || "") > (cur.modificato || ""))) { pm++; continue; }
     const dt = /^\d{4}-\d\d-\d\d$/.test(x.data_tecnico || "") ? x.data_tecnico : "";
@@ -1917,6 +1931,7 @@ async function mergeFile(file, restore) {
   if (rg && (rg.nuovi || rg.aggiornati || rg.gia_presenti || rg.saltati)) msg += `\nListe di «Altro» ${verb}: ${rg.nuovi}, aggiornate: ${rg.aggiornati}, già presenti: ${rg.gia_presenti}` + (rg.saltati ? `, ignorate: ${rg.saltati}` : "");
   if (Array.isArray(data.scorta)) msg += `\nScorta toner: ${nsc} voci aggiornate`;
   if (ne || ns) msg += `\nEdifici nuovi: ${ne}, stampanti nuove: ${ns}`;
+  if (nel) msg += `\nStampanti tolte (eliminate sul PC): ${nel}`;
   if (sediAgg.length || sediTolte.length) {
     const usate = sediTolte.filter(x => users.some(u => (u.sede || "").toLowerCase() === x.toLowerCase()));
     msg += `\nSedi aggiornate dal PC${sediAgg.length ? ": nuove " + sediAgg.join(", ") : ""}${sediTolte.length ? (sediAgg.length ? "; " : ": ") + "tolte " + sediTolte.join(", ") : ""}.` + (usate.length ? `\nAttenzione: sul telefono ${usate.join(", ")} è ancora scritta su qualche persona: puoi cambiarla dalla scheda utente.` : "");
