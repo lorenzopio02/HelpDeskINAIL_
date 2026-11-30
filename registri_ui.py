@@ -277,6 +277,22 @@ GUIDE_PC = [
         "Checklist: nuovo arrivo e cessazione, con le voci che puoi cambiare; la checklist di restituzione usa il tuo Word quando lo aggiungi.",
         "Magazzino piccoli materiali: ogni consegna scala la scorta e può preparare il verbale di assegnazione.",
         "Linee e SIM, rubrica per sede, sale riunioni, apparati di rete e proiettori, prese di rete e porte dello switch: lo stesso schema, con il numero di serie dove serve."]),
+    ("Libretto errori, toner vuoti, spedizioni tra sedi", [
+        "Strumenti › «Libretto errori delle stampanti…»: ogni volta che risolvi un errore di una Konica scrivi il codice (per esempio C2557), il modello, come l'hai risolto e, se vuoi, le foto. Nella casella «Cerca» scrivi il codice (anche «c-2557» o «c 2557»): vedi per prime le volte in cui l'hai già incontrato.",
+        "Strumenti › «Toner vuoti da smaltire…»: il programma conta da solo un toner vuoto per ogni cambio toner (e una vaschetta per ogni cambio vaschetta). Quando li ritira qualcuno premi «Registra il ritiro adesso…». Per partire dai numeri veri aggiungi una voce «Già in ufficio (partenza)». Da 6 toner vuoti in su compare anche in «Da fare oggi».",
+        "Strumenti › «Spedizioni tra sedi…»: scrivi cosa hai spedito, da dove e dove, il corriere e il tracciamento. «Segna come arrivata» chiude la spedizione. Se dopo 5 giorni non risulta arrivata compare in «Da fare oggi»."]),
+    ("Un intervento per più persone", [
+        "Nel modulo «Nuovo intervento», sotto «Utente», c'è «Altre persone»: scrivi un nome e premi «Aggiungi» (o Invio). Puoi aggiungerne fino a 40; la ✕ sul nome lo toglie.",
+        "La persona scritta in «Utente» resta quella principale, con la sua scheda, la matricola e il suo conteggio. Le altre compaiono nel registro come «Nome +2» e nel dettaglio come «Altre persone».",
+        "Cercando un nome nel registro (anche il filtro per utente) trovi l'intervento anche se quella persona è tra le «altre». Nell'Excel c'è la colonna «Altre persone» e nel PDF «(con: …)» sotto il nome.",
+        "Se scrivi una persona che non c'è, viene aggiunta alla lista utenti quando salvi. Se in seguito unisci o rinomini due persone, i nomi negli interventi si aggiornano da soli.",
+        "Funziona uguale sul telefono (Nuovo intervento › «Altre persone») e viaggia con lo scambio."]),
+    ("Foglio per chi mi sostituisce", [
+        "Strumenti › «Foglio per chi mi sostituisce…». Scegli, se vuoi, le date di assenza («Assente dal / fino al»).",
+        "La pagina raccoglie da sola: interventi aperti, tecnico Konica da far venire, stampanti con problemi, spedizioni da controllare e i contatti della rubrica. Se una sezione è lunga, mostra le voci più importanti e dice quante altre ce ne sono.",
+        "Nella casella «Istruzioni per chi mi sostituisce» scrivi le cose che sai solo tu (dove sono le chiavi, chi chiamare…) e premi «Salva le istruzioni»: restano nella guida «Istruzioni per chi mi sostituisce» (Strumenti › Guide da girare ai colleghi) e arrivano anche sul telefono.",
+        "«Crea il PDF» fa un foglio A4 di una pagina, da mandare al collega. Niente parte da solo: il PDF lo mandi tu.",
+        "Sul telefono: Altro › «Foglio per chi mi sostituisce» fa la stessa pagina con lo stesso PDF."]),
     ("Lettore di codici a barre USB", [
         "Collega il lettore al PC: per il programma è come una tastiera che scrive il codice e preme Invio.",
         "Nelle schede delle persone, delle stampanti e delle liste, Invio porta alla casella dopo (non salva): spara il codice nella casella giusta e il cursore passa alla successiva.",
@@ -785,9 +801,12 @@ def install(H):
         "guida": [("📤 Manda questa guida…", "manda_guida")],
         "rubrica": [("Copia il numero", "copia_numero")],
         "linea": [("Copia il numero", "copia_numero")],
+        "spedizione": [("✔ Segna come arrivata", "segna_arrivata")],
+        "vuoti": [("Registra il ritiro adesso…", "ritiro_adesso")],
     }
     COLORI_STATO = {"Da configurare": "#b36b00", "In corso": "#1f6fb2", "Pronto": "#2c954b", "Consegnato": "#7a8794",
-                    "Funziona": "#2c954b", "Da controllare": "#b36b00", "Guasto": "#d12233"}
+                    "Funziona": "#2c954b", "Da controllare": "#b36b00", "Guasto": "#d12233",
+                    "Spedito": "#1f6fb2", "Arrivato": "#2c954b", "Problema": "#d12233"}
 
     def _pagina_immagini(story, width, foto):
         """Pagine in fondo al PDF con le immagini (screenshot) di una guida."""
@@ -1060,9 +1079,16 @@ def install(H):
                     filtri[k] = "" if v.get() == "Tutti" else v.get()
             righe = RG.filtra(self.coll, righe, filtri)
             cerca = self.var_cerca.get()
+            if cerca.strip() and self.coll == "errore":
+                return RG.errori_trovati(righe, cerca)         # prima le voci con lo stesso codice, poi le più simili
             if cerca.strip():
                 righe = [r for r in righe if RG.corrisponde(self.coll, r["dati"], cerca)]
             return RG.ordina(self.coll, righe)
+
+        def cambi_toner(self):
+            """I cambi toner del programma (ognuno lascia un toner o una vaschetta vuoti)."""
+            return [{"colore": r["colore"], "data_ora": r["data_ora"]}
+                    for r in self.app.db.conn.execute("SELECT colore, data_ora FROM toner")]
 
         def aggiorna(self):
             self.tree.delete(*self.tree.get_children())
@@ -1075,7 +1101,8 @@ def install(H):
                 if self.coll == "materiale" and RG.scorta_bassa(d):
                     tags.append("bassa")
                 self.tree.insert("", "end", iid=r["uid"], values=[RG.cella(self.coll, k, d) for k in self.sch["colonne"]], tags=tags)
-            self.lbl.configure(text=RG.riepilogo(self.coll, self.righe) + ("  ·  Doppio clic per modificare." if self.righe else "  ·  Premi «Nuovo» per aggiungere."))
+            extra = {"cambi": self.cambi_toner()} if self.coll == "vuoti" else None
+            self.lbl.configure(text=RG.riepilogo(self.coll, self.righe, extra) + ("  ·  Doppio clic per modificare." if self.righe else "  ·  Premi «Nuovo» per aggiungere."))
             if self.lbl_saldo is not None:
                 m = RG.ore_saldo(self.tutte())      # il saldo conta tutte le voci, anche quelle nascoste dai filtri
                 self.lbl_saldo.configure(text="Saldo ore: %s  (%s)" % ("0 min" if m == 0 else RG.saldo_it(m), "a tuo credito" if m > 0 else "in debito" if m < 0 else "pari"),
@@ -1240,6 +1267,29 @@ def install(H):
             return path
 
         # ---- banco di lavoro ----
+        def segna_arrivata(self):
+            """Spedizioni: un tocco e diventa «Arrivato», con la data di oggi."""
+            r = self.selezionata()
+            if not r:
+                return
+            d = dict(r["dati"])
+            if d.get("stato") == "Arrivato":
+                messagebox.showinfo(APP_NAME, "Questa spedizione è già segnata come arrivata.", parent=self)
+                return
+            d["stato"] = "Arrivato"
+            d["arrivo"] = d.get("arrivo") or oggi()
+            RG.salva(self.app.db.conn, "spedizione", d, uid=r["uid"], modificato=H.now_utc_iso(), oggi=oggi())
+            self.aggiorna()
+
+        def ritiro_adesso(self):
+            """Toner vuoti: apre un «Ritiro» con già scritti i numeri che risultano in ufficio (li puoi correggere)."""
+            c = RG.vuoti_conta(self.cambi_toner(), self.tutte())
+            if not c["toner"] and not c["vaschette"]:
+                messagebox.showinfo(APP_NAME, "Secondo i cambi toner registrati non ci sono toner vuoti in ufficio.\n"
+                                    "Se ce ne sono, aggiungi prima una voce «Già in ufficio (partenza)» con i numeri veri.", parent=self)
+                return
+            self.nuovo(preset={"tipo": "Ritiro", "data": oggi(), "toner": str(c["toner"]), "vaschette": str(c["vaschette"])})
+
         def avanza(self):
             r = self.selezionata()
             if not r:
@@ -1337,6 +1387,7 @@ def install(H):
             azioni = ttk.Frame(self, padding=(14, 2, 14, 6))
             azioni.pack(fill="x")
             ttk.Button(azioni, text="Apri le foto", command=self.apri_foto).pack(side="left")
+            ttk.Button(azioni, text="📖 Aggiungi al libretto errori…", command=self.al_libretto).pack(side="left", padx=(8, 0))
             ttk.Button(azioni, text="Elimina", command=self.elimina).pack(side="left", padx=(8, 0))
             cols = ("quando", "edificio", "piano", "stampante", "stato", "errore", "ticket", "ticket_ora")
             nomi = {"quando": "Quando", "edificio": "Edificio", "piano": "Piano", "stampante": "Stampante", "stato": "Com'era",
@@ -1353,10 +1404,44 @@ def install(H):
             self.tree.pack(side="left", fill="both", expand=True)
             self.tree.tag_configure("prob", foreground="#8a5200")
             self.tree.tag_configure("rosso", foreground="#a91b29")
-            self.lbl = ttk.Label(self, style="Hint.TLabel", padding=(14, 6, 14, 10))
+            self.lbl = ttk.Label(self, style="Hint.TLabel", padding=(14, 6, 14, 2), wraplength=980, justify="left")
             self.lbl.pack(fill="x")
+            self.lbl_libretto = ttk.Label(self, padding=(14, 0, 14, 10), wraplength=980, justify="left", foreground="#14532d")
+            self.lbl_libretto.pack(fill="x")
+            self.tree.bind("<<TreeviewSelect>>", lambda e: self.mostra_libretto())
             self.righe, self.mostrate = [], []
             self.aggiorna()
+
+        def voce_libretto(self, r):
+            """La voce del libretto errori che parla del primo codice scritto nel controllo (la più recente), o None."""
+            for k in RG.codici_nel_testo(r["errore"]):
+                for v in RG.errori_trovati(RG.lista(self.app.db.conn, "errore"), k):
+                    if RG.chiave_errore(v["dati"].get("codice")) == k:
+                        return v
+            return None
+
+        def mostra_libretto(self):
+            r = self.selezionata()
+            v = self.voce_libretto(r) if r else None
+            if not v:
+                self.lbl_libretto.configure(text="")
+                return
+            d = v["dati"]
+            self.lbl_libretto.configure(text="📖 Già nel libretto: %s%s%s" % (
+                d.get("codice"), (" (%s)" % RG.data_it(d["data"])) if d.get("data") else "",
+                (" - " + d["soluzione"].replace("\n", " ")[:200]) if d.get("soluzione") else " - senza soluzione scritta"))
+
+        def al_libretto(self):
+            """Porta il controllo nel libretto errori: codice, cosa dava, stampante, foto e ticket già scritti."""
+            r = self.selezionata()
+            if not r:
+                messagebox.showinfo(APP_NAME, "Seleziona prima un controllo con un errore.", parent=self)
+                return
+            codici = RG.codici_nel_testo(r["errore"])
+            preset = {"codice": codici[0] if codici else "", "significato": r["errore"], "data": (r["quando"] or "")[:10],
+                      "stampante": " ".join(x for x in (r["stampante"], ("S/N " + r["seriale"]) if r["seriale"] else "") if x),
+                      "ticket": r["ticket"], "foto": [f for f in r["foto"][:4] if isinstance(f, dict)]}
+            FormRegistro(self, self.app, "errore", None, on_saved=lambda uid: self.mostra_libretto(), preset=preset)
 
         def aggiorna(self):
             self.righe = giro_righe(self.app.db.conn, RG)

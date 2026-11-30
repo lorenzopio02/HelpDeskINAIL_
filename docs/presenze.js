@@ -395,7 +395,7 @@ if(typeof module!=='undefined') module.exports={MESI,festivi,giorniMese,statoBas
     if (!b) { b = document.createElement("div"); b.id = "presBanner"; const sb = el("syncBar"); sb.parentNode.insertBefore(b, sb.nextSibling); }
     b.setAttribute("role", "alert");
     b.style.cssText = "background:#fff1d6;border-bottom:2px solid #e0a52e;color:#6b4300;padding:10px 14px;font-weight:700;font-size:14px";
-    b.innerHTML = `📅 ${r.ritardo > 0 ? `<span style="color:#a91b29">In ritardo di ${r.ritardo} ${r.ritardo === 1 ? "giorno" : "giorni"}:</span> ` : "Oggi è l'ultimo giorno lavorativo: "}invia per email le presenze di ${esc(nome)}.
+    b.innerHTML = `📅 ${r.ritardo > 0 ? `<span style="color:var(--redt)">In ritardo di ${r.ritardo} ${r.ritardo === 1 ? "giorno" : "giorni"}:</span> ` : "Oggi è l'ultimo giorno lavorativo: "}invia per email le presenze di ${esc(nome)}.
       <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn sm navy" id="pbApri" style="margin:0;flex:1">Apri presenze</button><button type="button" class="btn sm" id="pbFatto" style="margin:0;flex:1">Già inviate</button></div>`;
     el("pbApri").onclick = () => {
       const nav = document.querySelector("nav button[data-p=oth]"); if (nav) nav.click();

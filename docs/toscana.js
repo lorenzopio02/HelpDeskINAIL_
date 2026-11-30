@@ -252,7 +252,7 @@ window.TOSCANA = (function () {
   function sedeCard(r) {
     const k = esc(r.key), where = r.via === "manuale" ? "scelta da te" : (r.via || "non indicata");
     return `<div class="card"><h3>${esc(r.nome)}</h3>
-      <div class="meta">${num(r.interventi)}${per === "tutto" ? "" : " nel periodo"} · <b${r.da_seguire ? ' style="color:#d12233"' : ""}>${r.da_seguire} da seguire</b> · ${r.utenti} utenti · ${r.stampanti} stampanti</div>
+      <div class="meta">${num(r.interventi)}${per === "tutto" ? "" : " nel periodo"} · <b${r.da_seguire ? ' style="color:var(--redt)"' : ""}>${r.da_seguire} da seguire</b> · ${r.utenti} utenti · ${r.stampanti} stampanti</div>
       <div class="meta">Posizione: ${esc(where)}</div>
       <div class="row"><div><button class="btn navy" type="button" data-a="int" data-k="${k}">Vedi gli interventi</button></div><div><button class="btn" type="button" data-a="open" data-k="${k}">Solo da seguire</button></div></div>
       <div class="row"><div><button class="btn" type="button" data-a="place" data-k="${k}">${r.lat == null ? "Posiziona sulla mappa" : "Sposta sulla mappa"}</button></div>${r.via === "manuale" ? `<div><button class="btn red" type="button" data-a="unplace" data-k="${k}">Togli la posizione scelta</button></div>` : ""}</div></div>`;

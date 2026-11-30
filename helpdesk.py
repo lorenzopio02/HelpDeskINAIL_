@@ -84,6 +84,11 @@ except ImportError:
     RG = None
 
 try:
+    import gruppo as GRP          # un intervento per più persone: pulizia dell'elenco e ricerca
+except ImportError:
+    GRP = None
+
+try:
     import registri_ui            # le finestre di quelle liste
 except ImportError:
     registri_ui = None
@@ -92,6 +97,26 @@ try:
     import ricerca_ui             # «Cerca tutto», telefono perso o rubato, interventi simili
 except ImportError:
     ricerca_ui = None
+
+try:
+    import oggi_ui                # «Da fare oggi»: la lista delle cose che oggi hanno bisogno di te
+except ImportError:
+    oggi_ui = None
+
+try:
+    import cartellini_ui          # cartellini delle stampanti con QR (da mettere sulla scrivania accanto ai toner)
+except ImportError:
+    cartellini_ui = None
+
+try:
+    import sostituto_ui           # il foglio di una pagina per chi ti sostituisce
+except ImportError:
+    sostituto_ui = None
+
+try:
+    import backup_ui              # copia di sicurezza automatica (una al giorno, in OneDrive di lavoro) e ripristino
+except ImportError:
+    backup_ui = None
 
 APP_NAME = "Help Desk INAIL"
 
@@ -599,6 +624,13 @@ def normalize_name(name):
     return name
 
 
+def GRPpulisci(lista, principale=""):
+    """Le altre persone di un intervento, pulite (nomi sistemati, senza doppioni né la persona principale)."""
+    if GRP is None:
+        return []
+    return GRP.pulisci_altri(lista, normalize_name(principale), normalize_name)
+
+
 def one_line(text, limit=110):
     text = " ".join((text or "").split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
@@ -653,7 +685,12 @@ SETTINGS_DEFAULT = {"tecnico": "", "sede_citta": "Firenze", "indirizzo": "Via De
                     "modelli_rinomina_chiesto": "", "file_protetti": "",
                     "link_rapidi": "", "frasi_pronte": "",
                     "presenze_dest": "", "presenze_firma": "", "presenze_oggetto": "", "presenze_corpo": "",
-                    "presenze_fatte": "", "presenze_attivita": "", "msg_firma": ""}
+                    "presenze_fatte": "", "presenze_attivita": "", "msg_firma": "",
+                    # impostazioni aggiunte dopo: se non stanno qui, all'avvio successivo si perdono
+                    "cartella_verbali_base": "", "verbali_spostati": "", "presenze_cartella": "",
+                    "perso_destinatario": "", "numeri_blocco": {},
+                    "backup_attivo": "", "backup_cartella": "", "backup_ultimo": "", "backup_tieni": "",
+                    "oggi_avvio": "", "oggi_ultimo": ""}
 
 
 def settings_path():
@@ -661,12 +698,18 @@ def settings_path():
 
 
 def load_settings():
-    s = dict(SETTINGS_DEFAULT)
+    s = {k: (dict(v) if isinstance(v, dict) else v) for k, v in SETTINGS_DEFAULT.items()}
     try:
         with open(settings_path(), "r", encoding="utf-8") as f:
             saved = json.load(f)
         if isinstance(saved, dict):
-            s.update({k: str(v) for k, v in saved.items() if k in SETTINGS_DEFAULT})
+            for k, v in saved.items():
+                if k not in SETTINGS_DEFAULT:
+                    continue
+                if isinstance(SETTINGS_DEFAULT[k], dict):
+                    s[k] = {str(a): str(b) for a, b in v.items()} if isinstance(v, dict) else {}
+                else:
+                    s[k] = str(v)
     except (OSError, ValueError):
         pass
     return s
@@ -1604,7 +1647,7 @@ CREATE INDEX IF NOT EXISTS idx_verbali_data ON verbali(data);
 
 SELECT_INTERVENTI = (
     "SELECT i.id, i.data_ora, u.nome AS utente, i.sede, i.richiesta, i.soluzione, "
-    "i.note, i.ticket, i.stato, u.telefono, u.seriale_pc, u.imei, u.matricola, i.extra, "
+    "i.note, i.ticket, i.stato, u.telefono, u.seriale_pc, u.imei, u.matricola, i.extra, i.altri, "
     "(SELECT COUNT(*) FROM allegati a WHERE a.intervento_id = i.id) AS n_foto "
     "FROM interventi i JOIN utenti u ON u.id = i.utente_id"
 )
@@ -1682,6 +1725,8 @@ class Database:
         for table in ("utenti", "interventi"):
             if "extra" not in self._columns(table):
                 self.conn.execute("ALTER TABLE %s ADD COLUMN extra TEXT NOT NULL DEFAULT ''" % table)
+        if "altri" not in self._columns("interventi"):           # le altre persone dello stesso intervento
+            self.conn.execute("ALTER TABLE interventi ADD COLUMN altri TEXT NOT NULL DEFAULT ''")
         self.conn.execute("CREATE TABLE IF NOT EXISTS campi (id TEXT PRIMARY KEY, per TEXT NOT NULL, "
                           "nome TEXT NOT NULL, tipo TEXT NOT NULL DEFAULT 'testo', "
                           "ordine INTEGER NOT NULL DEFAULT 0)")
@@ -2187,22 +2232,55 @@ class Database:
         return True
 
     # --- interventi ---
+    def _altri_pronti(self, altri, principale):
+        """L'elenco delle altre persone di un intervento, pulito e pronto da scrivere: nomi sistemati, senza
+        doppioni e senza la persona principale; chi non è ancora in lista ci viene messo (da dentro una
+        transazione). Restituisce il testo da salvare nel database («» se non ce ne sono)."""
+        if GRP is None:
+            return ""
+        out = []
+        for nome in GRP.pulisci_altri(altri, principale, normalize_name):
+            nome = self.resolve_user_name(nome)               # persona unita a un'altra: quella rimasta
+            uguale = self.find_user_like(nome)                # «Anna Bianchi» = «Bianchi Anna» già in lista
+            if uguale:
+                nome = uguale["nome"]
+            else:
+                self._get_or_create_user(nome, update=False)
+            out.append(nome)
+        return GRP.a_json(GRP.pulisci_altri(out, principale, normalize_name))
+
+    def altri_of(self, raw, principale=""):
+        """Le altre persone di un intervento come elenco di nomi (leggendo il database). Chi è stato unito a un'altra
+        persona o rinominato compare col nome di oggi; la persona principale non compare mai."""
+        if GRP is None or not raw:
+            return []
+        lista = GRP.pulisci_altri(raw, principale)
+        if not lista:
+            return []
+        return GRP.pulisci_altri([self.resolve_user_name(n) for n in lista], principale)
+
+    def _riga_intervento(self, row):
+        d = dict(row)
+        d["altri"] = self.altri_of(d.get("altri"), d.get("utente", ""))
+        return d
+
     def add_intervento(self, data_ora, utente, richiesta, soluzione, note, ticket,
                        sede="", telefono="", seriale_pc="", imei="", matricola="",
-                       stato="Risolto"):
+                       stato="Risolto", altri=None):
         with self.conn:
             uid, created = self._get_or_create_user(utente, sede, telefono, seriale_pc, imei,
                                                     matricola)
             cur = self.conn.execute(
                 "INSERT INTO interventi(data_ora, utente_id, sede, richiesta, soluzione, note, "
-                "ticket, stato, modificato) VALUES (?,?,?,?,?,?,?,?,?)",
-                (data_ora, uid, sede, richiesta, soluzione, note, ticket, stato, now_utc_iso()),
+                "ticket, stato, modificato, altri) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (data_ora, uid, sede, richiesta, soluzione, note, ticket, stato, now_utc_iso(),
+                 self._altri_pronti(altri, utente)),
             )
         return cur.lastrowid, created
 
     def update_intervento(self, iid, data_ora, utente, richiesta, soluzione, note, ticket,
                           sede="", telefono="", seriale_pc="", imei="", matricola="",
-                          stato="Risolto"):
+                          stato="Risolto", altri=None):
         with self.conn:
             uid, created = self._get_or_create_user(utente, sede, telefono, seriale_pc, imei,
                                                     matricola)
@@ -2212,6 +2290,9 @@ class Database:
                 (data_ora, uid, sede, richiesta, soluzione, note, ticket, stato, now_utc_iso(),
                  iid),
             )
+            if altri is not None:
+                self.conn.execute("UPDATE interventi SET altri = ? WHERE id = ?",
+                                  (self._altri_pronti(altri, utente), iid))
         return created
 
     def interventi_per_import(self):
@@ -2267,8 +2348,9 @@ class Database:
         return dict(row) if row else None
 
     def save_phone_intervento(self, existing_id, uid, data_ora, utente, sede, richiesta,
-                              soluzione, note, ticket, modificato, stato="Risolto"):
-        """Inserisce (o aggiorna) un intervento arrivato dal telefono. Restituisce l'id."""
+                              soluzione, note, ticket, modificato, stato="Risolto", altri=None):
+        """Inserisce (o aggiorna) un intervento arrivato dal telefono. Restituisce l'id.
+        `altri` = le altre persone (None = il file è di una versione vecchia: si tiene quello che c'è già)."""
         with self.conn:
             user_id, _ = self._get_or_create_user(utente, update=False)
             if existing_id:
@@ -2277,12 +2359,15 @@ class Database:
                     "soluzione=?, note=?, ticket=?, stato=?, modificato=? WHERE id=?",
                     (data_ora, user_id, sede, richiesta, soluzione, note, ticket, stato,
                      modificato, existing_id))
+                if altri is not None:
+                    self.conn.execute("UPDATE interventi SET altri = ? WHERE id = ?",
+                                      (self._altri_pronti(altri, utente), existing_id))
                 return existing_id
             cur = self.conn.execute(
                 "INSERT INTO interventi(data_ora, utente_id, sede, richiesta, soluzione, note, "
-                "ticket, stato, uid, modificato) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "ticket, stato, uid, modificato, altri) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (data_ora, user_id, sede, richiesta, soluzione, note, ticket, stato, uid,
-                 modificato))
+                 modificato, self._altri_pronti(altri, utente)))
             return cur.lastrowid
 
     def ensure_sync_ids(self):
@@ -2361,11 +2446,14 @@ class Database:
             sql += " AND i.stato = ?"
             params.append(stato)
         sql += " ORDER BY i.data_ora DESC, i.id DESC"
-        rows = [dict(r) for r in self.conn.execute(sql, params)]
+        rows = [self._riga_intervento(r) for r in self.conn.execute(sql, params)]
 
         terms = utente.casefold().split()
         if terms:
-            rows = [r for r in rows if matches_all(terms, r["utente"] + " " + r["matricola"])]
+            # la persona cercata può essere quella principale o una delle altre dello stesso intervento
+            rows = [r for r in rows if matches_all(terms, r["utente"] + " " + r["matricola"])
+                    or (GRP is not None and r["altri"]
+                        and GRP.corrisponde([senza_ente(t) for t in terms], r["altri"]))]
         s = sede.strip().casefold()
         if s:
             rows = [r for r in rows if s in r["sede"].casefold()]
@@ -2383,7 +2471,7 @@ class Database:
     def get_intervento_row(self, iid):
         """Un intervento (con i dati della persona), come le righe del Registro; None se non c'è."""
         r = self.conn.execute(SELECT_INTERVENTI + " WHERE i.id = ?", (iid,)).fetchone()
-        return dict(r) if r else None
+        return self._riga_intervento(r) if r else None
 
     def find_by_ticket(self, testo, exclude_id=None):
         """Gli interventi che hanno lo stesso numero di ticket scritto in `testo` («inc 0012345» e
@@ -3441,6 +3529,11 @@ def _excel_summary(wb, title, filtri_desc, total_label, total, tables):
         rs.column_dimensions[col].width = 14
 
 
+def _testo_altri(r):
+    """«Bianchi Anna, Verdi Luca»: le altre persone dello stesso intervento (vuoto se non ce ne sono)."""
+    return GRP.testo_altri(r.get("altri")) if GRP is not None else ""
+
+
 def export_excel(path, rows, filtri_desc):
     from openpyxl import Workbook
 
@@ -3450,12 +3543,12 @@ def export_excel(path, rows, filtri_desc):
     mie = [d for d in CAMPI_DEFS if d["per"] == "intervento"]       # i «Campi tuoi» degli interventi
     _excel_sheet(
         ws,
-        ["Data e ora", "Utente", "Matricola", "Sede", "N. ticket", "Stato",
+        ["Data e ora", "Utente", "Altre persone", "Matricola", "Sede", "N. ticket", "Stato",
          "Per cosa mi hanno chiamato", "Come ho risolto", "Note"] + [d["nome"] for d in mie],
-        [[fmt_dt(r["data_ora"]), r["utente"], r["matricola"], r["sede"], r["ticket"], r["stato"],
-          r["richiesta"], r["soluzione"], r["note"]]
+        [[fmt_dt(r["data_ora"]), r["utente"], _testo_altri(r), r["matricola"], r["sede"], r["ticket"],
+          r["stato"], r["richiesta"], r["soluzione"], r["note"]]
          + [clean_extra(r.get("extra")).get(d["id"], "") for d in mie] for r in rows],
-        [17, 24, 12, 14, 14, 11, 50, 50, 35] + [18] * len(mie), text_cols=(3, 5))
+        [17, 24, 24, 12, 14, 14, 11, 50, 50, 35] + [18] * len(mie), text_cols=(4, 6))
     per_user = [[nome, cnt] for nome, cnt in Counter(r["utente"] for r in rows).most_common()]
     per_sede = [[(sede or "(non indicata)"), cnt]
                 for sede, cnt in Counter(r["sede"] for r in rows).most_common()]
@@ -3802,7 +3895,7 @@ def import_phone_data(db, data):
             existing["id"] if existing else None, uid, _clean(it.get("data_ora")), utente,
             normalize_name(_clean(it.get("sede"))), _clean(it.get("richiesta")),
             _clean(it.get("soluzione")), _clean(it.get("note")), _clean(it.get("ticket")), mod,
-            stato)
+            stato, altri=(it.get("altri") if "altri" in it else None))
         if "extra" in it:
             old_ex = clean_extra(db.conn.execute("SELECT extra FROM interventi WHERE id = ?",
                                                  (iid,)).fetchone()["extra"])
@@ -4718,13 +4811,14 @@ def build_phone_export(db, with_photos=False, settings=None):
              for u in db.users_with_counts()]
     rows = db.conn.execute(
         "SELECT i.id, i.uid, i.data_ora, u.nome AS utente, i.sede, i.richiesta, i.soluzione, "
-        "i.note, i.ticket, i.stato, i.extra, i.modificato FROM interventi i "
+        "i.note, i.ticket, i.stato, i.extra, i.altri, i.modificato FROM interventi i "
         "JOIN utenti u ON u.id = i.utente_id ORDER BY i.data_ora, i.id").fetchall()
     items, n_foto = [], 0
     for r in rows:
         item = {k: r[k] for k in ("uid", "data_ora", "utente", "sede", "richiesta", "soluzione",
                                   "note", "ticket", "stato", "modificato")}
         item["extra"] = clean_extra(r["extra"])
+        item["altri"] = db.altri_of(r["altri"], r["utente"])
         item["foto"] = []
         if with_photos:
             for a in db.allegati_of(r["id"]):
@@ -5777,7 +5871,9 @@ def export_pdf(path, rows, filtri_desc):
         path, "Registro interventi Help Desk", filtri_desc, "Interventi",
         ["Data e ora", "Utente", "Matricola", "Sede", "Ticket", "Stato",
          "Per cosa mi hanno chiamato", "Come ho risolto", "Note"],
-        [[fmt_dt(r["data_ora"]), r["utente"], r["matricola"], r["sede"], r["ticket"],
+        [[fmt_dt(r["data_ora"]),
+          r["utente"] + ("\n(con: %s)" % _testo_altri(r) if r.get("altri") else ""),
+          r["matricola"], r["sede"], r["ticket"],
           stato_html(r["stato"], STATO_COLORI), r["richiesta"], r["soluzione"], r["note"]]
          for r in rows],
         [23, 28, 20, 18, 16, 18, 53, 53, 38], "Nessun intervento per i filtri selezionati.")
@@ -10825,6 +10921,14 @@ if RG is not None and registri_ui is not None:
     RUI = registri_ui.install(sys.modules[__name__])      # finestre delle liste della versione 3
     if ricerca_ui is not None:
         RUI.update(ricerca_ui.install(sys.modules[__name__]))
+    if oggi_ui is not None:
+        RUI.update(oggi_ui.install(sys.modules[__name__]))
+    if cartellini_ui is not None:
+        RUI.update(cartellini_ui.install(sys.modules[__name__]))
+    if sostituto_ui is not None:
+        RUI.update(sostituto_ui.install(sys.modules[__name__]))
+    if backup_ui is not None:
+        RUI.update(backup_ui.install(sys.modules[__name__]))
 
 
 class App(tk.Tk):
@@ -10904,6 +11008,8 @@ class App(tk.Tk):
         self._prom_chiesto = None
         self.after(2500, self.controlla_promemoria_presenze)
         self.after(4500, self.controlla_verbali_vecchi)
+        self.after(7000, self.controlla_oggi_avvio)
+        self.after(12000, self.controlla_backup_avvio)
 
     # ---------------- promemoria di fine mese: «invia per email le presenze» ----------------
     def controlla_promemoria_presenze(self, oggi=None):
@@ -11039,6 +11145,9 @@ class App(tk.Tk):
         if RG is not None and RUI:
             st.add_separator()
             st.add_command(label="Cerca tutto…  (Ctrl+K)", command=self.open_cerca)
+            st.add_command(label="Da fare oggi…", command=self.open_oggi)
+            st.add_command(label="Cartellini delle stampanti (QR)…", command=self.open_cartellini)
+            st.add_command(label="Foglio per chi mi sostituisce…", command=self.open_sostituto)
             st.add_command(label="Giro delle stampanti (dal telefono)…", command=self.open_giro)
             st.add_command(label="Trova sulla pianta…", command=self.open_trova)
             st.add_command(label="Presenze del mese (foglio Excel)…", command=self.open_presenze)
@@ -11101,6 +11210,42 @@ class App(tk.Tk):
             return None
         return RUI["PresenzeDialog"](self)
 
+    def open_backup_auto(self):
+        if not RUI or "BackupDialog" not in RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file backup_auto.py e backup_ui.py.")
+            return None
+        return RUI["BackupDialog"](self)
+
+    def controlla_backup_avvio(self):
+        """All'avvio: la prima volta chiede se attivare la copia automatica; poi ne fa una al giorno da sola."""
+        if not RUI or "backup_avvio" not in RUI:
+            return None
+        return RUI["backup_avvio"](self)
+
+    def open_cartellini(self):
+        if not RUI or "CartelliniDialog" not in RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file cartellini.py e cartellini_ui.py.")
+            return None
+        return RUI["CartelliniDialog"](self)
+
+    def open_sostituto(self):
+        if not RUI or "SostitutoDialog" not in RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file sostituto.py e sostituto_ui.py.")
+            return None
+        return RUI["SostitutoDialog"](self)
+
+    def open_oggi(self):
+        if not RUI or "OggiDialog" not in RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma manca il file oggi_ui.py (e oggi.py).")
+            return None
+        return RUI["OggiDialog"](self)
+
+    def controlla_oggi_avvio(self):
+        """All'avvio apre «Da fare oggi» se c'è qualcosa da fare (una sola volta al giorno, si spegne dalla lista)."""
+        if not RUI or "oggi_avvio" not in RUI:
+            return None
+        return RUI["oggi_avvio"](self)
+
     def open_registro(self, coll):
         if RG is None or not RUI:
             messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file delle liste "
@@ -11137,6 +11282,7 @@ class App(tk.Tk):
         m.add_command(label="Password e sicurezza…", command=self.open_sicurezza)
         m.add_command(label="Blocca il programma adesso", command=self.blocca_ora)
         m.add_command(label="Salva una copia di backup (dati e foto)…", command=self.backup)
+        m.add_command(label="Copia di sicurezza automatica…", command=self.open_backup_auto)
         m.add_command(label="Apri la cartella dei dati", command=self.open_data_folder)
         m.add_separator()
         m.add_command(label="Esci", command=self.on_close)
@@ -11264,6 +11410,22 @@ class App(tk.Tk):
         self.last_users_frame = ttk.Frame(uf)             # «Ultimi:» le ultime persone, un tocco e le scegli
         self.last_users_frame.grid(row=2, column=0, columnspan=5, sticky="w", pady=(4, 0))
         self.var_user.trace_add("write", self.update_user_hint)
+        # «Altre persone»: lo stesso intervento fatto per più persone (la principale resta quella sopra)
+        self.altri = []
+        self.var_altro = tk.StringVar()
+        af2 = ttk.Frame(uf)
+        af2.grid(row=3, column=0, columnspan=5, sticky="w", pady=(6, 0))
+        ttk.Label(af2, text="Altre persone").grid(row=0, column=0, padx=(0, 6))
+        self.cb_altro = ttk.Combobox(af2, textvariable=self.var_altro, width=26)
+        self.cb_altro.grid(row=0, column=1, sticky="w")
+        bind_autocomplete(self.cb_altro, self.var_altro, lambda: self.users_cache)
+        self.cb_altro.bind("<Return>", lambda e: self.aggiungi_altro())
+        ttk.Button(af2, text="Aggiungi", command=self.aggiungi_altro).grid(row=0, column=2, padx=(6, 10))
+        self.altri_frame = ttk.Frame(af2)                  # una «chip» per persona: un clic e la togli
+        self.altri_frame.grid(row=0, column=3, sticky="w")
+        ttk.Label(af2, style="Hint.TLabel",
+                  text="Solo se lo stesso intervento riguarda più persone (es. stesso problema per tutto l'ufficio)."
+                  ).grid(row=1, column=0, columnspan=4, sticky="w", pady=(2, 0))
 
         ttk.Label(f, text="Postazione\ndell'utente").grid(row=3, column=0, sticky="nw", pady=6,
                                                          padx=(0, 14))
@@ -11646,6 +11808,36 @@ class App(tk.Tk):
         else:
             self.open_folder(attachment_dir(r["id"]))
 
+    def imposta_altri(self, lista):
+        """Mette nel modulo le altre persone di un intervento (elenco di nomi)."""
+        self.altri = GRPpulisci(lista, self.var_user.get())
+        self.var_altro.set("")
+        self.mostra_altri()
+
+    def mostra_altri(self):
+        for w in self.altri_frame.winfo_children():
+            w.destroy()
+        for i, nome in enumerate(self.altri):
+            ttk.Button(self.altri_frame, text="%s  ✕" % nome,
+                       command=lambda i=i: self.togli_altro(i)).pack(side="left", padx=(0, 4))
+
+    def aggiungi_altro(self):
+        """Aggiunge la persona scritta in «Altre persone» (la principale e i doppioni non contano)."""
+        nome = normalize_name(self.var_altro.get())
+        if not nome:
+            return
+        prima = len(self.altri)
+        self.altri = GRPpulisci(self.altri + [nome], self.var_user.get())
+        self.var_altro.set("")
+        self.mostra_altri()
+        if len(self.altri) == prima:
+            self.set_status("%s c'è già in questo intervento." % nome)
+
+    def togli_altro(self, i):
+        if 0 <= i < len(self.altri):
+            del self.altri[i]
+            self.mostra_altri()
+
     def clear_form(self):
         self._loading_form = True
         self.edit_id = None
@@ -11661,6 +11853,7 @@ class App(tk.Tk):
         for w in (self.t_richiesta, self.t_soluzione, self.t_note):
             w.delete("1.0", "end")
         self.extra_int.clear()
+        self.imposta_altri([])
         self._loading_form = False
         self.form_title.configure(text="Nuovo intervento")
         self.btn_save.configure(text="Salva intervento")
@@ -11687,6 +11880,8 @@ class App(tk.Tk):
         soluzione = self.t_soluzione.get("1.0", "end").strip()
         note = self.t_note.get("1.0", "end").strip()
         ticket = self.var_ticket.get().strip()
+        if self.var_altro.get().strip():                   # un nome scritto ma non ancora «aggiunto»: lo conto
+            self.aggiungi_altro()
 
         if not dt:
             messagebox.showwarning(APP_NAME, "La data non è valida.\nScrivila così: "
@@ -11727,13 +11922,14 @@ class App(tk.Tk):
             if self.edit_id:
                 created = self.db.update_intervento(self.edit_id, data_ora, utente, richiesta,
                                                     soluzione, note, ticket, sede, tel, seriale,
-                                                    imei, matricola, stato)
+                                                    imei, matricola, stato, altri=self.altri)
                 msg = "Modifiche salvate."
                 saved_id = self.edit_id
             else:
                 saved_id, created = self.db.add_intervento(data_ora, utente, richiesta,
                                                            soluzione, note, ticket, sede, tel,
-                                                           seriale, imei, matricola, stato)
+                                                           seriale, imei, matricola, stato,
+                                                           altri=self.altri)
                 msg = "Intervento salvato."
         except sqlite3.Error as e:
             messagebox.showerror(APP_NAME, "Non sono riuscito a salvare:\n%s" % e)
@@ -12274,7 +12470,9 @@ class App(tk.Tk):
         for r in self.current_rows:
             self.rows_by_id[str(r["id"])] = r
             self.tree.insert("", "end", iid=str(r["id"]), tags=(r["stato"],), values=(
-                fmt_dt(r["data_ora"]), r["utente"], r["matricola"], r["sede"], r["ticket"],
+                fmt_dt(r["data_ora"]),
+                GRP.etichetta(r["utente"], r["altri"]) if GRP is not None else r["utente"],
+                r["matricola"], r["sede"], r["ticket"],
                 r["stato"], r["n_foto"] or "", one_line(r["richiesta"]),
                 one_line(r["soluzione"])))
         for c in self.columns:
@@ -12318,6 +12516,9 @@ class App(tk.Tk):
                 self.detail.insert("end", (r["ticket"] or "nessuno") + "     ")
             self.detail.insert("end", "Stato: ", "h")
             self.detail.insert("end", r["stato"] + "\n", "st_" + r["stato"])
+            if r.get("altri"):
+                self.detail.insert("end", "Altre persone: ", "h")
+                self.detail.insert("end", GRP.testo_altri(r["altri"]) + "\n")
             station = [(l, r[k]) for l, k in (("Telefono", "telefono"),
                                               ("Seriale PC", "seriale_pc"), ("IMEI", "imei"))
                        if r[k]]
@@ -12378,6 +12579,7 @@ class App(tk.Tk):
         if portare and portare.get("stato") in STATI_INTERVENTO:
             self.var_stato.set(portare["stato"])
         self.extra_int.set(r.get("extra"))
+        self.imposta_altri(r.get("altri"))
         self._loading_form = False
         self.att_items = self.attachment_items(r["id"]) + (list(portare.get("foto") or []) if portare else [])
         self.att_removed = []
@@ -12412,6 +12614,7 @@ class App(tk.Tk):
             w.delete("1.0", "end")
             w.insert("1.0", r[key])
         self.extra_int.set(r.get("extra"))
+        self.imposta_altri(r.get("altri"))
         self._loading_form = False
         self.att_items = []
         self.att_removed = []
@@ -12575,6 +12778,7 @@ class App(tk.Tk):
         self.users_by_key = {key_name(u["nome"]): u for u in self.users_data}
         self.sedi_cache = self.db.sedi()
         self.cb_user.configure(values=self.users_cache)
+        self.cb_altro.configure(values=self.users_cache)
         self.cb_sede.configure(values=self.sedi_cache)
         self.cb_filter_user.configure(values=["(Tutti)"] + self.users_cache)
         self.cb_filter_sede.configure(values=["(Tutte)"] + self.sedi_cache)

@@ -66,6 +66,25 @@
       "Trasferte: scrivi anche l'importo speso; «PDF del mese» e «Calendario» (.ics) si fanno dalla lista.",
       "Banco di lavoro: PC e cellulari dall'arrivo alla consegna. Quando metti «Consegnato» l'app propone il verbale.",
       "Checklist nuovo arrivo e cessazione; magazzino piccoli materiali (ogni consegna scala la scorta); rubrica per sede; linee e SIM; sale riunioni; apparati di rete e proiettori (con numero di serie); prese di rete e porte dello switch." ] },
+    { id: "piu", icona: "👥", titolo: "Un intervento per più persone", passi: [
+      "Nuovo intervento › sotto «Utente» c'è «Altre persone»: scrivi un nome (compaiono i suggerimenti) e tocca «Aggiungi». Fino a 40 persone; la ✕ sul nome lo toglie.",
+      "La persona in «Utente» resta quella principale. Nel registro l'intervento compare come «Nome +2»; nel dettaglio trovi «Altre persone».",
+      "Cercando un nome nel registro trovi l'intervento anche se quella persona è tra le «altre». Nell'Excel c'è la colonna «Altre persone».",
+      "Se scrivi una persona che non c'è, viene aggiunta alla lista Utenti quando salvi. Tutto viaggia col PC con lo scambio." ] },
+    { id: "libretto", icona: "📖", titolo: "Libretto errori, toner vuoti, spedizioni", passi: [
+      "Altro › Libretto errori delle stampanti: scrivi il codice (per esempio C2557), il modello e come l'hai risolto. Nella casella «Cerca» scrivi il codice anche senza trattino o maiuscole.",
+      "Nel Giro delle stampanti, quando scrivi un errore col codice già nel libretto, sotto compare «📖 Già nel libretto» con come l'avevi risolto. Se spunti «apri il libretto», dopo il salvataggio il modulo è già compilato.",
+      "Altro › Toner vuoti da smaltire: l'app conta un toner vuoto per ogni cambio toner (una vaschetta per ogni cambio vaschetta). «Registra il ritiro adesso» apre il ritiro con i numeri già scritti; da lì i vuoti ripartono da zero.",
+      "Altro › Spedizioni tra sedi: scrivi cosa, dove, corriere e tracciamento. Quando arriva tocca «✔ Arrivata». Se non risulta arrivata dopo 5 giorni compare in «Da fare oggi»." ] },
+    { id: "sostituto", icona: "🧳", titolo: "Foglio per chi mi sostituisce", passi: [
+      "Altro › Foglio per chi mi sostituisce. Scegli, se vuoi, le date di assenza.",
+      "La pagina mette insieme interventi aperti, tecnico Konica da far venire, stampanti con problemi, spedizioni da controllare e contatti. Se una sezione è lunga mostra le voci più importanti e dice quante altre ce ne sono.",
+      "Scrivi in «Istruzioni per chi mi sostituisce» le cose che sai solo tu e tocca «Salva le istruzioni»: restano nella guida con lo stesso nome (Altro › Guide da girare ai colleghi) e arrivano sul PC.",
+      "«Crea il PDF e mandalo» apre il foglio di condivisione. Niente parte da solo." ] },
+    { id: "aspetto", icona: "🌙", titolo: "Schermo scuro e pulsanti grandi", passi: [
+      "Altro › Aspetto. «Schermo»: Automatico segue l'iPhone (scuro la sera, chiaro di giorno), oppure scegli Chiaro o Scuro.",
+      "«Pulsanti e scritte»: con «Grandi» pulsanti, caselle e scritte sono più alti e facili da toccare.",
+      "La scelta resta su questo telefono e non cambia i dati né viaggia con lo scambio." ] },
     { id: "scambio", icona: "🔄", titolo: "Scambio col PC", passi: [
       "Dal PC: File › Esporta dati per il telefono. Sul telefono: Scambio › Ricevi dal PC.",
       "Dal telefono: Scambio › crea il file e mandalo al PC. Sul PC: File › Importa dati dal telefono.",

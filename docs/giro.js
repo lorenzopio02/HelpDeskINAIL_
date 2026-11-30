@@ -86,18 +86,35 @@
     };
     m.innerHTML = `<div class="card"><h3>${esc(printerName(s))}</h3><div class="meta">${floorLabel(s.piano)}${prnRoom(s) ? " · stanza " + esc(prnRoom(s)) : ""}</div>
       <label for="gmTx">${stato === "Errore" ? "Che errore dà?" : "Cosa c'è che non va?"} *</label><textarea id="gmTx" placeholder="${stato === "Errore" ? "Esempio: C2557 cartuccia fusore, oppure «inceppamento carta»" : "Scrivi in breve"}"></textarea>
+      <div id="gmLib" class="hint" style="color:var(--greent)"></div>
       <label>Foto (facoltativa, al massimo 3)</label><input id="gmFile" type="file" accept="image/*" capture="environment" class="hidden"><button class="btn" type="button" id="gmFoto">📷 Scatta una foto</button><div class="thumbs" id="gmTh"></div>
+      <label class="chk"><input type="checkbox" id="gmLibAdd"> Dopo il salvataggio apri il libretto errori, per scrivere come l'ho risolto</label>
       <button class="btn green" type="button" id="gmSave">Salva</button><button class="btn" type="button" id="gmNo">Annulla</button><div id="gmMsg"></div>
       <div class="hint">Se non riesci a risolverlo, apri il ticket su ServiceNow e poi torna qui: sulla scheda della stampante tocca «Ho aperto il ticket» e scrivi il numero INC.</div></div>`;
     m.classList.remove("hidden"); m.scrollTop = 0;
     $("gmFoto").onclick = () => $("gmFile").click();
     $("gmFile").onchange = async e => { for (const f of [...e.target.files]) { if (foto.length >= 3) break; const d = await OTH.fotoRidotta(f); if (d) foto.push({ nome: `foto_${Date.now()}_${foto.length + 1}.jpg`, data: d }); } e.target.value = ""; disegna(); };
     $("gmNo").onclick = () => m.classList.add("hidden");
+    /* mentre scrivi: se il codice è già nel libretto errori, ti mostro come l'hai risolto */
+    $("gmTx").oninput = async () => {
+      const el = $("gmLib"); if (!el || !window.REG) return;
+      const libro = await OTH.lista_("errore");
+      for (const k of REG.codiciNelTesto($("gmTx").value)) {
+        const v = REG.erroriTrovati(libro, k).find(x => REG.chiaveErrore(x.dati.codice) === k);
+        if (v) { const d = v.dati; el.textContent = `📖 Già nel libretto: ${d.codice}${d.data ? " (" + REG.dataIt(d.data) + ")" : ""} - ${d.soluzione ? String(d.soluzione).split("\n").join(" ").slice(0, 200) : "senza soluzione scritta"}`; return; }
+      }
+      el.textContent = "";
+    };
     $("gmSave").onclick = async () => {
       const t = $("gmTx").value.trim(); if (!t) return show($("gmMsg"), "Scrivi cosa dà o cosa c'è che non va.", true);
       await OTH.salva_("giro", { stampante: s.uid, quando: OTH.adesso(), stato, errore: t, foto }, null);
       if (window.renderSync) renderSync();
-      m.classList.add("hidden"); await apri(host, indietro);
+      m.classList.add("hidden");
+      if ($("gmLibAdd") && $("gmLibAdd").checked && window.REG) {
+        const cod = REG.codiciNelTesto(t)[0] || "";
+        return OTH.modulo("errore", null, { codice: cod, significato: t, stampante: printerName(s) + (s.seriale ? " S/N " + s.seriale : ""), data: OTH.oggi(), foto: foto.slice(0, 4) });
+      }
+      await apri(host, indietro);
       show($("grMsg"), `${printerName(s)}: registrato. Se non lo risolvi apri il ticket e poi tocca «Ho aperto il ticket».`);
     };
   }

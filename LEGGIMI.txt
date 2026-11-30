@@ -10,6 +10,99 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 41, PC + telefono):
+   * LIBRETTO ERRORI DELLE STAMPANTI KONICA: ogni volta che risolvi un errore scrivi il codice (per esempio C2557), il
+     modello, cosa vuol dire, come l'hai risolto, l'esito, la stampante, il ticket e le foto. PC: Strumenti > "Libretto
+     errori delle stampanti..."; telefono: Altro > "Libretto errori delle stampanti". Nella casella "Cerca" il codice si
+     trova anche scritto senza trattino o in minuscolo (c2557, C-2557, C 2557): le voci con lo stesso codice vengono per
+     prime, poi quelle che parlano della stessa cosa. Dal giro delle stampanti: mentre scrivi un errore, se il codice e'
+     gia' nel libretto compare "Gia' nel libretto" con come l'avevi risolto (PC: sotto l'elenco dei controlli; telefono:
+     sotto la casella dell'errore). PC: pulsante "Aggiungi al libretto errori..." sul controllo scelto; telefono: spunta
+     "apri il libretto" prima di salvare. Il modulo si apre gia' compilato (codice, cosa dava, stampante col seriale,
+     ticket, foto). Nota: il codice preso dal testo si scrive senza trattino (E405 e non E-405): lo correggi nel modulo.
+   * TONER VUOTI DA SMALTIRE: il programma conta da solo un toner vuoto per ogni cambio toner (e una vaschetta per ogni
+     cambio vaschetta) dall'ultimo ritiro. PC: Strumenti > "Toner vuoti da smaltire..."; telefono: Altro. "Registra il
+     ritiro adesso" apre il ritiro con i numeri gia' scritti (li puoi correggere): dopo il ritiro i vuoti ripartono da
+     zero. Se parti da una situazione che conosci, aggiungi una voce "Gia' in ufficio (partenza)" con i numeri veri.
+     Da 6 toner vuoti in ufficio in su compare in "Da fare oggi".
+   * SPEDIZIONI TRA SEDI: cosa hai spedito, da dove a dove, corriere, tracciamento, destinatario. "Segna come arrivata"
+     (PC) o "Arrivata" (telefono) mette la data di oggi. Una spedizione con un problema, o partita da 5 giorni e non
+     ancora arrivata, compare in "Da fare oggi" (due gruppi nuovi: "Toner vuoti da smaltire" e "Spedizioni da controllare").
+   * UN INTERVENTO PER PIU' PERSONE (PC + telefono): nel modulo "Nuovo intervento", sotto "Utente", c'e' "Altre persone":
+     scrivi un nome (con i suggerimenti) e "Aggiungi", fino a 40. La persona in "Utente" resta la principale, con la sua
+     scheda e il suo conteggio; nel registro l'intervento compare come "Mario Rossi +2", nel dettaglio come "Altre
+     persone". Cercando un nome (anche con il filtro per utente) trovi l'intervento anche se quella persona e' tra le
+     altre. Excel: colonna "Altre persone"; PDF: "(con: ...)" sotto il nome. Se scrivi una persona che non c'e', viene
+     aggiunta alla lista utenti al salvataggio. Se poi unisci o rinomini due persone, i nomi negli interventi si
+     aggiornano da soli. Viaggia nello scambio PC <-> telefono; un file vecchio senza "altre persone" non cancella quelle
+     gia' scritte. "Duplica intervento" porta con se' le altre persone.
+   * FOGLIO PER CHI TI SOSTITUISCE (PC + telefono): una pagina A4 da mandare al collega prima delle ferie: interventi
+     aperti, tecnico Konica da far venire, stampanti con problemi, spedizioni da controllare, contatti della rubrica e le
+     tue istruzioni scritte a mano. PC: Strumenti > "Foglio per chi mi sostituisce..."; telefono: Altro > "Foglio per
+     chi mi sostituisce". Se una sezione e' lunga mostra le voci piu' importanti e dice quante altre ce ne sono: il
+     foglio resta in una pagina. Le istruzioni ("dove sono le chiavi, chi chiamare...") si scrivono nella pagina e
+     "Salva le istruzioni" le conserva nella guida "Istruzioni per chi mi sostituisce" (lista "Guide da girare ai
+     colleghi"): arrivano anche sull'altro dispositivo. Le date di assenza sono facoltative. Niente parte da solo: il PDF
+     lo mandi tu.
+   * SCHERMO SCURO E PULSANTI GRANDI (solo telefono): Altro > "Aspetto: schermo scuro e pulsanti grandi". Schermo:
+     Automatico (segue l'iPhone: scuro la sera, chiaro di giorno), Chiaro oppure Scuro. Pulsanti e scritte: Normali o
+     Grandi (pulsanti piu' alti, caselle e scritte piu' grandi, piu' facili da toccare in piedi o con i guanti). La scelta
+     resta su quel telefono e non viaggia con lo scambio. Non e' stato fatto per il PC.
+   * NON PROVATO CON LE COSE VERE: non ho Windows ne' un iPhone. Le novita' del PC sono provate con una finestra simulata
+     e file veri (PDF letti come immagine); il telefono e' provato con un browser vero (schermate, contrasto di tutte le
+     scritte nel tema scuro, scambio in tutti e due i sensi). Non ho potuto vedere: come il tema scuro si vede sul tuo
+     iPhone con la barra in alto (il colore della barra di stato non e' stato provato) e il foglio per chi ti sostituisce
+     stampato su carta. Dopo il nuovo .exe controlla una volta: un intervento con due persone, il foglio per chi ti
+     sostituisce e il libretto errori.
+   * PER AGGIORNARE: PC = metti i file nel repository GitHub e scarica il nuovo .exe dalla scheda Actions; telefono = metti
+     la cartella "docs" nel repository: alla prima apertura con la rete l'app si aggiorna da sola (versione "helpdesk-v41").
+
+ - NOVITA' (versione 40, PC + telefono):
+   * CORREZIONE IMPORTANTE (impostazioni che si perdevano): alcune scelte fatte nelle versioni 37 e 39 non venivano
+     salvate nel file delle impostazioni e al riavvio il programma le dimenticava: la cartella dei verbali scelta da te,
+     la cartella delle presenze, il destinatario del "telefono perso o rubato", i numeri di blocco, lo spostamento dei
+     verbali vecchi. Ora si conservano. Se le avevi scelte e il programma le ha dimenticate, scegli di nuovo una volta.
+   * DA FARE OGGI (PC e telefono, stessa lista): una pagina sola con le cose che oggi hanno bisogno di te, in questo
+     ordine: presenze del mese da inviare, interventi "Aperto" o "In attesa" (dal piu' vecchio), verbali a cui manca una
+     firma obbligatoria (ultimi 30 giorni), tecnico Konica richiesto e non ancora venuto, toner stimato al 20% o meno,
+     scorta toner finita o in esaurimento, stampanti fuori servizio. I gruppi vuoti non compaiono. Sul PC: Strumenti >
+     "Da fare oggi..." (doppio clic su una riga apre la scheda giusta); una volta al giorno, all'avvio, si apre da sola
+     se c'e' qualcosa da fare (la casella in fondo la spegne). Sul telefono: Altro > "Da fare oggi", e sopra le schede
+     compare un avviso una volta al giorno ("Apri la lista" / "Piu' tardi"). Non cambia niente da sola: legge soltanto.
+   * TROVA TONER DALLA SCATOLA (telefono): con i toner sparsi sul tavolo inquadri il codice a barre della bolla (tasto
+     fotocamera) oppure scrivi il codice della bolla, il numero, il seriale o il codice del toner (anche solo le ultime
+     cifre): l'app dice dove va (edificio, piano, stampante, colore, seriale) e "Apri per montarlo" ti porta alla bolla.
+     Se due scatole hanno lo stesso codice toner vedi tutte le stampanti possibili. Lo trovi in Stampanti > Cambi toner
+     ("Trova il toner dalla scatola") e in Altro > "Trova toner dalla scatola".
+   * CARTELLINI DELLE STAMPANTI CON QR (PC + telefono): Strumenti > "Cartellini delle stampanti (QR)...". Scegli
+     edificio e piano e crei un PDF: un cartellino per stampante da mettere sulla scrivania accanto ai suoi toner.
+     Sopra c'e' il piano in grande, poi la posizione (e' il NOME e le NOTE della stampante: se la chiami "Corridoio
+     lato ascensore" o scrivi "vicino al caffe'" nelle note, compaiono in grande), modello e seriale, i toner
+     assegnati (dalle bolle da montare, con il numero della bolla) e un QR code. Si stampano 4 per foglio A4 (da
+     tagliare) oppure 1 per foglio. Col telefono, in "Trova toner", inquadri il QR del cartellino e vedi i toner da
+     montare per quella stampante, aggiornati a quel momento ("Apri per montarlo" ha gia' la stampante scelta).
+     I toner elencati sul foglio sono quelli di quando lo stampi: se arrivano altri toner, rifai il cartellino o
+     guarda il telefono. Perche' il telefono riconosca la stampante deve aver ricevuto i dati dal PC (File >
+     Esporta dati per il telefono, poi sul telefono Scambio > Ricevi dal PC).
+   * COPIA DI SICUREZZA AUTOMATICA (PC): File > "Copia di sicurezza automatica...". Una volta al giorno, quando apri
+     il programma, salva uno zip (database, impostazioni, foto e allegati, modelli dei verbali) nella cartella scelta
+     e tiene le ultime N copie (3-60, di solito 10). La prima volta il programma chiede se attivarla e propone la
+     cartella "Backup Help Desk INAIL" dentro "OneDrive - INAIL". ATTENZIONE: la copia contiene i dati delle persone
+     (nomi, matricole, telefoni, IMEI): tienila solo nella OneDrive di lavoro; se scegli una OneDrive personale il
+     programma te lo segnala. NON entrano la password del programma e i verbali Word/PDF (stanno gia' nella loro
+     cartella). Dalla stessa finestra: "Fai una copia adesso", elenco delle copie, "Apri la cartella" e
+     "Ripristina da una copia...": controlla prima la copia, poi sostituisce TUTTI i dati con quelli della copia e
+     chiude il programma; quello che c'era prima resta da parte ("_prima_del_ripristino" e cartelle "..._prima_del_ripristino_...")
+     nella cartella dei dati, per tornare indietro. Se la copia non riesce (per esempio OneDrive spento) ti avvisa
+     e riprova al prossimo avvio. Nota: la copia e' del PC; i dati solo sul telefono, non ancora importati, non ci sono.
+   * SCAMBIO PC <-> TELEFONO TRAMITE ONEDRIVE: NON l'ho fatto. Sul telefono di lavoro Intune cifra i file che passano
+     dall'app OneDrive e la pagina web non riesce a leggerli: il file scambiato non si aprirebbe. Si continua con il
+     solito file (AirDrop, mail, Condividi > Salva su File).
+   * NON PROVATO CON LE COSE VERE: non ho Windows ne' un iPhone. Le novita' del PC sono provate con una finestra
+     simulata e file veri (copie, ripristino, PDF letto come immagine, QR letto con un lettore); il telefono e' provato
+     con un browser vero e con una fotocamera simulata che inquadra il cartellino stampato. Dopo il nuovo .exe controlla
+     una volta: la copia automatica, "Da fare oggi" e un cartellino stampato.
+
  - NOVITA' (versione 39, PC):
    * FINESTRE CONTROLLATE UNA PER UNA: ho controllato tutte le finestre del PC (sono 47, schede comprese) con il tuo
      schermo 1920x1080 ingrandito al 150%. Oltre a "Nuovo intervento" e "Presenze del mese" erano troppo alte la

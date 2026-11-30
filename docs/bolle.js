@@ -63,9 +63,11 @@ window.BOL = (function () {
     el.innerHTML = `<div class="card bolBox"><h3>📦 Toner in arrivo (bolle)</h3>
       <div class="meta">${p.length ? `Da montare: <b>${p.length}</b>` : "Nessun toner da montare."}</div>
       <button class="btn green" id="bolNew" type="button">📦 Nuova bolla (toner arrivato)</button>
+      <button class="btn navy" id="bolFind" type="button">🔎 Trova il toner dalla scatola</button>
       <div id="bolPend">${p.map(line).join("")}</div>
       ${done.length ? `<details class="flt"><summary>Montati di recente (${Math.min(done.length, 8)})</summary><div>${done.slice(0, 8).map(line).join("")}</div></details>` : ""}</div>`;
     $("bolNew").onclick = () => openNew();
+    $("bolFind").onclick = () => openFind();
     el.querySelectorAll("[data-b]").forEach(c => c.onclick = () => open(c.dataset.b));
   }
   /* ---------------- inventario per piano (Stampanti › Scorta) ---------------- */
@@ -241,6 +243,107 @@ window.BOL = (function () {
     };
   }
 
+  /* ---------------- trova il toner dalla scatola ---------------- */
+  /* Inquadro il codice a barre della bolla (o scrivo codice, numero, seriale o codice toner): l'app dice dove va.
+     punteggio 3 = uguale, 2 = contenuto (cifre finali, o lo scanner ha letto un prefisso in piu') */
+  function trovaToner(query, lista) {
+    const k = snNorm(query);
+    if (k.length < 3) return [];
+    const pt = b => {
+      let best = 0;
+      [b.codice, b.numero, b.seriale_bolla, b.toner_codice].forEach(f => {
+        const n = snNorm(f); if (!n) return;
+        if (n === k) best = Math.max(best, 3);
+        else if (k.length >= 4 && n.includes(k)) best = Math.max(best, 2);
+        else if (n.length >= 5 && k.includes(n)) best = Math.max(best, 2);
+      });
+      return best;
+    };
+    return (lista || []).map(b => ({ b, p: pt(b) })).filter(x => x.p > 0)
+      .sort((a, c) => c.p - a.p || String(a.b.edificio_uid).localeCompare(String(c.b.edificio_uid)) || c.b.piano - a.b.piano || String(a.b.colore).localeCompare(String(c.b.colore), "it"))
+      .map(x => x.b);
+  }
+  /* il cartellino della stampante (stampato dal PC) contiene «HDPRN:» + l'identificativo della stampante; vale anche il seriale intero */
+  function stampanteDaCodice(query, lista) {
+    const k = snNorm(query);
+    if (k.length < 6) return null;
+    const l = lista || [];
+    if (k.startsWith("HDPRN")) return l.find(s => snNorm(s.uid) === k.slice(5)) || { sconosciuta: true };
+    return l.find(s => snNorm(s.seriale) === k) || null;
+  }
+  /* i toner da montare di una stampante: quelli indicati per lei (per stampante o per seriale scritto sulla bolla) e quelli del suo piano senza stampante indicata */
+  function perStampante(st, lista) {
+    const sn = snNorm(st.seriale), proprie = [], piano = [];
+    (lista || []).forEach(b => {
+      if (b.stato === "montato") return;
+      if (b.stampante_uid) { if (b.stampante_uid === st.uid) proprie.push(b); return; }
+      const bs = snNorm(b.seriale_bolla);
+      if (bs) { if (sn && bs === sn) proprie.push(b); return; }
+      if (b.edificio_uid === st.edificio_uid && b.piano === st.piano) piano.push(b);
+    });
+    return { proprie, piano };
+  }
+  function openFind(q0) {
+    const m = $("modal");
+    m.innerHTML = `<div class="card full"><h3>🔎 Trova il toner dalla scatola</h3>
+      <div class="hint">Prendi una scatola e inquadra il codice a barre della bolla (tasto 📷), oppure inquadra il QR del cartellino della stampante. Puoi anche scrivere il codice della bolla, il numero, il seriale o il codice del toner (anche solo le ultime cifre).</div>
+      <label for="tfQ">Codice letto o scritto</label><input id="tfQ" data-scan="any" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="es. LE:920245766 oppure TN324K">
+      <div id="tfOut"></div>
+      <button class="btn" id="tfClose" type="button">Chiudi</button></div>`;
+    m.classList.remove("hidden");
+    $("tfClose").onclick = () => m.classList.add("hidden");
+    const inp = $("tfQ"), out = $("tfOut");
+    const card = (b, done, presel) => {
+      const intended = stampanti.find(s => s.uid === b.stampante_uid) || null;
+      const mounted = stampanti.find(s => s.uid === b.stampante_montata_uid) || null;
+      const sn = b.seriale_bolla || (intended && intended.seriale) || "";
+      return `<div class="card" data-tf="${esc(b.uid)}"><h3><span class="sw" style="background:${colHex(b.colore)}"></span>${esc(b.colore)} ${tag(b)}</h3>
+        <div class="meta"><b>Va in:</b> ${esc(placeOf(b))}</div>
+        ${intended ? `<div class="meta"><b>Stampante:</b> ${esc(printerName(intended))}${intended.modello ? " · " + esc(intended.modello) : ""}</div>` : `<div class="meta">La bolla non dice la stampante: scegli tu quella del piano.</div>`}
+        ${sn ? `<div class="meta"><b>Seriale:</b> ${esc(sn)}</div>` : ""}
+        <div class="meta">${esc(label(b))}${b.toner_codice ? " · toner " + esc(b.toner_codice) : ""}</div>
+        ${done ? `<div class="meta">Già montato ${fmtDt(b.data_montaggio)}${mounted ? " su " + esc(printerName(mounted)) : ""}.</div>` : ""}
+        <button class="btn ${done ? "" : "green"} sm" type="button" data-open="${esc(b.uid)}"${presel ? ` data-pr="${esc(presel)}"` : ""}>${done ? "Vedi la bolla" : "Apri per montarlo"}</button></div>`;
+    };
+    let ultimo = null;
+    const run = () => {
+      const q = inp.value;
+      /* se il testo non è cambiato non ridisegno: toccando un risultato il campo perde il fuoco e scatta «change», che altrimenti cancellerebbe il pulsante prima del tocco */
+      if (q === ultimo) return;
+      ultimo = q;
+      if (snNorm(q).length < 3) { out.innerHTML = q.trim() ? `<div class="msg">Servono almeno 3 caratteri.</div>` : ""; return; }
+      const pr = stampanteDaCodice(q, stampanti);
+      if (pr && pr.sconosciuta) {
+        out.innerHTML = `<div class="msg err">Questo cartellino è di una stampante che il telefono non conosce. Sul PC: File › Esporta dati per il telefono; poi qui Scambio › Ricevi dal PC.</div>`;
+        return;
+      }
+      if (pr) {
+        const x = perStampante(pr, pending());
+        let h = `<div class="msg">🖨 <b>${esc(printerName(pr))}</b>${pr.modello ? " · " + esc(pr.modello) : ""}<br>${esc(prnLabel(pr))}${pr.seriale ? "<br>Seriale " + esc(pr.seriale) : ""}</div>`;
+        h += x.proprie.length ? `<div class="meta" style="margin-top:8px"><b>Toner da montare in questa stampante: ${x.proprie.length}</b></div>` + x.proprie.map(b => card(b, false, pr.uid)).join("")
+          : `<div class="msg err">Nessun toner da montare assegnato a questa stampante.</div>`;
+        if (x.piano.length) h += `<div class="meta" style="margin-top:8px">Sullo stesso piano, senza stampante indicata (${x.piano.length}):</div>` + x.piano.map(b => card(b, false, pr.uid)).join("");
+        h += `<button class="btn navy sm" type="button" data-prn="${esc(pr.uid)}">Apri la scheda della stampante</button>`;
+        out.innerHTML = h;
+        out.querySelectorAll("[data-open]").forEach(bt => bt.onclick = () => open(bt.dataset.open, bt.dataset.pr || undefined));
+        out.querySelectorAll("[data-prn]").forEach(bt => bt.onclick = () => { m.classList.add("hidden"); try { openPrinter(bt.dataset.prn); } catch (e) { /* niente */ } });
+        return;
+      }
+      const da = trovaToner(q, pending()), fatte = trovaToner(q, all.filter(b => b.stato === "montato"));
+      let html = "";
+      if (da.length === 1) html += `<div class="msg">✔ Trovato: questa scatola va in <b>${esc(placeOf(da[0]))}</b>.</div>`;
+      else if (da.length > 1) html += `<div class="msg">Trovate <b>${da.length}</b> bolle da montare con questo codice. Guarda quale piano e quale stampante ti serve:</div>`;
+      else html += `<div class="msg err">Nessun toner da montare con questo codice.${fatte.length ? " Ne ho trovato uno già montato (sotto)." : " Controlla il codice, oppure registra la bolla da «Nuova bolla»."}</div>`;
+      html += da.map(b => card(b, false)).join("") + (fatte.length ? `<div class="meta" style="margin-top:8px">Già montati con questo codice:</div>` + fatte.slice(0, 3).map(b => card(b, true)).join("") : "");
+      out.innerHTML = html;
+      out.querySelectorAll("[data-open]").forEach(bt => bt.onclick = () => open(bt.dataset.open));
+    };
+    inp.addEventListener("input", run); inp.addEventListener("change", run);
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); run(); } });
+    if (q0) { inp.value = q0; run(); }
+    setTimeout(() => { try { inp.focus(); } catch (e) { } }, 50);
+  }
+
   /* ---------------- scambio col PC ---------------- */
   function exportItems(mode, last) {
     return all.filter(b => mode === "all" || (b.modificato || "") > (last || "")).filter(b => !(b.daPC && b.modificato === b.daPC)).map(b => ({
@@ -268,5 +371,8 @@ window.BOL = (function () {
   }
   const exportCount = (mode, last) => exportItems(mode, last).length;
 
-  return { load, renderList, renderStock, openNew, open, arrivalsByKey, badge, pendingAt, pending: () => pending(), exportItems, exportCount, merge, colorOfCode, snNorm, _all: () => all };
+  /* anche dalla scheda «Altro»: comodo quando le scatole sono sparse sul tavolo */
+  if (window.OTH && OTH.addTool) OTH.addTool({ id: "trovatoner", icona: "🔎", titolo: "Trova toner dalla scatola", sotto: "inquadra la bolla: ti dico dove va", open: async (host, indietro) => { try { await load(); } catch (e) { /* uso quello che c'è */ } if (typeof indietro === "function") indietro(); openFind(); } });
+
+  return { load, renderList, renderStock, openNew, openFind, trova: trovaToner, stampanteDaCodice, perStampante, open, arrivalsByKey, badge, pendingAt, pending: () => pending(), exportItems, exportCount, merge, colorOfCode, snNorm, _all: () => all };
 })();

@@ -17,8 +17,11 @@
     "Da configurare": ["#e8edf3", "#33475b"], "In corso": ["#fff1d6", "#8a5200"], "Pronto": ["#d9e8fb", "#0f3d7a"], "Consegnato": ["#e6f4ea", "#14532d"],
     "Funziona": ["#e6f4ea", "#14532d"], "Da controllare": ["#fff1d6", "#8a5200"], "Guasto": ["#fde8ea", "#a91b29"],
     "Attiva": ["#e6f4ea", "#14532d"], "Sospesa": ["#fff1d6", "#8a5200"], "Cessata": ["#e8edf3", "#33475b"],
-    "OK": ["#e6f4ea", "#14532d"], "Toner basso": ["#fff1d6", "#8a5200"], "Carta": ["#fff1d6", "#8a5200"], "Errore": ["#fde8ea", "#a91b29"], "Altro": ["#e8edf3", "#33475b"]
+    "OK": ["#e6f4ea", "#14532d"], "Toner basso": ["#fff1d6", "#8a5200"], "Carta": ["#fff1d6", "#8a5200"], "Errore": ["#fde8ea", "#a91b29"], "Altro": ["#e8edf3", "#33475b"],
+    "Spedito": ["#d9e8fb", "#0f3d7a"], "Arrivato": ["#e6f4ea", "#14532d"], "Problema": ["#fde8ea", "#a91b29"],
+    "Risolto da me": ["#e6f4ea", "#14532d"], "Risolto dal tecnico Konica": ["#d9e8fb", "#0f3d7a"], "Non risolto": ["#fde8ea", "#a91b29"]
   };
+  const cambiToner = async () => (await getAll("toner")).map(t => ({ colore: t.colore, data_ora: t.data_ora }));        /* ogni cambio toner lascia un vuoto */
   const tagStato = s => s ? `<span class="tag" style="background:${(COL[s] || COL.Altro)[0]};color:${(COL[s] || COL.Altro)[1]}">${esc(s)}</span>` : "";
   const FEM = ["voce", "checklist", "linea", "sala", "presa"];
   const nuovo = sc => (FEM.includes(sc.una) ? "Nuova " : "Nuovo ") + sc.una;
@@ -67,7 +70,7 @@
     const cards = [];
     for (const c of R.COLL_ORDINE) {
       const righe = await R.lista(c);
-      cards.push(`<button type="button" data-coll="${c}">${S[c].icona} ${esc(S[c].titolo)}<small>${esc(R.riepilogo(c, righe))}</small></button>`);
+      cards.push(`<button type="button" data-coll="${c}">${S[c].icona} ${esc(S[c].titolo)}<small>${esc(R.riepilogo(c, righe, c === "vuoti" ? { cambi: await cambiToner() } : undefined))}</small></button>`);
     }
     const tools = TOOLS.map(t => `<button type="button" data-tool="${t.id}">${t.icona} ${esc(t.titolo)}<small>${esc(t.sotto || "")}</small></button>`);
     body().innerHTML = `<h2>Altro</h2><div class="hint">Le liste e gli strumenti che non stanno nelle altre schede. Quello che scrivi qui parte verso il PC insieme al resto, da «Scambio».</div>
@@ -107,6 +110,11 @@
     if (coll === "ore") extra = `<div class="vbox card" id="oSaldoBox"><div class="hint" style="margin:0">Il tuo saldo ore</div><div id="oSaldoV" style="font-size:30px;font-weight:800;line-height:1.2">…</div><div id="oSaldoT" class="meta"></div>
       <div class="hint">Gli straordinari e il saldo di partenza si sommano, i recuperi si tolgono. Il saldo conta tutte le voci, anche quelle che i filtri qui sotto nascondono.</div></div>`;
     if (coll === "messaggio") extra = `<div class="hint">Tocca «✉ Usa» su un messaggio: scegli la persona e lo mandi con Mail, WhatsApp o Teams (o lo copi). I pezzi tra graffe, come {nome} o {inc}, si compilano da soli.</div>`;
+    if (coll === "errore") extra = `<div class="hint">Ogni volta che risolvi un errore di una Konica scrivilo qui con il codice (per esempio C2557) e come l'hai risolto. Nella casella «Cerca» scrivi il codice, anche «c-2557» o «c 2557»: vedi per prime le volte in cui l'hai già incontrato.</div>`;
+    if (coll === "vuoti") extra = `<div class="vbox card" id="oVuotiBox"><div class="hint" style="margin:0">Vuoti in ufficio da smaltire</div><div id="oVuotiV" style="font-size:26px;font-weight:800;line-height:1.2">…</div><div id="oVuotiT" class="meta"></div>
+      <button class="btn green" type="button" data-a="ritiroadesso">♻ Registra il ritiro adesso</button>
+      <div class="hint">Ogni cambio toner lascia un toner vuoto (e ogni cambio vaschetta una vaschetta). Per partire dai numeri veri aggiungi una voce «Già in ufficio (partenza)». Da ${R.SOGLIA_VUOTI} toner vuoti compare anche in «Da fare oggi».</div></div>`;
+    if (coll === "spedizione") extra = `<div class="hint">Scrivi cosa hai spedito, dove e con quale corriere. Quando arriva tocca «✔ Arrivata». Se dopo ${R.GIORNI_SPEDIZIONE} giorni non risulta arrivata compare in «Da fare oggi».</div>`;
     if (coll === "guida") extra = `<div class="hint">Scrivi i passaggi e aggiungi gli screenshot: con «📤 Manda» li giri a un collega dal foglio di condivisione del telefono (oppure in PDF).</div>`;
     if (coll === "checklist") extra = `<div class="row"><div><button class="btn" type="button" data-a="modello" data-t="Nuovo arrivo">Voci «Nuovo arrivo»</button></div><div><button class="btn" type="button" data-a="modello" data-t="Cessazione">Voci «Cessazione»</button></div></div>`;
     body().innerHTML = `<div class="row" style="align-items:center;gap:8px"><div style="flex:0 0 auto"><button class="btn sm" type="button" data-a="hub" style="margin:0">←</button></div><h2 style="margin:0;flex:1">${sc.icona} ${esc(sc.titolo)}</h2></div>
@@ -125,8 +133,11 @@
     let righe = await R.lista(coll);
     if (coll === "trasferta" && st.mese) righe = righe.filter(r => (r.dati.data || "").startsWith(st.mese + "-"));
     if (coll === "ore") saldoOre(righe);
-    righe = R.ordina(coll, R.filtra(coll, righe, st.filtri).filter(r => R.corrisponde(coll, r.dati, st.cerca)));
-    $("oSum").textContent = righe.length ? R.riepilogo(coll, righe) : "";
+    const tutteLe = righe, filtrate = R.filtra(coll, righe, st.filtri);
+    righe = coll === "errore" && String(st.cerca || "").trim() ? R.erroriTrovati(filtrate, st.cerca) : R.ordina(coll, filtrate.filter(r => R.corrisponde(coll, r.dati, st.cerca)));
+    let cambi = null;
+    if (coll === "vuoti") { cambi = await cambiToner(); vuotiBox(tutteLe, cambi); }
+    $("oSum").textContent = righe.length ? R.riepilogo(coll, righe, cambi ? { cambi } : undefined) : "";
     $("oRes").innerHTML = righe.length ? righe.map(r => scheda(coll, r)).join("") : `<div class="hint">Niente da mostrare${st.cerca || Object.values(st.filtri).some(Boolean) ? " con questi filtri" : " per ora"}.</div>`;
   }
   /* saldo ore: verde se hai ore a credito, rosso se sei in debito */
@@ -134,8 +145,16 @@
     const el = $("oSaldoV"); if (!el) return;
     const m = R.oreSaldo(tutte);
     el.textContent = m === 0 ? "0 min" : R.saldoIt(m);
-    el.style.color = m > 0 ? "#14532d" : m < 0 ? "#a91b29" : "";
+    el.style.color = m > 0 ? "var(--greent)" : m < 0 ? "var(--redt)" : "";
     $("oSaldoT").textContent = m > 0 ? "ore a tuo credito" : m < 0 ? "ore in debito (hai recuperato più di quanto hai fatto)" : "saldo pari";
+  }
+  /* toner vuoti: il conteggio conta tutte le voci, anche quelle che i filtri nascondono */
+  function vuotiBox(tutte, cambi) {
+    const el = $("oVuotiV"); if (!el) return;
+    const c = R.vuotiConta(cambi, tutte);
+    el.textContent = `${c.toner} toner · ${c.vaschette} ${c.vaschette === 1 ? "vaschetta" : "vaschette"}`;
+    el.style.color = c.toner >= R.SOGLIA_VUOTI ? "var(--redt)" : "";
+    $("oVuotiT").textContent = (c.ultimo_ritiro ? `Ultimo ritiro: ${R.dataIt(c.ultimo_ritiro)}.` : "Nessun ritiro registrato.") + (c.da ? ` Si conta dal ${R.dataIt(c.da)}.` : " Si contano tutti i cambi toner registrati.");
   }
   const tel = n => n ? `<a class="btn sm navy" href="tel:${esc(n.replace(/[^0-9+]/g, ""))}" style="display:inline-block;margin:4px 6px 0 0">📞 ${esc(n)}</a>` : "";
   function scheda(coll, r) {
@@ -179,9 +198,20 @@
       righe.push([d.modello, d.seriale && "S/N " + d.seriale, d.ip].filter(Boolean).join(" · "));
     } else if (coll === "presa") {
       if (d.sede) righe.push(d.sede);
+    } else if (coll === "errore") {
+      testa = tagStato(d.esito);
+      if (d.significato) righe.push("Cosa vuol dire: " + String(d.significato).split("\n").join(" ").slice(0, 120));
+      righe.push(d.soluzione ? "Soluzione: " + String(d.soluzione).split("\n").join(" ").slice(0, 160) + (String(d.soluzione).length > 160 ? "…" : "") : "Soluzione non scritta");
+      righe.push([d.stampante, d.ticket, d.foto && d.foto.length ? "📷 " + d.foto.length : ""].filter(Boolean).join(" · "));
+    } else if (coll === "spedizione") {
+      testa = tagStato(d.stato);
+      righe.push([d.da && "da " + d.da, d.a && "a " + d.a].filter(Boolean).join(" "));
+      righe.push(String(d.cosa || "").split("\n").join(" ").slice(0, 120));
+      righe.push([d.tracking && "Tracciamento " + d.tracking, d.arrivo && "arrivata il " + R.dataIt(d.arrivo)].filter(Boolean).join(" · "));
+      if (d.stato !== "Arrivato") bottoni = `<button class="btn sm green" type="button" data-a="arrivata" data-u="${r.uid}">✔ Arrivata</button>`;
     } else if (coll === "materiale") {
       const bassa = R.scortaBassa(d);
-      testa = `<span class="tag" style="background:${bassa ? "#fde8ea" : "#e6f4ea"};color:${bassa ? "#a91b29" : "#14532d"};font-size:15px">${esc(d.quantita || "0")} ${String(d.quantita || "0").trim() === "1" ? "pezzo" : "pezzi"}</span>${bassa ? `<span class="tag" style="background:#fde8ea;color:#a91b29">sotto soglia (${esc(d.soglia || "0")})</span>` : ""}`;
+      testa = `<span class="tag" style="background:${bassa ? "#fde8ea" : "#e6f4ea"};color:${bassa ? "#a91b29" : "#14532d"};font-size:15px">${esc(d.quantita || "0")} ${String(d.quantita || "0").trim() === "1" ? "pezzo" : "pezzi"}</span>${bassa ? `<span class="tag" style="background:var(--redbg);color:var(--redt)">sotto soglia (${esc(d.soglia || "0")})</span>` : ""}`;
       bottoni = `<button class="btn sm green" type="button" data-a="consegna" data-u="${r.uid}">− Consegna</button> <button class="btn sm" type="button" data-a="carico" data-u="${r.uid}">+ Carico</button>`;
     }
     const sotto = R.sotto(coll, d);
@@ -251,7 +281,7 @@
   function disegnaLog(k) {
     const el = $("of_" + k); if (!el) return;
     const v = F.logs[k];
-    el.innerHTML = v.length ? v.slice().reverse().map(x => `<div class="meta" style="padding:4px 0;border-bottom:1px solid #e6edf4">${esc(x.d ? R.dataIt(x.d.slice(0, 10)) + (x.d.length > 10 ? " " + x.d.slice(11) : "") + " — " : "")}${esc(x.t)}</div>`).join("") : `<div class="hint">Ancora niente.</div>`;
+    el.innerHTML = v.length ? v.slice().reverse().map(x => `<div class="meta" style="padding:4px 0;border-bottom:1px solid var(--border)">${esc(x.d ? R.dataIt(x.d.slice(0, 10)) + (x.d.length > 10 ? " " + x.d.slice(11) : "") + " — " : "")}${esc(x.t)}</div>`).join("") : `<div class="hint">Ancora niente.</div>`;
   }
   /* spese per voce (treno, parcheggio…): ogni riga ha la sua voce e il suo importo; il totale va da solo nell'importo da rimborsare */
   function disegnaSpese(k) {
@@ -503,6 +533,17 @@
       const ok = await creaIcs(righe, act === "cal" ? "Appuntamento.ics" : "Trasferte e appuntamenti.ics");
       if (ok) show($("oMsg") || $("oErr"), "Calendario pronto: aprilo e scegli «Aggiungi al calendario».");
       return;
+    }
+    if (act === "arrivata") {
+      const r = await trovaRec(a.dataset.u); if (!r) return;
+      await salvaRec("spedizione", Object.assign({}, r.dati, { stato: "Arrivato", arrivo: r.dati.arrivo || oggi() }), r.uid);
+      await risultati(); if (window.renderSync) renderSync();
+      return;
+    }
+    if (act === "ritiroadesso") {
+      const c = R.vuotiConta(await cambiToner(), await R.lista("vuoti"));
+      if (!c.toner && !c.vaschette) { show($("oMsg"), "Secondo i cambi toner registrati non ci sono toner vuoti in ufficio. Se ce ne sono, aggiungi prima una voce «Già in ufficio (partenza)» con i numeri veri.", true); return; }
+      return modulo("vuoti", null, { tipo: "Ritiro", data: oggi(), toner: String(c.toner), vaschette: String(c.vaschette) });
     }
     if (act === "avanza") {
       const r = await trovaRec(a.dataset.u); if (!r) return;

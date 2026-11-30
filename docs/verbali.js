@@ -1154,5 +1154,5 @@
   const apriModifica = uid => showVer(uid);
 
   window.VER = { render, chooseTipo, exportItems, countNew, merge, tipi: TIPI, cleanDati, imeiProblem, controllaApparati, parseApparati, docOf, sigUpload, imgToSignature,
-    chiaveTicket, ticketDi, conTicket, chiaveDoppio, trovaDoppio, cercaDoppio, riassunto, daIntervento, apriNuovo, apriModifica, fileDaDataUrl, ask3 };
+    chiaveTicket, ticketDi, conTicket, chiaveDoppio, trovaDoppio, cercaDoppio, riassunto, daIntervento, apriNuovo, apriModifica, fileDaDataUrl, ask3, mostra: showVer };
 })();

@@ -24,6 +24,12 @@ STATI_RETE = ["Funziona", "Da controllare", "Guasto"]
 MEZZI = ["Auto propria", "Auto di servizio", "Treno", "Autobus", "Altro"]
 VOCI_SPESA = ["Treno", "Autobus", "Parcheggio", "Pedaggio", "Carburante", "Taxi", "Altro"]
 TIPI_ORE = ["Straordinario", "Recupero", "Saldo di partenza"]
+ESITI_ERRORE = ["Risolto da me", "Risolto dal tecnico Konica", "Non risolto"]
+STATI_SPEDIZIONE = ["Spedito", "Arrivato", "Problema"]
+TIPI_VUOTI = ["Ritiro", "Già in ufficio (partenza)"]
+SOGLIA_VUOTI = 6                # toner vuoti in ufficio: da qui «Da fare oggi» ti avvisa
+GIORNI_SPEDIZIONE = 5           # giorni dopo i quali una spedizione non arrivata compare in «Da fare oggi»
+SOSTITUTO_TITOLO = "Istruzioni per chi mi sostituisce"      # la guida che il foglio per il sostituto stampa in fondo
 
 VOCI_ARRIVO = ["Account e posta creati", "PC configurato", "PC consegnato con verbale firmato",
                "Cellulare e SIM consegnati con verbale", "Monitor, tastiera e mouse consegnati",
@@ -197,6 +203,49 @@ SCHEMA = {
                   _c("foto", "Immagini (screenshot)", "f", max=6)],
         "titolo_voce": ["titolo"], "sotto_voce": [],
         "colonne": ["titolo", "testo"], "ordina": [("titolo", "asc")], "filtri": [], "persone": False},
+    "errore": {
+        "titolo": "Libretto errori delle stampanti", "una": "errore", "icona": "📖",
+        "campi": [_c("codice", "Codice errore (per esempio C2557)", "t", r=1, ab="Codice"),
+                  _c("modello", "Modello (per esempio bizhub C360i)", "t"),
+                  _c("significato", "Cosa vuol dire", "a"),
+                  _c("soluzione", "Come l'ho risolto", "a", ab="Soluzione"),
+                  _c("esito", "Com'è andata", "s", opz=ESITI_ERRORE, default="Risolto da me", ab="Esito"),
+                  _c("data", "Quando", "d", default="oggi"),
+                  _c("stampante", "Su quale stampante (nome o seriale)", "t"),
+                  _c("ticket", "Ticket (INC…)", "t"),
+                  _c("foto", "Foto", "f", max=4),
+                  _c("note", "Note", "a")],
+        "titolo_voce": ["codice", "modello"], "sotto_voce": ["esito", "data"],
+        "colonne": ["codice", "modello", "data", "esito", "soluzione"],
+        "ordina": [("codice", "asc"), ("data", "desc")], "filtri": ["esito"], "persone": False},
+    "vuoti": {
+        "titolo": "Toner vuoti da smaltire", "una": "ritiro", "icona": "♻",
+        "campi": [_c("tipo", "Che cos'è", "s", opz=TIPI_VUOTI, default="Ritiro"),
+                  _c("data", "Data", "d", r=1, default="oggi"),
+                  _c("ora", "Ora (facoltativa: senza ora vale tutta la giornata)", "o", ab="Ora"),
+                  _c("toner", "Quanti toner vuoti", "i", default="0", ab="Toner"),
+                  _c("vaschette", "Quante vaschette di recupero", "i", default="0", ab="Vaschette"),
+                  _c("chi", "Chi li ha ritirati (ditta, tecnico…)", "t", ab="Chi"),
+                  _c("note", "Note", "a")],
+        "titolo_voce": ["data", "tipo"], "sotto_voce": ["@vuoti_quanti", "chi"],
+        "colonne": ["data", "tipo", "toner", "vaschette", "chi"],
+        "ordina": [("data", "desc"), ("ora", "desc")], "filtri": ["tipo"], "persone": False},
+    "spedizione": {
+        "titolo": "Spedizioni tra sedi", "una": "spedizione", "icona": "🚚",
+        "campi": [_c("data", "Spedita il", "d", r=1, default="oggi"),
+                  _c("da", "Da (sede)", "sede"),
+                  _c("a", "A (sede)", "sede", r=1),
+                  _c("cosa", "Cosa ho spedito (toner, PC, telefoni… e quanti)", "a", r=1),
+                  _c("corriere", "Corriere", "t"),
+                  _c("tracking", "Numero di tracciamento", "t", ab="Tracking"),
+                  _c("destinatario", "Chi la riceve", "t"),
+                  _c("stato", "Stato", "s", opz=STATI_SPEDIZIONE, default="Spedito"),
+                  _c("arrivo", "Arrivata il", "d"),
+                  _c("ticket", "Ticket (INC…)", "t"),
+                  _c("note", "Note", "a")],
+        "titolo_voce": ["data", "a"], "sotto_voce": ["stato", "corriere"],
+        "colonne": ["data", "da", "a", "cosa", "corriere", "tracking", "stato", "arrivo"],
+        "ordina": [("data", "desc")], "filtri": ["stato", "a"], "persone": False},
     "giro": {
         "titolo": "Giro delle stampanti", "una": "controllo", "icona": "🖨", "nascosta": True,
         "campi": [_c("stampante", "Stampante (uid)", "t", r=1),
@@ -218,7 +267,8 @@ SCHEMA = {
         "filtri": [], "persone": False},
 }
 
-COLL_ORDINE = ["trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale", "ore", "messaggio", "guida"]
+COLL_ORDINE = ["trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale", "ore", "messaggio", "guida",
+              "errore", "vuoti", "spedizione"]
 
 
 # ------------------------------------------------------------------------------------------------
@@ -653,6 +703,8 @@ def valida(coll, dati):
 # ------------------------------------------------------------------------------------------------
 def mostra(coll, k, d):
     """Valore di un campo come testo da leggere (data gg/mm/aaaa, euro 12,50 €...)."""
+    if k == "@vuoti_quanti":
+        return vuoti_quanti(d)
     c = next((x for x in SCHEMA[coll]["campi"] if x["k"] == k), None)
     v = d.get(k)
     if c is None:
@@ -705,6 +757,8 @@ def cella(coll, k, d):
 
 
 def etichetta_colonna(coll, k):
+    if k == "@vuoti_quanti":
+        return "Quanti"
     if k == "@avanzamento":
         return "Fatto"
     if k == "@problemi":
@@ -739,7 +793,142 @@ def testo_ricerca(coll, d):
 
 def corrisponde(coll, d, cerca):
     testo = testo_ricerca(coll, d)
-    return all(t in testo for t in str(cerca or "").lower().split())
+    k_codice = chiave_errore(d.get("codice")) if coll == "errore" else ""
+    for t in str(cerca or "").lower().split():
+        if t in testo:
+            continue
+        kt = chiave_errore(t)
+        if k_codice and len(kt) >= 2 and kt in k_codice:      # «c-2557» trova «C2557»
+            continue
+        return False
+    return True
+
+
+# ------------------------------------------------------------------------------------------------
+# Libretto errori, toner vuoti, spedizioni (stesse regole in registri.js)
+# ------------------------------------------------------------------------------------------------
+def chiave_errore(s):
+    """«C-2557», «c 2557» e «C2557» sono lo stesso codice: restano solo lettere maiuscole e cifre."""
+    return re.sub(r"[^0-9A-Z]", "", str(s or "").upper())
+
+
+def codici_nel_testo(testo):
+    """I codici errore scritti dentro un testo libero: 1-2 lettere e 3-5 cifre (C2557, E-102, SC 3201), senza ripetizioni."""
+    out = []
+    for m in re.finditer(r"(?:^|[^A-Za-z0-9])([A-Za-z]{1,2})[ \t\-]?([0-9]{3,5})(?![A-Za-z0-9])", str(testo or "")):
+        k = chiave_errore(m.group(1) + m.group(2))
+        if k not in out:
+            out.append(k)
+    return out
+
+
+def errori_trovati(righe, cerca):
+    """Le voci del libretto che parlano di questo codice o testo: prima quelle con lo stesso codice, poi quelle
+    in cui il codice è contenuto, poi il resto; a parità la più recente (data uguale: l'ordine dell'elenco)."""
+    chiave = chiave_errore(cerca)
+    trovate = []
+    for n, r in enumerate(righe):
+        d = r["dati"]
+        k = chiave_errore(d.get("codice"))
+        if chiave and k == chiave:
+            rango = 0
+        elif len(chiave) >= 3 and k and len(k) >= 3 and (chiave in k or k in chiave):
+            rango = 1
+        elif corrisponde("errore", d, cerca):
+            rango = 2
+        else:
+            continue
+        trovate.append((rango, d.get("data") or "", n, r))
+    trovate.sort(key=lambda x: (x[0], _inverti(x[1]), x[2]))
+    return [x[3] for x in trovate]
+
+
+def _inverti(testo):
+    """Chiave per ordinare le date dalla più recente: confronta i caratteri al contrario."""
+    return [-ord(c) for c in testo] or [1]         # senza data: in fondo
+
+
+def _int_pos(v):
+    try:
+        return max(0, int(str(v or "0").strip()))
+    except ValueError:
+        return 0
+
+
+def vuoti_quanti(d):
+    """«3 toner · 1 vaschetta» di una voce (vuoto se è tutto a zero)."""
+    t, v = _int_pos(d.get("toner")), _int_pos(d.get("vaschette"))
+    parti = []
+    if t:
+        parti.append("%d toner" % t)
+    if v:
+        parti.append("%d %s" % (v, "vaschetta" if v == 1 else "vaschette"))
+    return " · ".join(parti)
+
+
+def _tempo_vuoti(d, fine_giornata):
+    return (d.get("data") or "") + " " + (d.get("ora") or fine_giornata)
+
+
+def vuoti_conta(cambi, righe):
+    """Quanti toner e vaschette vuoti sono in ufficio. «cambi» = [{colore, data_ora «aaaa-mm-gg hh:mm»}] (ogni cambio
+    toner lascia un vuoto); «righe» = voci della lista «Toner vuoti». Una voce «Già in ufficio (partenza)» riparte da
+    quei numeri (conta l'ultima); ogni «Ritiro» toglie quanto indicato. Senza partenza si contano tutti i cambi."""
+    voci = [r["dati"] for r in righe if r["dati"].get("data")]
+    inizio, toner, vasc = "", 0, 0
+    for d in voci:
+        if d.get("tipo") != TIPI_VUOTI[1]:
+            continue
+        k = _tempo_vuoti(d, "23:59")
+        if not inizio or k > inizio:
+            inizio, toner, vasc = k, _int_pos(d.get("toner")), _int_pos(d.get("vaschette"))
+    for c in cambi or []:
+        t = str(c.get("colore") and c.get("data_ora") or "").replace("T", " ")[:16]
+        if not t or t <= inizio:
+            continue
+        if c.get("colore") == "Vaschetta":
+            vasc += 1
+        else:
+            toner += 1
+    ultimo = ""
+    for d in voci:
+        if d.get("tipo") == TIPI_VUOTI[1]:
+            continue
+        if _tempo_vuoti(d, "23:59") > inizio:
+            toner -= _int_pos(d.get("toner"))
+            vasc -= _int_pos(d.get("vaschette"))
+        if d["data"] > ultimo:
+            ultimo = d["data"]
+    return {"toner": max(0, toner), "vaschette": max(0, vasc), "ultimo_ritiro": ultimo, "da": inizio[:10]}
+
+
+def giorni_tra(da_iso, a_iso):
+    """Giorni di calendario tra due date aaaa-mm-gg (None se una non è valida)."""
+    import datetime as _dt
+    ms = [re.match(r"^(\d{4})-(\d{2})-(\d{2})", str(x or "")) for x in (da_iso, a_iso)]
+    if not all(ms):
+        return None
+    try:
+        a, b = [_dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3))) for m in ms]
+    except ValueError:
+        return None
+    if a.year < 1900 or b.year < 1900:
+        return None
+    return (b - a).days
+
+
+def spedizioni_ferme(righe, oggi, giorni=GIORNI_SPEDIZIONE):
+    """Le spedizioni ancora «Spedito» da almeno `giorni` giorni (la più vecchia per prima)."""
+    out = []
+    for r in righe:
+        d = r["dati"]
+        if d.get("stato") != "Spedito" or not d.get("data"):
+            continue
+        g = giorni_tra(d["data"], oggi)
+        if g is not None and g >= giorni:
+            out.append((d["data"], r["uid"], g, r))
+    out.sort(key=lambda x: (x[0], x[1]))
+    return [(x[3], x[2]) for x in out]
 
 
 # ------------------------------------------------------------------------------------------------
@@ -899,9 +1088,26 @@ def trasferte_riepilogo(righe):
     return "%d %s · %s km · %s" % (n, "trasferta" if n == 1 else "trasferte", km_testo(km10), euro_testo(cent))
 
 
-def riepilogo(coll, righe):
-    """Una riga di sintesi sotto l'elenco."""
+def riepilogo(coll, righe, extra=None):
+    """Una riga di sintesi sotto l'elenco. «extra» (facoltativo): {"cambi": [...]} per i toner vuoti,
+    {"oggi": "aaaa-mm-gg"} per le spedizioni."""
     n = len(righe)
+    if coll == "vuoti" and extra and "cambi" in extra:
+        c = vuoti_conta(extra["cambi"], righe)
+        t = "In ufficio da smaltire: %d %s e %d %s" % (c["toner"], "toner" if c["toner"] == 1 else "toner", c["vaschette"],
+                                                      "vaschetta" if c["vaschette"] == 1 else "vaschette")
+        return t + (" · ultimo ritiro il %s" % data_it(c["ultimo_ritiro"]) if c["ultimo_ritiro"] else "")
+    if coll == "spedizione":
+        in_viaggio = sum(1 for r in righe if r["dati"].get("stato") == "Spedito")
+        problemi = sum(1 for r in righe if r["dati"].get("stato") == "Problema")
+        t = "%d %s" % (n, "spedizione" if n == 1 else "spedizioni")
+        if in_viaggio:
+            t += " · %d in viaggio" % in_viaggio
+        if problemi:
+            t += " · %d con problemi" % problemi
+        return t
+    if coll == "errore":
+        return "%d %s nel libretto" % (n, "errore" if n == 1 else "errori")
     if coll == "trasferta":
         return trasferte_riepilogo(righe)
     if coll == "banco":
