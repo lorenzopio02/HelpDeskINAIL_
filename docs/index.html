@@ -1413,6 +1413,7 @@ function openPrinter(uid, msg, err) {
   m.innerHTML = `<div class="card full"><h3>${esc(printerName(s))}</h3>
     <div class="meta">${esc(e.nome || "")} · ${floorLabel(s.piano)}${prnRoom(s) ? " · stanza " + esc(prnRoom(s)) : ""}${s.modello ? " · " + esc(s.modello) : ""}</div>
     ${s.fuori_servizio ? `<div class="meta" style="color:var(--red);font-weight:800">FUORI SERVIZIO (stampante rotta)</div>` : ""}${s.seriale ? `<div class="meta">N. di serie: <b>${esc(s.seriale)}</b></div>` : ""}${s.ip ? `<div class="meta">IP: ${esc(s.ip)}</div>` : ""}${s.note ? `<div class="meta">Note: ${esc(s.note)}</div>` : ""}
+    <button class="btn" id="pEdit" type="button" style="margin-top:8px">✎ Modifica stampante (IP, nome, serie…)</button>
     <label>Ultimo cambio</label>
     <div>${COLORI.map(c => `<div class="meta tonL" data-c="${c[0]}"><span class="sw" style="background:${c[1]}"></span>${c[0]}: ${agoLong(dayDiff(last[c[0]]))}${last[c[0]] ? " (" + fmtDt(last[c[0]]) + ")" : ""}${(() => { const e = tonerEst(s, c[0]); return tonBar(e, c[1], true) + `<small>${esc(tonerEstTxt(e))}</small>`; })()}</div>`).join("")}</div>
     <div class="hint">Le barrette sono una <b>stima</b>, non il livello vero letto dalla stampante.</div>
@@ -1434,6 +1435,7 @@ function openPrinter(uid, msg, err) {
   m.classList.remove("hidden");
   if (msg) show($("pMsg"), msg, err);
   $("pClose").onclick = () => m.classList.add("hidden");
+  $("pEdit").onclick = () => editPrinter(uid);
   $("pMan").querySelectorAll("[data-m]").forEach(c => c.onclick = () => openManut(c.dataset.m, uid));
   $("pManNew").onclick = () => openManut(null, uid);
   $("pBol").querySelectorAll("[data-bol]").forEach(c => c.onclick = () => BOL.open(c.dataset.bol, uid));
@@ -1453,6 +1455,46 @@ function openPrinter(uid, msg, err) {
     if (!confirm("Eliminare questo cambio toner dal telefono?")) return;
     await del("toner", b.dataset.d); await loadPrn(); renderPrn(); openPrinter(uid, "Cambio toner eliminato dal telefono.");
   });
+}
+/* ---- Modifica stampante (anche dal telefono): vale l'ultima modifica, quella del PC o quella del telefono ---- */
+const ipValido = t => {
+  if (!t) return true;
+  if (/^[\d.]+$/.test(t)) { const p = t.split("."); return p.length === 4 && p.every(x => /^\d{1,3}$/.test(x) && +x <= 255); }
+  return /^[A-Za-z0-9][A-Za-z0-9.\-_:]*$/.test(t);
+};
+function editPrinter(uid) {
+  const s = stampanti.find(x => x.uid === uid); if (!s) return;
+  const e = edifici.find(x => x.uid === s.edificio_uid) || { piano_min: s.piano, piano_max: s.piano }, m = $("modal");
+  const fl = new Set(); for (let f = Math.max(e.piano_min, e.piano_max); f >= Math.min(e.piano_min, e.piano_max); f--) fl.add(f); fl.add(s.piano);
+  const modelli = [...new Set([...stampanti.map(x => x.modello), ...scortaAll.map(x => x.modello)].map(x => (x || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "it"));
+  m.innerHTML = `<div class="card full"><h3>Modifica stampante</h3>
+    <div class="hint">Le modifiche tornano sul PC con «Prepara file per il PC» (Scambio). Se la stessa stampante viene cambiata anche sul PC, vale l'ultima modifica.</div>
+    <label for="eNome">Nome o posizione *</label><input id="eNome" autocomplete="off" value="${esc(s.nome || "")}">
+    <label for="ePiano">Piano</label><select id="ePiano">${[...fl].sort((a, b) => b - a).map(f => `<option value="${f}" ${f === s.piano ? "selected" : ""}>${floorLabel(f)}</option>`).join("")}</select>
+    <label for="eMod">Modello</label><input id="eMod" list="eModList" autocomplete="off" value="${esc(s.modello || "")}"><datalist id="eModList">${modelli.map(x => `<option value="${esc(x)}">`).join("")}</datalist>
+    <label for="eIp">Indirizzo IP</label><input id="eIp" inputmode="decimal" autocomplete="off" autocapitalize="off" placeholder="Esempio: 10.20.30.40" value="${esc(s.ip || "")}">
+    <label for="eSer">Numero di serie</label><input id="eSer" autocomplete="off" autocapitalize="characters" value="${esc(s.seriale || "")}">
+    <label for="eNote">Note</label><input id="eNote" autocomplete="off" value="${esc(s.note || "")}">
+    <label class="chk"><input type="checkbox" id="eOff" ${s.fuori_servizio ? "checked" : ""}> Fuori servizio (stampante rotta)</label>
+    <button class="btn green" id="eSave" type="button">Salva</button>
+    <button class="btn" id="eClose" type="button">Annulla</button><div id="eMsg"></div></div>`;
+  m.classList.remove("hidden");
+  $("eClose").onclick = () => openPrinter(uid);
+  $("eSave").onclick = async () => {
+    const nome = $("eNome").value.trim(), ip = $("eIp").value.replace(/\s+/g, ""), ser = $("eSer").value.trim().replace(/\s+/g, " ").toUpperCase().slice(0, 40);
+    if (!nome) return show($("eMsg"), "Scrivi il nome o la posizione della stampante (esempio: Stanza 115).", true);
+    if (!ipValido(ip)) return show($("eMsg"), "L'indirizzo IP non sembra giusto: controlla i numeri (esempio 10.20.30.40).", true);
+    const altroIp = ip && stampanti.find(x => x.uid !== uid && (x.ip || "").trim() === ip);
+    if (altroIp) return show($("eMsg"), `Questo IP è già scritto sulla stampante «${printerName(altroIp)}» (${floorLabel(altroIp.piano)}). Controlla di non averlo scritto due volte.`, true);
+    const altroSer = ser && stampanti.find(x => x.uid !== uid && (x.seriale || "").trim().toUpperCase() === ser);
+    if (altroSer) return show($("eMsg"), `Questo numero di serie è già sulla stampante «${printerName(altroSer)}» (${floorLabel(altroSer.piano)}).`, true);
+    const piano = toInt($("ePiano").value);
+    let ordine = s.ordine || 0;
+    if (piano !== s.piano) ordine = Math.max(0, ...stampanti.filter(x => x.edificio_uid === s.edificio_uid && x.piano === piano).map(x => x.ordine || 0)) + 1;   /* cambia piano: va in fondo al nuovo piano, come sul PC */
+    await put("stampanti", { ...s, nome, piano, ordine, modello: $("eMod").value.trim(), ip, seriale: ser, note: $("eNote").value.trim(), fuori_servizio: $("eOff").checked ? 1 : 0, modificato: nowIso(), mio: 1 });
+    await loadPrn(); renderPrn();
+    openPrinter(uid, "Stampante salvata sul telefono.\nPer portare la modifica sul PC: Scambio › Prepara file per il PC.");
+  };
 }
 function tonRows() {
   const ed = $("tEd").value, pr = $("tPr").value, col = $("tCol").value, dal = $("tDal").value, al = $("tAl").value;
@@ -1705,13 +1747,14 @@ async function renderEx() {
   renderSync();
   const last = await getMeta("lastSent"), all = await getAll("interventi"), ton = await getAll("toner"), man = await getAll("manut");
   const n = all.filter(i => isNew(i, last)).length, nt = ton.filter(t => isNewT(t, last)).length, nm = man.filter(m => isNewM(m, last)).length, nv = await VER.countNew(last);
-  const nr = window.ROOMS ? await ROOMS.countNew(last) : 0, nb = window.BOL ? BOL.exportCount("new", last) : 0, nl = window.REG ? await REG.conta(last) : 0;
-  $("exInfo").textContent = (last ? `Ultimo invio: ${fmtDt(last.replace("T", " ").slice(0, 16))} (ora locale può differire di 1-2 ore). ` : `Non hai ancora creato nessun file. `) + `Interventi da inviare: ${n}. Cambi toner da inviare: ${nt}. Interventi del tecnico da inviare: ${nm}. Verbali da inviare: ${nv}.` + (nb ? ` Bolle toner da inviare: ${nb}.` : "") + (nr ? ` Stanze, postazioni e foto di stanze da inviare: ${nr}.` : "") + (nl ? ` Liste di «Altro» da inviare: ${nl}.` : "");
+  const nr = window.ROOMS ? await ROOMS.countNew(last) : 0, nb = window.BOL ? BOL.exportCount("new", last) : 0, nl = window.REG ? await REG.conta(last) : 0, nst = stampanti.filter(stNuova(last)).length;
+  $("exInfo").textContent = (last ? `Ultimo invio: ${fmtDt(last.replace("T", " ").slice(0, 16))} (ora locale può differire di 1-2 ore). ` : `Non hai ancora creato nessun file. `) + `Interventi da inviare: ${n}. Cambi toner da inviare: ${nt}. Interventi del tecnico da inviare: ${nm}. Verbali da inviare: ${nv}.` + (nb ? ` Bolle toner da inviare: ${nb}.` : "") + (nst ? ` Stampanti cambiate da inviare: ${nst}.` : "") + (nr ? ` Stanze, postazioni e foto di stanze da inviare: ${nr}.` : "") + (nl ? ` Liste di «Altro» da inviare: ${nl}.` : "");
   if (navigator.storage && navigator.storage.estimate) {
     const e = await navigator.storage.estimate(), p = navigator.storage.persisted ? await navigator.storage.persisted() : false;
     $("storInfo").textContent = `Spazio usato dall'app: ${((e.usage || 0) / 1048576).toFixed(1)} MB. Archivio protetto: ${p ? "sì" : "non garantito"}.`;
   }
 }
+const stNuova = last => s => !!s.mio && !!s.modificato && (!last || s.modificato > last);      /* stampante cambiata sul telefono e non ancora inviata */
 const cfgNuova = (c, mode, last, pcMod) => !!c.modificato && (mode === "all" || (c.modificato > (last || "") && c.modificato !== pcMod));
 async function buildExport(mode) {
   const last = await getMeta("lastSent"), all = await getAll("interventi"), ton = await getAll("toner"), man = await getAll("manut");
@@ -1731,19 +1774,19 @@ async function buildExport(mode) {
     verbali: await VER.exportItems(mode, last),
     ...(window.ROOMS ? await ROOMS.exportItems(mode, last) : {}),
     registri: window.REG ? await REG.esporta(mode, last) : [],
-    edifici: mode === "all" ? edifici : [], stampanti: mode === "all" ? stampanti : [],
+    edifici: mode === "all" ? edifici : [], stampanti: mode === "all" ? stampanti : stampanti.filter(stNuova(last)),
     ...(cfgNuova(LINKCFG, mode, last, RAPPC.link) ? { link_rapidi: LINKCFG } : {}), ...(cfgNuova(FRASICFG, mode, last, RAPPC.frasi) ? { frasi_pronte: FRASICFG } : {}),
     ...(mode === "all" && scortaAll.length ? { scorta: scortaAll.map(r => ({ modello: r.modello, colore: r.colore, quantita: r.quantita, soglia: r.soglia })), scorta_aggiornata: scortaAgg } : {})
   };
 }
 $("btnExport").onclick = async () => {
   const mode = $("exMode").value, data = await buildExport(mode);
-  if (!data.interventi.length && !data.utenti.length && !data.toner.length && !(data.bolle || []).length && !data.manutenzioni.length && !data.verbali.length && !(data.stanze || []).length && !(data.stanze_foto || []).length && !(data.piante || []).length && !(data.postazioni || []).length && !(data.registri || []).length && !data.link_rapidi && !data.frasi_pronte) return show($("exMsg"), "Non c'è niente di nuovo da inviare.", true);
+  if (!data.interventi.length && !data.utenti.length && !data.toner.length && !(data.bolle || []).length && !(data.stampanti || []).length && !data.manutenzioni.length && !data.verbali.length && !(data.stanze || []).length && !(data.stanze_foto || []).length && !(data.piante || []).length && !(data.postazioni || []).length && !(data.registri || []).length && !data.link_rapidi && !data.frasi_pronte) return show($("exMsg"), "Non c'è niente di nuovo da inviare.", true);
   const name = `dati_telefono_${localInput().replace(/[-:T]/g, "").slice(0, 12)}.json`;
   let payload = data, protetto = false;
   if (window.SEC) { try { payload = await SEC.proteggi(data); protetto = payload !== data; } catch (e) { return show($("exMsg"), "Non sono riuscito a proteggere il file: " + e.message, true); } }
   const file = new File([JSON.stringify(payload)], name, { type: "application/json" });
-  const done = async () => { if (mode === "new") await setMeta("lastSent", data.creato); await setMeta("lastExport", data.creato); show($("exMsg"), (protetto ? "🔒 File PROTETTO con la password dei file.\n" : "") + `File creato: ${data.interventi.length} interventi, ${data.toner.length} cambi toner, ${data.manutenzioni.length} interventi del tecnico, ${data.verbali.length} verbali, ${data.utenti.length} utenti.` + ((data.stanze || []).length + (data.postazioni || []).length + (data.piante || []).length + (data.stanze_foto || []).length ? `\nStanze: ${(data.stanze || []).length}, postazioni: ${(data.postazioni || []).length}, foto di stanze: ${(data.stanze_foto || []).filter(f => f.data).length}, piante: ${(data.piante || []).length}.` : "") + ((data.registri || []).length ? `\nListe di «Altro»: ${data.registri.length} voci.` : "") + `\nNel PC: File › Importa dati dal telefono.`); renderEx(); };
+  const done = async () => { if (mode === "new") await setMeta("lastSent", data.creato); await setMeta("lastExport", data.creato); show($("exMsg"), (protetto ? "🔒 File PROTETTO con la password dei file.\n" : "") + `File creato: ${data.interventi.length} interventi, ${data.toner.length} cambi toner, ${data.manutenzioni.length} interventi del tecnico, ${data.verbali.length} verbali, ${data.utenti.length} utenti.` + ((data.stanze || []).length + (data.postazioni || []).length + (data.piante || []).length + (data.stanze_foto || []).length ? `\nStanze: ${(data.stanze || []).length}, postazioni: ${(data.postazioni || []).length}, foto di stanze: ${(data.stanze_foto || []).filter(f => f.data).length}, piante: ${(data.piante || []).length}.` : "") + ((data.registri || []).length ? `\nListe di «Altro»: ${data.registri.length} voci.` : "") + (data.stampanti.length ? `\nStampanti ${mode === "new" ? "cambiate" : "(tutte)"}: ${data.stampanti.length}.` : "") + `\nNel PC: File › Importa dati dal telefono.`); renderEx(); };
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Dati Help Desk" }); return done(); }
   } catch (e) { if (e && e.name === "AbortError") return show($("exMsg"), "Invio annullato: niente è stato segnato come inviato.", true); }
@@ -1875,7 +1918,9 @@ async function mergeFile(file, restore) {
   for (const s of data.stampanti || []) {
     if (!s.uid || !s.edificio_uid || uni[String(s.uid)] || elim[String(s.uid)]) continue;
     const cur = await getKey("stampanti", s.uid); if (cur && !fromPc) continue;
-    await put("stampanti", { uid: String(s.uid), edificio_uid: String(s.edificio_uid), piano: toInt(s.piano), nome: String(s.nome || ""), modello: String(s.modello || ""), ip: String(s.ip || ""), note: String(s.note || ""), seriale: "seriale" in s ? String(s.seriale || "") : (cur ? cur.seriale || "" : ""), fuori_servizio: "fuori_servizio" in s ? (s.fuori_servizio ? 1 : 0) : (cur ? cur.fuori_servizio || 0 : 0), stanza_uid: "stanza_uid" in s ? String(s.stanza_uid || "") : (cur ? cur.stanza_uid || "" : ""), ordine: "ordine" in s ? toInt(s.ordine) : (cur ? cur.ordine || 0 : 0) });
+    const pcMod = String(s.modificato || "");
+    if (cur && cur.mio && (cur.modificato || "") > pcMod) continue;      /* l'ho cambiata io sul telefono dopo il PC: tengo la mia modifica (vale l'ultima) */
+    await put("stampanti", { uid: String(s.uid), edificio_uid: String(s.edificio_uid), piano: toInt(s.piano), nome: String(s.nome || ""), modello: String(s.modello || ""), ip: String(s.ip || ""), note: String(s.note || ""), seriale: "seriale" in s ? String(s.seriale || "") : (cur ? cur.seriale || "" : ""), fuori_servizio: "fuori_servizio" in s ? (s.fuori_servizio ? 1 : 0) : (cur ? cur.fuori_servizio || 0 : 0), stanza_uid: "stanza_uid" in s ? String(s.stanza_uid || "") : (cur ? cur.stanza_uid || "" : ""), ordine: "ordine" in s ? toInt(s.ordine) : (cur ? cur.ordine || 0 : 0), modificato: pcMod, ...(!fromPc && s.mio ? { mio: 1 } : {}) });
     if (!cur) ns++;
   }
   for (const t of data.toner || []) {
@@ -1932,6 +1977,7 @@ async function mergeFile(file, restore) {
   if (Array.isArray(data.scorta)) msg += `\nScorta toner: ${nsc} voci aggiornate`;
   if (ne || ns) msg += `\nEdifici nuovi: ${ne}, stampanti nuove: ${ns}`;
   if (nel) msg += `\nStampanti tolte (eliminate sul PC): ${nel}`;
+  if (fromPc && !restore) { const q = new Date(data.creato || ""); msg += `\nFile del PC creato il ${isNaN(q) ? "?" : q.toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })} · stampanti nel file: ${(data.stampanti || []).length} · sul telefono adesso: ${(await getAll("stampanti")).length}`; }
   if (sediAgg.length || sediTolte.length) {
     const usate = sediTolte.filter(x => users.some(u => (u.sede || "").toLowerCase() === x.toLowerCase()));
     msg += `\nSedi aggiornate dal PC${sediAgg.length ? ": nuove " + sediAgg.join(", ") : ""}${sediTolte.length ? (sediAgg.length ? "; " : ": ") + "tolte " + sediTolte.join(", ") : ""}.` + (usate.length ? `\nAttenzione: sul telefono ${usate.join(", ")} è ancora scritta su qualche persona: puoi cambiarla dalla scheda utente.` : "");

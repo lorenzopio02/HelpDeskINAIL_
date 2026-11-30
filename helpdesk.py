@@ -1508,7 +1508,8 @@ CREATE TABLE IF NOT EXISTS stampanti (
     note        TEXT NOT NULL DEFAULT '',
     seriale     TEXT NOT NULL DEFAULT '',
     fuori_servizio INTEGER NOT NULL DEFAULT 0,
-    ordine      INTEGER NOT NULL DEFAULT 0
+    ordine      INTEGER NOT NULL DEFAULT 0,
+    modificato  TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS stampanti_eliminate (
     uid    TEXT PRIMARY KEY,
@@ -1727,6 +1728,8 @@ class Database:
             self.conn.execute("ALTER TABLE stampanti ADD COLUMN stanza_uid TEXT NOT NULL DEFAULT ''")
         if "ordine" not in self._columns("stampanti"):         # posto della stampante sul piano (si trascina)
             self.conn.execute("ALTER TABLE stampanti ADD COLUMN ordine INTEGER NOT NULL DEFAULT 0")
+        if "modificato" not in self._columns("stampanti"):     # quando è stata cambiata (PC o telefono): vince l'ultima
+            self.conn.execute("ALTER TABLE stampanti ADD COLUMN modificato TEXT NOT NULL DEFAULT ''")
         if "contatore" not in self._columns("toner"):
             self.conn.execute("ALTER TABLE toner ADD COLUMN contatore INTEGER NOT NULL DEFAULT 0")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_stampanti_uid ON stampanti(uid)")
@@ -2693,13 +2696,14 @@ class Database:
                                   (n, sid, edificio_id, piano))
 
     def update_stampante(self, sid, piano, nome, modello, ip, note, seriale=None,
-                         fuori_servizio=None, stanza_uid=None):
-        """Numero di serie, stato "fuori servizio" e stanza, se non li passi, restano quelli che c'erano."""
+                         fuori_servizio=None, stanza_uid=None, modificato=None):
+        """Numero di serie, stato "fuori servizio" e stanza, se non li passi, restano quelli che c'erano.
+        «modificato» è il momento della modifica: se non lo passi è adesso (dal telefono arriva la sua ora)."""
         with self.conn:
             vecchia = self.conn.execute("SELECT edificio_id, piano FROM stampanti WHERE id=?", (sid,)).fetchone()
             self.conn.execute(
-                "UPDATE stampanti SET piano=?, nome=?, modello=?, ip=?, note=? WHERE id=?",
-                (piano, nome, modello, ip, note, sid))
+                "UPDATE stampanti SET piano=?, nome=?, modello=?, ip=?, note=?, modificato=? WHERE id=?",
+                (piano, nome, modello, ip, note, modificato or now_utc_iso(), sid))
             if vecchia and vecchia["piano"] != piano:        # cambia piano: va in fondo al nuovo piano
                 self.conn.execute("UPDATE stampanti SET ordine=? WHERE id=?",
                                   (self._prossimo_ordine(vecchia["edificio_id"], piano), sid))
@@ -3905,6 +3909,44 @@ def import_phone_manutenzioni(db, items, res):
             res["manut_nuove"] += 1
 
 
+def import_phone_stampanti(db, items, res):
+    """Stampanti cambiate sul telefono (IP, nome, modello, numero di serie, note, fuori servizio, piano).
+    Le stampanti le decide il PC: una che qui non c'è (o è stata tolta) NON viene creata dal telefono.
+    Vince la modifica più recente: se il PC ha una modifica uguale o più nuova, il telefono non cambia nulla."""
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        uid = _clean(it.get("uid"))
+        mod = _clean(it.get("modificato"))
+        if not uid or not mod:                         # senza data = mai toccata sul telefono
+            continue
+        row = db.conn.execute(
+            "SELECT s.id, s.piano, s.nome, s.modello, s.ip, s.note, s.seriale, s.fuori_servizio, s.modificato, "
+            "e.piano_min, e.piano_max FROM stampanti s JOIN edifici e ON e.id = s.edificio_id "
+            "WHERE s.uid = ?", (uid,)).fetchone()
+        if row is None:
+            res["stampanti_tel_assenti"] += 1
+            continue
+        if not mod > (row["modificato"] or ""):
+            res["stampanti_tel_gia_presenti"] += 1
+            continue
+        try:
+            piano = int(it.get("piano"))
+        except (TypeError, ValueError):
+            piano = row["piano"]
+        if not (min(row["piano_min"], row["piano_max"]) <= piano <= max(row["piano_min"], row["piano_max"])):
+            piano = row["piano"]
+        nome = _clean(it.get("nome"))[:120] or row["nome"]      # il nome non si lascia vuoto
+        modello = _clean(it.get("modello"))[:120]
+        ip = re.sub(r"\s+", "", _clean(it.get("ip")))[:64]
+        note = _clean(it.get("note"))[:2000]
+        seriale = it.get("seriale") if "seriale" in it else row["seriale"]
+        fuori = bool(it.get("fuori_servizio")) if "fuori_servizio" in it else bool(row["fuori_servizio"])
+        db.update_stampante(row["id"], piano, nome, modello, ip, note, seriale=seriale,
+                            fuori_servizio=fuori, modificato=mod)
+        res["stampanti_tel_aggiornate"] += 1
+
+
 def import_phone_data(db, data):
     """Unisce nel database i dati ricevuti dal telefono (o da un backup del telefono).
     Utenti: vince la modifica più recente. Interventi: quelli già presenti non si duplicano
@@ -3922,7 +3964,8 @@ def import_phone_data(db, data):
            "verbali_saltati": 0, "verbali_foto": 0, "stanze_nuove": 0, "stanze_aggiornate": 0,
            "stanze_gia_presenti": 0, "stanze_saltate": 0, "piante": 0, "stanze_foto": 0,
            "postazioni": 0, "postazioni_saltate": 0, "bolle_nuove": 0, "bolle_aggiornate": 0,
-           "bolle_gia_presenti": 0, "bolle_saltate": 0, "bolle_foto": 0}
+           "bolle_gia_presenti": 0, "bolle_saltate": 0, "bolle_foto": 0,
+           "stampanti_tel_aggiornate": 0, "stampanti_tel_gia_presenti": 0, "stampanti_tel_assenti": 0}
 
     for u in data.get("utenti") or []:
         nome = normalize_name(_clean(u.get("nome")))
@@ -3991,6 +4034,7 @@ def import_phone_data(db, data):
 
     if data.get("tipo") != "helpdesk-telefono":
         return res
+    import_phone_stampanti(db, data.get("stampanti"), res)       # prima dei cambi toner: le schede devono già esserci
     import_phone_toner(db, data.get("toner") or [], res)
     import_phone_bolle(db, data.get("bolle") or [], res)
     import_phone_manutenzioni(db, data.get("manutenzioni") or [], res)
@@ -4956,10 +5000,10 @@ def build_phone_export(db, with_photos=False, settings=None):
     edifici = [{k: r[k] for k in ("uid", "nome", "sede", "piano_min", "piano_max")}
                for r in db.conn.execute("SELECT * FROM edifici ORDER BY id").fetchall()]
     stampanti = [{k: r[k] for k in ("uid", "edificio_uid", "piano", "nome", "modello", "ip", "note",
-                                    "seriale", "fuori_servizio", "stanza_uid", "ordine")}
+                                    "seriale", "fuori_servizio", "stanza_uid", "ordine", "modificato")}
                  for r in db.conn.execute(
                      "SELECT s.uid, e.uid AS edificio_uid, s.piano, s.nome, s.modello, s.ip, "
-                     "s.note, s.seriale, s.fuori_servizio, s.stanza_uid, s.ordine FROM stampanti s "
+                     "s.note, s.seriale, s.fuori_servizio, s.stanza_uid, s.ordine, s.modificato FROM stampanti s "
                      "JOIN edifici e ON e.id = s.edificio_id ORDER BY s.id").fetchall()]
     toner = [{k: r[k] for k in ("uid", "stampante_uid", "colore", "data_ora", "note", "contatore")}
              for r in db.conn.execute(
@@ -16214,6 +16258,14 @@ class App(tk.Tk):
                          % (res["toner_nuovi"], res["toner_gia_presenti"]))
         if res["toner_saltati"]:
             lines.append("Cambi toner ignorati (stampante non trovata): %d" % res["toner_saltati"])
+        if res["stampanti_tel_aggiornate"] or res["stampanti_tel_assenti"]:
+            lines.append("Stampanti cambiate sul telefono (IP, nome, note…): aggiornate %d"
+                         % res["stampanti_tel_aggiornate"]
+                         + (", ignorate perché non sono più nel programma: %d" % res["stampanti_tel_assenti"]
+                            if res["stampanti_tel_assenti"] else ""))
+        if res["stampanti_tel_aggiornate"]:
+            self.refresh_buildings()
+            self.after_printers_change()
         if res["bolle_nuove"] or res["bolle_aggiornate"] or res["bolle_gia_presenti"] \
                 or res["bolle_saltate"]:
             lines.append("Bolle dei toner: nuove %d, aggiornate %d, già presenti %d (foto: %d)"

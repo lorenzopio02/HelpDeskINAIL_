@@ -10,6 +10,30 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 43, PC + telefono):
+   * MODIFICA STAMPANTE ANCHE DAL TELEFONO: nella scheda di una stampante (scheda Stampanti, tocca la stampante) c'e' il
+     pulsante "Modifica stampante": nome o posizione, piano, modello, indirizzo IP, numero di serie, note e "Fuori
+     servizio". Il telefono controlla l'IP (esempio 10.20.30.40: avvisa se e' sbagliato o se e' gia' scritto su un'altra
+     stampante) e il numero di serie (avvisa se c'e' gia' su un'altra). Cosi' puoi scrivere gli IP stando davanti a ogni
+     stampante, con il telefono in mano.
+   * LE MODIFICHE TORNANO SUL PC: telefono = Scambio > "Prepara file per il PC" (anche solo "le novita'": porta le
+     stampanti cambiate dall'ultimo invio; in Scambio c'e' scritto "Stampanti cambiate da inviare: N"); PC = File >
+     Importa dati dal telefono: il riepilogo dice "Stampanti cambiate sul telefono (IP, nome, note...): aggiornate N".
+   * SE LA STESSA STAMPANTE E' STATA CAMBIATA SIA SUL PC SIA SUL TELEFONO vale l'ULTIMA modifica (per ora esatta, non
+     per campo: se cambi l'IP sul telefono e il nome sul PC, vince quello fatto dopo e l'altro campo torna com'era).
+     Il telefono NON crea stampanti sul PC e non rimette quelle eliminate: le stampanti si aggiungono, si eliminano e si
+     trascinano sempre dal PC. La stanza collegata alla stampante si cambia solo dal PC.
+   * "RICEVI DAL PC": l'ultima riga del riepilogo ora dice quando e' stato fatto il file del PC e quante stampanti
+     conteneva ("File del PC creato il ... - stampanti nel file: 19 - sul telefono adesso: 19"). Serve a capire subito se
+     hai scelto il file giusto e se le stampanti sono arrivate.
+   * NON PROVATO CON LE COSE VERE: il telefono e' provato con un browser vero e dati inventati (modulo, controlli, file
+     per il PC, scontro PC/telefono); il PC con una finestra simulata e la stessa funzione di importazione. Non ho un
+     iPhone: controlla una volta, con una stampante, che il giro telefono -> PC -> telefono torni.
+   * PER AGGIORNARE: PC = metti i file nel repository GitHub e scarica il nuovo .exe dalla scheda Actions; telefono =
+     metti la cartella "docs" nel repository (versione "helpdesk-v43": alla prima apertura con la rete l'app si aggiorna
+     da sola; se vedi ancora la versione vecchia chiudi e riapri l'app una seconda volta). Il database del PC
+     riceve da solo la colonna nuova alla prima apertura, senza perdere niente.
+
  - NOVITA' (versione 42, PC + telefono):
    * STAMPANTI NUOVE DI VIA DELLE PORTE NUOVE 61 (PC + telefono): al primo avvio del nuovo programma sul PC compare una
      domanda: "Ho l'elenco nuovo delle stampanti: 19 bizhub C251i, divise per piano". Se rispondi SI':
