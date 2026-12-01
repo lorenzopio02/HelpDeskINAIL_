@@ -11420,7 +11420,7 @@ class App(tk.Tk):
             st.add_separator()
             st.add_command(label="Cerca tutto…  (Ctrl+K)", command=self.open_cerca)
             st.add_command(label="Da fare oggi…", command=self.open_oggi)
-            st.add_command(label="Cartellini delle stampanti (QR)…", command=self.open_cartellini)
+            st.add_command(label="Cartellini ed etichette delle stampanti (QR)…", command=self.open_cartellini)
             st.add_command(label="Foglio per chi mi sostituisce…", command=self.open_sostituto)
             st.add_command(label="Giro delle stampanti (dal telefono)…", command=self.open_giro)
             st.add_command(label="Trova sulla pianta…", command=self.open_trova)

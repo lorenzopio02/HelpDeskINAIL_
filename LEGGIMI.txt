@@ -10,6 +10,55 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 48, PC + telefono): DUE QR PER OGNI STAMPANTE, DA STAMPARE UNA VOLTA SOLA.
+   PERCHE': prima il cartellino riportava l'elenco dei toner, quindi ogni volta che arrivava un toner il foglio era vecchio e
+   andava ristampato. Ora sul foglio non ci sono piu' i toner: i toner si vedono nell'app, sempre aggiornati.
+   Cosa c'e' adesso, per ogni stampante:
+   1) CARTELLINO PER LA SCRIVANIA ("Toner arrivato"). Lo tieni sulla scrivania, vicino ai toner di quella stampante. Quando
+      arriva un toner inquadri questo QR: si apre "Toner arrivato" con edificio, piano e stampante GIA' scelti. Inquadri (o scrivi)
+      il codice della bolla, scegli il colore, tocchi "Registra il toner arrivato". Il modulo resta pronto per il toner
+      successivo della stessa stampante (di solito ne arrivano piu' colori insieme).
+   2) ETICHETTA DA ATTACCARE SULLA STAMPANTE ("Scheda stampante"). La inquadri quando sei al piano: si apre la scheda di
+      quella stampante con modello, seriale, IP, interventi e, in "Toner assegnati a questa stampante", i toner arrivati per lei
+      (colore, numero di bolla, stato). Il toner che hai montato esce dall'elenco. Se ci sono toner arrivati per quel piano ma senza
+      stampante indicata, compaiono sotto "Sullo stesso piano, senza stampante indicata".
+   I due QR collegano le due cose: il toner registrato dal cartellino della scrivania si ritrova sull'etichetta della stampante.
+   Come si usa:
+   - Creazione (PC: Strumenti > "Cartellini ed etichette delle stampanti (QR)..."; telefono: Stampanti > "Cartellini ed etichette
+     delle stampanti (QR)", scheda di una stampante, oppure Altro > Strumenti). Scegli edificio e piano, poi "Cosa vuoi stampare":
+     "Tutti e due" (consigliato: prima i fogli dei cartellini, poi i fogli delle etichette), solo i cartellini per la scrivania, oppure
+     solo le etichette da attaccare. I cartellini si fanno 4 per foglio A4 (da tagliare) o 1 per foglio; le etichette sono sempre
+     8 per foglio (2 colonne x 4 righe).
+   - Lettura (telefono): Stampanti > "Inquadra il QR di una stampante" (oppure Altro > Strumenti > "Inquadra il QR di una
+     stampante"). Funziona con tutti e due i QR e anche con il codice a barre di una bolla. In "Trova toner dalla scatola" il
+     QR della stampante ora ha il tasto "Toner arrivato per questa stampante".
+   - IMPORTANTE: i QR vanno inquadrati con la fotocamera DENTRO l'app (tasto "Inquadra il QR di una stampante"), non con la
+     fotocamera normale dell'iPhone. La fotocamera normale mostra solo il testo del codice (HDTON:... o HDPRN:...). Il QR non e'
+     un indirizzo internet apposta: se fosse un link si aprirebbe Safari, che ha i dati separati dall'app e la vedrebbe vuota.
+   - Le vecchie etichette gia' stampate (quelle con HDPRN: della versione 46 o precedenti) continuano a funzionare: aprono la
+     scheda della stampante, ora con i toner assegnati. Se non le vuoi sostituire, non devi rifare niente.
+   - Perche' il telefono riconosca la stampante deve aver ricevuto i dati dal PC (File > Esporta dati per il telefono, poi sul
+     telefono Scambio > Ricevi dal PC). Un QR di una stampante che il telefono non conosce da' un messaggio che lo spiega.
+   - "Toner assegnati": un toner e' assegnato a una stampante quando la bolla porta quella stampante, oppure il seriale scritto
+     sulla bolla e' quello della stampante. Toner montati o gia' dati via non compaiono piu'.
+   COSA E' CAMBIATO (file): PC = cartellini.py, cartellini_ui.py, helpdesk.py (solo il nome della voce di menu),
+   .github/workflows/build.yml (invariato rispetto alla v47, rimettilo comunque). Telefono = cartella "docs" (index.html,
+   bolle.js, cartellini.js, aiuto.js, sw.js; versione "helpdesk-v48").
+   PER AGGIORNARE: 1) su GitHub sostituisci cartellini.py, cartellini_ui.py, helpdesk.py, .github/workflows/build.yml e la
+   cartella "docs"; 2) aspetta che la costruzione (Actions) finisca con la spunta verde e scarica il nuovo HelpDeskINAIL.exe
+   (il PC cambia solo con il .exe nuovo); 3) sul telefono chiudi e riapri l'app due volte (se vedi ancora la versione vecchia);
+   4) apri Altro > Aiuto > "QR delle stampanti: scrivania ed etichetta" per la guida passo-passo.
+   PROVATO (con dati inventati, in un browser vero con fotocamera simulata): disegno di cartellini ed etichette uguale tra PC e
+   telefono (stessi testi e stesse posizioni; i QR dicono la stessa cosa ma non sono identici pixel per pixel); i QR si leggono
+   con un lettore esterno (OpenCV) e con il lettore dell'app; giro completo: inquadro il cartellino della scrivania > "Toner
+   arrivato" per la stampante giusta > registro due toner > inquadro l'etichetta > i toner risultano assegnati > monto un
+   toner > esce dall'elenco; QR di stampante sconosciuta, codice a barre di una bolla, stampante cambiata nel modulo.
+   NON PROVATO: iPhone vero (fotocamera, stampa AirPrint, menu Condividi), Windows con il .exe nuovo (la libreria dei PDF e'
+   stata provata solo con una simulazione, vedi versione 47), stampa su carta e taglio dei cartellini. Dopo il primo giro di
+   stampa controlla che i QR stampati si leggano dall'app (se sono troppo piccoli o stampati sbiaditi, prova "1 per foglio").
+   LIMITI: sul foglio non c'e' piu' l'elenco dei toner ne' la scritta "FUORI SERVIZIO" (cambiano nel tempo: si vedono
+   nell'app). I fogli delle stampanti fuori servizio si fanno solo se segni "Anche quelle fuori servizio".
+
  - CORREZIONE (versione 47, PC): il PDF dei "Cartellini delle stampanti (QR)" non si creava piu' e il programma scriveva "Non
    sono riuscito a creare il PDF: No module named 'reportlab.graphics.barcode.code128'". Non era colpa dei tuoi dati ne' delle
    stampanti: nel .exe mancavano alcuni pezzetti della libreria che disegna i PDF (la libreria li carica da sola, "per nome",
@@ -275,6 +324,8 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
      assegnati (dalle bolle da montare, con il numero della bolla) e un QR code. Si stampano 4 per foglio A4 (da
      tagliare) oppure 1 per foglio. Col telefono, in "Trova toner", inquadri il QR del cartellino e vedi i toner da
      montare per quella stampante, aggiornati a quel momento ("Apri per montarlo" ha gia' la stampante scelta).
+     (DALLA VERSIONE 48 questa parte e' cambiata: i toner non sono piu' scritti sul foglio e ci sono due QR per stampante,
+     vedi in alto. Il testo qui sotto descrive la versione precedente.)
      I toner elencati sul foglio sono quelli di quando lo stampi: se arrivano altri toner, rifai il cartellino o
      guarda il telefono. Perche' il telefono riconosca la stampante deve aver ricevuto i dati dal PC (File >
      Esporta dati per il telefono, poi sul telefono Scambio > Ricevi dal PC).

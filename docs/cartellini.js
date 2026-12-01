@@ -1,26 +1,33 @@
-/* cartellini.js - i cartellini delle stampanti (con il QR) fatti dal telefono, uguali a quelli del programma del PC.
-   Un foglietto per stampante, da mettere sulla scrivania accanto ai suoi toner: il piano in grande, la posizione (nome e note della
-   stampante), modello e seriale, i toner assegnati (dalle bolle da montare) e un QR code. Inquadrando il QR con «Trova toner» compaiono
-   i toner da montare per quella stampante. Dentro il QR c'e' «HDPRN:» + l'identificativo della stampante (lo stesso del PC).
-   Come si usa: si scelgono le stampanti, si vede l'anteprima, poi «Stampa» (stampa dell'iPhone) oppure «Crea il PDF» (da mandare dove si vuole).
+/* cartellini.js - cartellini ed etichette delle stampanti (con il QR) fatti dal telefono, uguali a quelli del programma del PC.
+   Per ogni stampante ci sono DUE cose, da stampare una volta sola (su carta c'e' solo cio' che non cambia: i toner si vedono nell'app):
+   - il CARTELLINO PER LA SCRIVANIA, da tenere accanto ai toner di quella stampante: piano grande, posizione, modello e seriale e un QR
+     «TONER ARRIVATO». Quando arriva un toner lo si inquadra dall'app (Stampanti › Inquadra QR) e si apre gia' «Toner arrivato» per quella
+     stampante. Dentro il QR c'e' «HDTON:» + l'identificativo della stampante (lo stesso del PC).
+   - l'ETICHETTA PER LA STAMPANTE, da attaccare sulla macchina: QR «SCHEDA STAMPANTE» («HDPRN:» + identificativo). Inquadrandolo si apre la
+     scheda della stampante (seriale, IP, interventi, storico toner) con i toner assegnati a quella stampante in quel momento.
+   Come si usa: si scelgono le stampanti e cosa stampare (tutti e due, solo cartellini, solo etichette), si vede l'anteprima, poi «Stampa»
+   (stampa dell'iPhone) oppure «Crea il PDF» (da mandare dove si vuole). Cartellini: 4 per foglio A4 (o 1); etichette: 8 per foglio A4.
    Il disegno segue riga per riga cartellini.py del PC: stesse misure (in punti, un quarto di A4 = 105 mm), stessi colori, stessi testi.
    Il QR lo disegna qrgen.js. Il PDF e' scritto a mano qui dentro (una immagine per foglio): niente librerie, niente rete.
-   Le parti che non toccano lo schermo (contenuto, ordina, disegna, creaPdf) si provano da sole. */
+   Le parti che non toccano lo schermo (contenuto, ordina, impagina, disegna, creaPdf) si provano da sole. */
 (function () {
   "use strict";
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const T = x => (x == null ? "" : String(x));
 
-  const PREFISSO_QR = "HDPRN:";
-  const COLORI_DEF = [["Nero", "#1c1c1c"], ["Azzurro", "#1fa3dc"], ["Magenta", "#d6247f"], ["Giallo", "#f2c500"], ["Vaschetta", "#8a96a3"]];
+  const PREFISSO_QR = "HDPRN:";            /* scheda della stampante (etichetta attaccata sulla stampante) */
+  const PREFISSO_QR_TONER = "HDTON:";      /* toner arrivato (cartellino sulla scrivania) */
+  const COSA = ["tutti", "scrivania", "stampante"];
+  const PER_ETICHETTE = 8;                 /* etichette per la stampante: 2 colonne x 4 righe (105 x 74 mm) */
   const A4 = { w: 595.28, h: 841.89 };   /* punti (1/72 di pollice), come il PDF del PC */
   const FONT = 'Helvetica, Arial, "Liberation Sans", sans-serif';
   const norm = x => T(x).toUpperCase().replace(/[^A-Z0-9]/g, "");
   const isFuori = s => !!(s && s.fuori_servizio) && String(s.fuori_servizio) !== "0";
 
-  /* ---------------- cosa scrivere sul cartellino ---------------- */
+  /* ---------------- cosa scrivere sul cartellino e sull'etichetta ---------------- */
   const testoQr = st => PREFISSO_QR + T(st.uid).trim();
+  const testoQrToner = st => PREFISSO_QR_TONER + T(st.uid).trim();
   function etichettaPiano(n) {            /* come il programma scrive i piani */
     if (n === "" || n == null) return "";
     const v = Math.trunc(Number(n));
@@ -29,19 +36,10 @@
   }
   const dataIt = d => { const p = x => String(x).padStart(2, "0"); return p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear(); };
 
-  /* st = la stampante; o = { edificio, stanza, proprie, piano, oggi, colori }
-     proprie = bolle da montare indicate per questa stampante; piano = bolle da montare dello stesso piano senza stampante indicata
-     (le sceglie BOL.perStampante, la stessa regola del PC). */
+  /* st = la stampante; o = { edificio, stanza, oggi }. Solo cose che non cambiano nel tempo (i toner assegnati e lo stato si vedono
+     nell'app, sempre aggiornati: cosi' non serve ristampare quando arriva un toner). */
   function contenuto(st, o) {
     o = o || {};
-    const colori = o.colori || COLORI_DEF, proprie = o.proprie || [], piano = o.piano || [];
-    const toner = colori.map(c => {
-      const nome = c[0], mie = proprie.filter(b => b.colore === nome), numeri = [];
-      mie.forEach(b => { const n = T(b.numero).trim() || T(b.codice).trim(); if (n && !numeri.includes(n)) numeri.push(n); });
-      return { colore: nome, hex: c[1], n: mie.length, bolle: numeri };
-    });
-    const altri = {};
-    piano.forEach(b => { altri[b.colore] = (altri[b.colore] || 0) + 1; });
     const nome = T(st.nome).trim() || T(st.modello).trim() || "Stampante";
     const extra = [];
     if (T(o.stanza).trim()) extra.push("stanza " + T(o.stanza).trim());
@@ -53,11 +51,9 @@
       dettaglio: extra.join(" · "),
       modello: T(st.modello).trim(),
       seriale: T(st.seriale).trim(),
-      toner,
-      altri_piano: Object.keys(altri).sort().map(c => c + " ×" + altri[c]),
       qr: testoQr(st),
-      data: dataIt(o.oggi instanceof Date ? o.oggi : new Date()),
-      fuori_servizio: isFuori(st)
+      qr_toner: testoQrToner(st),
+      data: dataIt(o.oggi instanceof Date ? o.oggi : new Date())
     };
   }
   /* per edificio, poi dal piano piu' alto al piu' basso, poi per nome (a ogni voce: { edificio, s }) */
@@ -93,113 +89,132 @@
     }
     return out;
   }
-  /* g = contesto 2d gia' in punti (scala applicata); (x, y, w, h) = il rettangolo del cartellino; qr = QRGEN.make(...); s = pixel per punto (per allineare i quadratini del QR) */
-  function disegna(g, x, y, w, h, d, qr, s) {
-    s = s || 1;
-    const k = w / 297.6, pad = 12 * k, fondo = y + h;
-    g.save();
-    g.textBaseline = "alphabetic"; g.textAlign = "left";
-    g.strokeStyle = "#8a96a3"; g.lineWidth = 0.6; g.setLineDash([3, 3]); g.strokeRect(x, y, w, h); g.setLineDash([]);
-    /* fascia in alto: piano e edificio */
-    const fascia = 62 * k;
-    g.fillStyle = "#002D5C"; g.fillRect(x, y, w, fascia);
-    g.fillStyle = "#ffffff"; fnt(g, "bold", 34 * k); g.fillText(d.titolo_piano, x + pad, y + 38 * k);
-    righe(g, d.edificio, "normal", 11 * k, w - 2 * pad, 1).forEach(r => { fnt(g, "normal", 11 * k); g.fillText(r, x + pad, y + 55 * k); });
-    let cur = y + fascia + 24 * k;
-    /* posizione: il nome della stampante, grande */
+  /* ---- pezzi in comune (come _fascia, _testi, _qr, _bordo del PC) ---- */
+  function bordo(g, x, y, w, h) { g.strokeStyle = "#8a96a3"; g.lineWidth = 0.6; g.setLineDash([3, 3]); g.strokeRect(x, y, w, h); g.setLineDash([]); }
+  /* la fascia blu in alto: il piano (grande) e l'edificio; y = bordo alto del cartellino */
+  function fascia(g, x, y, w, pad, d, alt, sPiano, basePiano, sEd, baseEd) {
+    g.fillStyle = "#002D5C"; g.fillRect(x, y, w, alt);
+    g.fillStyle = "#ffffff"; fnt(g, "bold", sPiano); g.fillText(d.titolo_piano, x + pad, y + basePiano);
+    righe(g, d.edificio, "normal", sEd, w - 2 * pad, 1).forEach(r => { fnt(g, "normal", sEd); g.fillText(r, x + pad, y + baseEd); });
+  }
+  /* posizione (grande), dettaglio (stanza e note), modello e seriale; cur = riga di base della prima riga; -> la riga che segue */
+  function testi(g, xt, larg, cur, d, sPos, nPos, sDet, lhDet, nDet, sMod, lhMod, nMod, gap) {
     g.fillStyle = "#1c2733";
-    const size = 21 * k;
-    righe(g, d.posizione, "bold", size, w - 2 * pad, 2).forEach(r => { fnt(g, "bold", size); g.fillText(r, x + pad, cur); cur += size * 1.15; });
+    righe(g, d.posizione, "bold", sPos, larg, nPos).forEach(r => { fnt(g, "bold", sPos); g.fillText(r, xt, cur); cur += sPos * 1.15; });
     if (d.dettaglio) {
       g.fillStyle = "#3b4a5a";
-      righe(g, d.dettaglio, "normal", 12 * k, w - 2 * pad, 2).forEach(r => { fnt(g, "normal", 12 * k); g.fillText(r, x + pad, cur); cur += 14 * k; });
+      righe(g, d.dettaglio, "normal", sDet, larg, nDet).forEach(r => { fnt(g, "normal", sDet); g.fillText(r, xt, cur); cur += lhDet; });
     }
-    cur += 4 * k;
-    g.fillStyle = "#5b6b7d"; fnt(g, "normal", 9.5 * k);
+    cur += gap;
+    g.fillStyle = "#5b6b7d"; fnt(g, "normal", sMod);
     const mod = [d.modello, d.seriale ? "seriale " + d.seriale : ""].filter(Boolean).join(" · ");
-    righe(g, mod, "normal", 9.5 * k, w - 2 * pad, 2).forEach(r => { g.fillText(r, x + pad, cur); cur += 11.5 * k; });
-    if (d.fuori_servizio) {
-      g.fillStyle = "#d12233"; fnt(g, "bold", 10 * k);
-      g.fillText("FUORI SERVIZIO", x + pad, cur + 2 * k);
-      cur += 14 * k;
-    }
-    cur += 6 * k;
-    /* QR in basso a destra (con il bordo bianco di 4 quadratini, come quello del PC) */
-    const lato = Math.min(w * 0.36, 110 * k), qx = x + w - pad - lato, qFondo = fondo - pad - 10 * k, qy = qFondo - lato;
-    if (qr) {
-      const tot = qr.size + 8, m = lato / tot, sn = v => Math.round(v * s) / s;
-      g.fillStyle = "#000000";
-      for (let j = 0; j < qr.size; j++) {
-        let i = 0;
-        while (i < qr.size) {                           /* i quadratini neri di fila diventano un solo rettangolo */
-          if (!qr.get(i, j)) { i++; continue; }
-          let e = i; while (e < qr.size && qr.get(e, j)) e++;
-          const l = sn(qx + (i + 4) * m), r = sn(qx + (e + 4) * m), t = sn(qy + (j + 4) * m), b = sn(qy + (j + 5) * m);
-          g.fillRect(l, t, r - l, b - t);
-          i = e;
-        }
+    righe(g, mod, "normal", sMod, larg, nMod).forEach(r => { g.fillText(r, xt, cur); cur += lhMod; });
+    return cur;
+  }
+  /* il QR in un quadrato di lato `lato` con l'angolo in alto a sinistra (qx, qy), con il bordo bianco di 4 quadratini come quello del PC */
+  function disegnaQr(g, qr, qx, qy, lato, s) {
+    if (!qr) return;
+    const tot = qr.size + 8, m = lato / tot, sn = v => Math.round(v * s) / s;
+    g.fillStyle = "#000000";
+    for (let j = 0; j < qr.size; j++) {
+      let i = 0;
+      while (i < qr.size) {                           /* i quadratini neri di fila diventano un solo rettangolo */
+        if (!qr.get(i, j)) { i++; continue; }
+        let e = i; while (e < qr.size && qr.get(e, j)) e++;
+        const l = sn(qx + (i + 4) * m), r = sn(qx + (e + 4) * m), t = sn(qy + (j + 4) * m), b = sn(qy + (j + 5) * m);
+        g.fillRect(l, t, r - l, b - t);
+        i = e;
       }
     }
-    g.fillStyle = "#5b6b7d"; fnt(g, "normal", 7.5 * k); g.textAlign = "center";
-    g.fillText("Inquadra: Trova toner", qx + lato / 2, qFondo + 8 * k);
+  }
+  const inizio = g => { g.save(); g.textBaseline = "alphabetic"; g.textAlign = "left"; };
+
+  /* g = contesto 2d gia' in punti (scala applicata); (x, y, w, h) = il rettangolo; qr = QRGEN.make(...); s = pixel per punto (per allineare i quadratini del QR) */
+  /* il cartellino per la scrivania: piano grande, posizione, modello e seriale, in basso il QR «TONER ARRIVATO» */
+  function disegnaScrivania(g, x, y, w, h, d, qr, s) {
+    s = s || 1;
+    const k = w / 297.6, pad = 12 * k, fondo = y + h;
+    inizio(g);
+    bordo(g, x, y, w, h);
+    fascia(g, x, y, w, pad, d, 62 * k, 34 * k, 38 * k, 11 * k, 55 * k);
+    testi(g, x + pad, w - 2 * pad, y + 62 * k + 24 * k, d, 21 * k, 2, 12 * k, 14 * k, 2, 9.5 * k, 11.5 * k, 2, 4 * k);
+    /* dal basso: «Stampato il», didascalia, QR (al centro), titolo */
+    const lato = Math.min(w * 0.55, 165 * k), qx = x + (w - lato) / 2, qFondo = fondo - 36 * k, qTop = qFondo - lato;
+    disegnaQr(g, qr, qx, qTop, lato, s);
+    g.textAlign = "center";
+    g.fillStyle = "#002D5C"; fnt(g, "bold", 16 * k); g.fillText("TONER ARRIVATO", x + w / 2, qTop - 16 * k);
+    g.fillStyle = "#5b6b7d"; fnt(g, "normal", 7.5 * k);
+    g.fillText("Inquadralo con l'app Help Desk:", x + w / 2, qFondo + 10 * k);
+    g.fillText("Stampanti › Inquadra QR", x + w / 2, qFondo + 19 * k);
     g.textAlign = "left";
-    /* toner assegnati: un quadratino per colore (pieno se c'e' un toner da montare) */
-    g.fillStyle = "#1c2733"; fnt(g, "bold", 10 * k);
-    g.fillText("Toner assegnati", x + pad, cur);
-    cur += 15 * k;
-    const largTesto = w - 2 * pad - lato - 12 * k;
-    for (const t of d.toner) {
-      if (cur > fondo - pad - 16 * k) break;
-      const box = 9 * k, by = cur + 1.5 * k - box;
-      g.strokeStyle = t.hex; g.lineWidth = 1.3;
-      if (t.n) { g.fillStyle = t.hex; g.fillRect(x + pad, by, box, box); }
-      g.strokeRect(x + pad, by, box, box);
-      g.fillStyle = t.n ? "#1c2733" : "#8a96a3"; fnt(g, t.n ? "bold" : "normal", 10.5 * k);
-      g.fillText(t.colore + (t.n ? " ×" + t.n : ""), x + pad + box + 6 * k, cur);
-      if (t.bolle.length) {
-        g.fillStyle = "#5b6b7d";
-        righe(g, "bolla " + t.bolle.join(", "), "normal", 7.5 * k, largTesto - (box + 6 * k), 1).forEach(r => { fnt(g, "normal", 7.5 * k); g.fillText(r, x + pad + box + 6 * k, cur + 8.5 * k); });
-        cur += 9 * k;
-      }
-      cur += 14 * k;
-    }
-    if (d.altri_piano.length && cur < fondo - pad - 20 * k) {
-      g.fillStyle = "#5b6b7d";
-      righe(g, "Sul piano, senza stampante indicata: " + d.altri_piano.join(", "), "italic", 8 * k, largTesto, 3).forEach(r => { fnt(g, "italic", 8 * k); g.fillText(r, x + pad, cur); cur += 9.5 * k; });
-    }
-    g.fillStyle = "#8a96a3"; fnt(g, "normal", 7 * k);
-    g.fillText("Stampato il " + d.data, x + pad, fondo - 6 * k);
+    g.fillStyle = "#8a96a3"; fnt(g, "normal", 7 * k); g.fillText("Stampato il " + d.data, x + pad, fondo - 6 * k);
     g.restore();
+  }
+  /* l'etichetta da attaccare sulla stampante: fascia con piano e edificio, a sinistra il QR «SCHEDA STAMPANTE», a destra posizione, modello e seriale */
+  function disegnaEtichetta(g, x, y, w, h, d, qr, s) {
+    s = s || 1;
+    const k = w / 297.6, pad = 12 * k, fondo = y + h;
+    inizio(g);
+    bordo(g, x, y, w, h);
+    fascia(g, x, y, w, pad, d, 44 * k, 18 * k, 22 * k, 9.5 * k, 38 * k);
+    const lato = 138 * k, qx = x + pad, qTop = y + 44 * k + 10 * k;
+    disegnaQr(g, qr, qx, qTop, lato, s);
+    const xt = qx + lato + 12 * k, larg = x + w - pad - xt;
+    testi(g, xt, larg, y + 44 * k + 10 * k + 14 * k, d, 14 * k, 2, 9.5 * k, 11.5 * k, 2, 8.5 * k, 10.5 * k, 2, 3 * k);
+    g.fillStyle = "#002D5C"; fnt(g, "bold", 9 * k); g.fillText("SCHEDA STAMPANTE", xt, fondo - 44 * k);
+    g.fillStyle = "#5b6b7d";
+    righe(g, "Inquadra con l'app Help Desk (Stampanti › Inquadra QR): vedi interventi, IP e toner.", "normal", 7.5 * k, larg, 3).forEach((r, i) => { fnt(g, "normal", 7.5 * k); g.fillText(r, xt, fondo - 33 * k + i * 9 * k); });
+    g.fillStyle = "#8a96a3"; fnt(g, "normal", 7 * k); g.fillText("Stampato il " + d.data, x + pad, fondo - 6 * k);
+    g.restore();
+  }
+  /* tipo = "scrivania" (cartellino) o "stampante" (etichetta): disegna con il QR giusto */
+  function disegna(g, x, y, w, h, d, tipo, s) {
+    const et = tipo === "stampante";
+    (et ? disegnaEtichetta : disegnaScrivania)(g, x, y, w, h, d, qrDi(et ? d.qr : d.qr_toner), s);
   }
 
   /* ---------------- i fogli ---------------- */
-  const nFogli = (n, per) => !n ? 1 : per === 1 ? n : Math.ceil(n / 4);
+  /* divide in fogli A4: per = 4 o 1 cartellini della scrivania per foglio; cosa = "tutti" (prima i cartellini, poi le etichette), "scrivania" o
+     "stampante" (le etichette sono sempre 8 per foglio). -> [{ tipo, per, voci }] */
+  function impagina(elenco, per, cosa) {
+    cosa = cosa || "tutti";
+    if (per !== 1 && per !== 4) throw new Error("per deve essere 1 o 4");
+    if (!COSA.includes(cosa)) throw new Error("cosa deve essere uno fra: " + COSA.join(", "));
+    const fogli = [];
+    if (cosa === "tutti" || cosa === "scrivania") for (let i = 0; i < elenco.length; i += per) fogli.push({ tipo: "scrivania", per, voci: elenco.slice(i, i + per) });
+    if (cosa === "tutti" || cosa === "stampante") for (let i = 0; i < elenco.length; i += PER_ETICHETTE) fogli.push({ tipo: "stampante", per: PER_ETICHETTE, voci: elenco.slice(i, i + PER_ETICHETTE) });
+    return fogli;
+  }
+  const nFogli = (n, per, cosa) => n ? impagina(new Array(n).fill(0), per, cosa).length : 1;
   const qrCache = new Map();
   function qrDi(testo) {
-    if (!qrCache.has(testo)) qrCache.set(testo, window.QRGEN.make(testo));
+    if (!qrCache.has(testo)) {
+      const gen = (typeof window !== "undefined" && window.QRGEN) || (typeof require === "function" ? require("./qrgen.js") : null);   /* nel telefono window.QRGEN; nelle prove con node il file accanto */
+      qrCache.set(testo, gen.make(testo));
+    }
     return qrCache.get(testo);
   }
-  /* disegna il foglio numero idx (0, 1, ...) su un canvas; scala = pixel per punto */
-  function disegnaFoglio(cv, elenco, per, idx, scala) {
+  /* disegna un foglio (un elemento di impagina; senza foglio = l'avviso «nessuna stampante») su un canvas; scala = pixel per punto */
+  function disegnaFoglio(cv, foglio, scala) {
     cv.width = Math.round(A4.w * scala); cv.height = Math.round(A4.h * scala);
     const g = cv.getContext("2d");
     g.setTransform(scala, 0, 0, scala, 0, 0);
     g.fillStyle = "#ffffff"; g.fillRect(0, 0, A4.w, A4.h);
-    if (!elenco.length) {
+    if (!foglio || !foglio.voci.length) {
       g.fillStyle = "#000000"; g.textBaseline = "alphabetic"; fnt(g, "normal", 14);
       g.fillText("Nessuna stampante selezionata.", 60, 80);
       return;
     }
-    if (per === 1) {
-      const m = 20, d = elenco[idx];
-      if (d) disegna(g, m, m, A4.w - 2 * m, A4.h - 2 * m, d, qrDi(d.qr), scala);
-    } else {
+    const { voci, tipo, per } = foglio;
+    if (tipo === "scrivania" && per === 1) {
+      const m = 20;
+      disegna(g, m, m, A4.w - 2 * m, A4.h - 2 * m, voci[0], tipo, scala);
+    } else if (tipo === "scrivania") {
       const mw = A4.w / 2, mh = A4.h / 2;
-      for (let p = 0; p < 4; p++) {
-        const d = elenco[idx * 4 + p];
-        if (!d) break;
-        disegna(g, (p % 2) * mw, Math.floor(p / 2) * mh, mw, mh, d, qrDi(d.qr), scala);
-      }
+      voci.forEach((d, i) => disegna(g, (i % 2) * mw, Math.floor(i / 2) * mh, mw, mh, d, tipo, scala));
+    } else {
+      const mw = A4.w / 2, mh = A4.h / 4;
+      voci.forEach((d, i) => disegna(g, (i % 2) * mw, Math.floor(i / 2) * mh, mw, mh, d, tipo, scala));
     }
   }
 
@@ -216,7 +231,7 @@
     add("%PDF-1.4\n"); add(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
     inizio(1); add("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     inizio(2); add("<< /Type /Pages /Kids [" + jpegs.map((_, i) => (4 + 3 * i) + " 0 R").join(" ") + "] /Count " + n + " >>\nendobj\n");
-    inizio(3); add("<< /Title (Cartellini delle stampanti) /Author (Help Desk INAIL) /Producer (Help Desk INAIL) /CreationDate (" + data + ") >>\nendobj\n");
+    inizio(3); add("<< /Title (Cartellini ed etichette delle stampanti) /Author (Help Desk INAIL) /Producer (Help Desk INAIL) /CreationDate (" + data + ") >>\nendobj\n");
     jpegs.forEach((j, i) => {
       const pg = 4 + 3 * i, im = pg + 1, co = pg + 2, cont = "q " + A4.w + " 0 0 " + A4.h + " 0 0 cm /Im0 Do Q";
       inizio(pg); add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + A4.w + " " + A4.h + "] /Resources << /XObject << /Im0 " + im + " 0 R >> /ProcSet [/PDF /ImageC] >> /Contents " + co + " 0 R >>\nendobj\n");
@@ -234,14 +249,13 @@
     return out;
   }
 
-  const api = { isFuori, PREFISSO_QR, A4, COLORI_DEF, norm, testoQr, etichettaPiano, contenuto, ordina, righe, disegna, disegnaFoglio, nFogli, creaPdf };
+  const api = { isFuori, PREFISSO_QR, PREFISSO_QR_TONER, PER_ETICHETTE, COSA, A4, norm, testoQr, testoQrToner, etichettaPiano, contenuto, ordina, righe, disegna, disegnaScrivania, disegnaEtichetta, impagina, disegnaFoglio, nFogli, creaPdf };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
 
   /* ================= la schermata ================= */
   let ov = null, S = null, token = 0, urlsAnteprima = [];
   const MAX_ANTEPRIMA = 12;
-  const colori = () => (typeof COLORI !== "undefined" ? COLORI.map(c => [c[0], c[1]]) : COLORI_DEF);
   const nomeStampante = s => s.nome || s.modello || "Stampante";
 
   function css() {
@@ -310,12 +324,14 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
     if (ov) return ov;
     css();
     ov = document.createElement("div"); ov.id = "ctOv";
-    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="Cartellini delle stampanti">
-      <div class="top"><h2>🏷 Cartellini delle stampanti (QR)</h2><button class="btn" id="ctChiudi" type="button">Chiudi</button></div>
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="Cartellini ed etichette delle stampanti">
+      <div class="top"><h2>🏷 Cartellini ed etichette (QR)</h2><button class="btn" id="ctChiudi" type="button">Chiudi</button></div>
       <div class="sc" id="ctSc">
-        <div class="how">Un foglietto per ogni stampante, da mettere sulla scrivania accanto ai suoi toner: piano, posizione, toner assegnati e un QR che si legge con «Trova toner».</div>
+        <div class="how">Per ogni stampante crei <b>due cose, da stampare una volta sola</b>: il <b>cartellino per la scrivania</b> (da tenere accanto ai suoi toner: quando arriva un toner lo inquadri dall'app e si apre già «Toner arrivato» per quella stampante) e l'<b>etichetta da attaccare sulla stampante</b> (inquadrandola al piano vedi seriale, IP, interventi e i toner assegnati). Sulla carta non ci sono i toner, perché cambiano: l'app li mostra sempre aggiornati. Il QR si legge dall'app: Stampanti › «Inquadra il QR».</div>
         <div class="fl2"><div><label class="k" for="ctEd">Edificio</label><select id="ctEd"></select></div><div><label class="k" for="ctPi">Piano</label><select id="ctPi"></select></div></div>
-        <label class="k" for="ctPer" style="margin-top:10px">Quanti cartellini per foglio</label>
+        <label class="k" for="ctCosa" style="margin-top:10px">Cosa vuoi stampare</label>
+        <select id="ctCosa"><option value="tutti">Tutti e due (consigliato)</option><option value="scrivania">Solo i cartellini per la scrivania</option><option value="stampante">Solo le etichette da attaccare sulle stampanti</option></select>
+        <label class="k" for="ctPer" style="margin-top:10px">Cartellini per la scrivania: quanti per foglio (le etichette sono 8 per foglio)</label>
         <select id="ctPer"><option value="4">4 per foglio A4 (da tagliare)</option><option value="1">1 per foglio A4</option></select>
         <label class="chk"><input type="checkbox" id="ctFuori"> Anche quelle fuori servizio</label>
         <div class="tre"><button class="btn" id="ctTutte" type="button">Seleziona tutte</button><button class="btn" id="ctNessuna" type="button">Nessuna</button></div>
@@ -336,6 +352,7 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
     $("ctNessuna").onclick = () => { visibili().forEach(v => S.sel.delete(v.uid)); riempiLista(); aggiorna(); };
     $("ctList").onchange = e => { const c = e.target.closest("input[data-u]"); if (!c) return; c.checked ? S.sel.add(c.dataset.u) : S.sel.delete(c.dataset.u); c.closest(".row").classList.toggle("on", c.checked); aggiorna(); };
     $("ctPer").onchange = () => { S.per = +$("ctPer").value; aggiorna(); };
+    $("ctCosa").onchange = () => { S.cosa = $("ctCosa").value; $("ctPer").disabled = S.cosa === "stampante"; aggiorna(); };
     $("ctStampa").onclick = stampa;
     $("ctPdf").onclick = creaEcondividi;
     return ov;
@@ -369,9 +386,11 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
   }
 
   const elencoScelto = () => {
-    const oggi = new Date(), col = colori();
-    return scelte().map(v => contenuto(v.s, { edificio: v.edificio, stanza: v.stanza, proprie: v.proprie, piano: v.piano, oggi, colori: col }));
+    const oggi = new Date();
+    return scelte().map(v => contenuto(v.s, { edificio: v.edificio, stanza: v.stanza, oggi }));
   };
+  const fogliScelti = () => impagina(elencoScelto(), S.per, S.cosa);
+  const nomeFoglio = f => f.tipo === "stampante" ? "etichette per le stampanti" : "cartellini per la scrivania";
   function liberaAnteprima() { urlsAnteprima.forEach(u => URL.revokeObjectURL(u)); urlsAnteprima = []; }
   const aBlob = (cv, q) => new Promise(res => cv.toBlob(res, "image/jpeg", q));
   const pausa = () => new Promise(r => setTimeout(r, 0));
@@ -380,24 +399,24 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
   let timer = 0;
   function aggiorna() {
     S.pdf = null; msg("");
-    const n = scelte().length, f = nFogli(n, S.per);
-    $("ctCnt").textContent = n ? `${n} ${n === 1 ? "stampante scelta" : "stampanti scelte"} · ${f} ${f === 1 ? "foglio" : "fogli"} A4` : "Nessuna stampante scelta.";
+    const n = scelte().length, fg = n ? fogliScelti() : [], f = fg.length, sc = fg.filter(x => x.tipo === "scrivania").length, et = f - sc;
+    $("ctCnt").textContent = n ? `${n} ${n === 1 ? "stampante scelta" : "stampanti scelte"} · ${f} ${f === 1 ? "foglio" : "fogli"} A4` + (sc && et ? ` (${sc} di cartellini + ${et} di etichette)` : "") : "Nessuna stampante scelta.";
     $("ctStampa").disabled = $("ctPdf").disabled = !n;
     clearTimeout(timer); timer = setTimeout(anteprima, 120);
   }
   async function anteprima() {
     if (!S) return;
-    const mio = ++token, el = elencoScelto(), per = S.per, tot = nFogli(el.length, per), host = $("ctPrev");
-    if (!el.length) { liberaAnteprima(); host.innerHTML = `<div class="hint">Scegli almeno una stampante dall'elenco: qui compare l'anteprima dei fogli.</div>`; return; }
+    const mio = ++token, fogli = fogliScelti(), tot = fogli.length, host = $("ctPrev");
+    if (!tot) { liberaAnteprima(); host.innerHTML = `<div class="hint">Scegli almeno una stampante dall'elenco: qui compare l'anteprima dei fogli.</div>`; return; }
     const mostra = Math.min(tot, MAX_ANTEPRIMA), cv = document.createElement("canvas"), nuovi = [];
     let html = `<div class="hint"><b>Anteprima</b>: i fogli usciranno così${tot > mostra ? ` (qui vedi i primi ${mostra} fogli su ${tot}; la stampa e il PDF hanno tutti i fogli)` : ""}.</div>`;
     for (let i = 0; i < mostra; i++) {
-      disegnaFoglio(cv, el, per, i, 1.5);
+      disegnaFoglio(cv, fogli[i], 1.5);
       const b = await aBlob(cv, 0.88);
       if (mio !== token || !S) { nuovi.forEach(u => URL.revokeObjectURL(u)); return; }
       if (!b) { host.innerHTML = `<div class="hint">L'anteprima non si riesce a mostrare su questo telefono, ma la stampa e il PDF funzionano lo stesso.</div>`; nuovi.forEach(u => URL.revokeObjectURL(u)); return; }
       const u = URL.createObjectURL(b); nuovi.push(u);
-      html += `<div class="pg"><small>Foglio ${i + 1} di ${tot}</small><img alt="Anteprima del foglio ${i + 1}" src="${u}"></div>`;
+      html += `<div class="pg"><small>Foglio ${i + 1} di ${tot} · ${nomeFoglio(fogli[i])}</small><img alt="Anteprima del foglio ${i + 1}" src="${u}"></div>`;
       await pausa();
     }
     liberaAnteprima(); urlsAnteprima = nuovi;
@@ -405,11 +424,11 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
   }
 
   /* i fogli a buona qualita' (200 punti per pollice): un JPEG per foglio */
-  async function fogliPronti(el, per, stato) {
-    const tot = nFogli(el.length, per), cv = document.createElement("canvas"), out = [];
+  async function fogliPronti(fogli, stato) {
+    const tot = fogli.length, cv = document.createElement("canvas"), out = [];
     for (let i = 0; i < tot; i++) {
       if (stato) stato(`Preparo il foglio ${i + 1} di ${tot}…`);
-      disegnaFoglio(cv, el, per, i, 200 / 72);
+      disegnaFoglio(cv, fogli[i], 200 / 72);
       const b = await aBlob(cv, 0.92);
       if (!b) throw new Error("il telefono non riesce a creare l'immagine del foglio " + (i + 1));
       out.push({ blob: b, w: cv.width, h: cv.height });
@@ -421,11 +440,11 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
 
   async function stampa() {
     if (!S) return;
-    const el = elencoScelto();
-    if (!el.length) return msg("Scegli almeno una stampante dall'elenco.", true);
+    const lista = fogliScelti();
+    if (!lista.length) return msg("Scegli almeno una stampante dall'elenco.", true);
     $("ctStampa").disabled = $("ctPdf").disabled = true;
     try {
-      const fogli = await fogliPronti(el, S.per, t => msg(t));
+      const fogli = await fogliPronti(lista, t => msg(t));
       pulisciStampa();
       const host = document.createElement("div"); host.id = "ctPrint";
       const urls = fogli.map(f => URL.createObjectURL(f.blob));
@@ -453,15 +472,15 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
 
   async function creaEcondividi() {
     if (!S) return;
-    const el = elencoScelto();
-    if (!el.length) return msg("Scegli almeno una stampante dall'elenco.", true);
+    const lista = fogliScelti();
+    if (!lista.length) return msg("Scegli almeno una stampante dall'elenco.", true);
     $("ctStampa").disabled = $("ctPdf").disabled = true;
     try {
-      const fogli = await fogliPronti(el, S.per, t => msg(t));
+      const fogli = await fogliPronti(lista, t => msg(t));
       const jp = [];
       for (const f of fogli) jp.push({ dati: new Uint8Array(await f.blob.arrayBuffer()), w: f.w, h: f.h });
       const dati = creaPdf(jp, new Date());
-      const file = new File([dati], "Cartellini stampanti.pdf", { type: "application/pdf" });
+      const file = new File([dati], "Cartellini ed etichette stampanti.pdf", { type: "application/pdf" });
       S.pdf = file;
       const kb = Math.max(1, Math.round(dati.length / 1024));
       msg(`PDF pronto: ${fogli.length} ${fogli.length === 1 ? "foglio" : "fogli"}, ${kb} KB.`);
@@ -473,7 +492,7 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
   async function condividi(file) {
     try {
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: "Cartellini delle stampanti" });
+        await navigator.share({ files: [file], title: "Cartellini ed etichette delle stampanti" });
         return msg("Fatto: PDF condiviso (" + Math.max(1, Math.round(file.size / 1024)) + " KB).");
       }
     } catch (e) {
@@ -488,7 +507,7 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
     m.innerHTML = `<div class="msg">PDF pronto (${Math.max(1, Math.round(file.size / 1024))} KB): scegli cosa farne.</div>
       <div class="r2" style="margin-top:8px"><button class="btn navy" id="ctCond" type="button">📤 Condividi</button><a class="ctl" id="ctApri" href="${url}" download="${esc(file.name)}" target="_blank" rel="noopener">Apri il PDF</a></div>`;
     $("ctCond").onclick = async () => {
-      try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Cartellini delle stampanti" }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+      try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Cartellini ed etichette delle stampanti" }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
       $("ctApri").click();
     };
   }
@@ -500,8 +519,8 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
     ensureDom();
     try { if (typeof loadPrn === "function") await loadPrn(); } catch (e) { /* uso quello che c'e' sul telefono */ }
     const voci = leggiDati();
-    S = { voci, ed: "", pi: "", fuori: false, per: 4, sel: new Set(), pdf: null };
-    $("ctPer").value = "4";
+    S = { voci, ed: "", pi: "", fuori: false, per: 4, cosa: "tutti", sel: new Set(), pdf: null };
+    $("ctPer").value = "4"; $("ctPer").disabled = false; $("ctCosa").value = "tutti";
     $("ctFuori").checked = false;
     ov.classList.add("on");
     $("ctSc").scrollTop = 0;
@@ -521,5 +540,5 @@ html[data-tema="scuro"] #ctOv a.ctl{background:#1b2632;color:var(--navyt,#9ec5f5
   }
 
   window.CART = Object.assign({ apri, chiudi, _stato: () => S }, api);
-  if (window.OTH && OTH.addTool) OTH.addTool({ id: "cartellini", icona: "🏷", titolo: "Cartellini delle stampanti (QR)", sotto: "scegli le stampanti, stampa o crea il PDF", open: (host, indietro) => { if (typeof indietro === "function") indietro(); apri(); } });
+  if (window.OTH && OTH.addTool) OTH.addTool({ id: "cartellini", icona: "🏷", titolo: "Cartellini ed etichette delle stampanti (QR)", sotto: "scrivania + stampante: stampa o crea il PDF", open: (host, indietro) => { if (typeof indietro === "function") indietro(); apri(); } });
 })();

@@ -1,5 +1,6 @@
-"""La finestra del PC per i cartellini delle stampanti (Strumenti › «Cartellini delle stampanti (QR)…»; le regole stanno in cartellini.py).
-Scegli le stampanti (per edificio e piano), scegli quanti cartellini per foglio e crea il PDF da stampare e tagliare."""
+"""La finestra del PC per i cartellini delle stampanti (Strumenti › «Cartellini ed etichette delle stampanti (QR)…»; le regole stanno in cartellini.py).
+Scegli le stampanti (per edificio e piano), scegli cosa stampare (cartellini per la scrivania, etichette da attaccare sulle stampanti, o tutti e due)
+e crea il PDF da stampare e tagliare. Cartellini ed etichette si stampano UNA volta sola: i toner non sono scritti sul foglio."""
 import cartellini as CT
 
 
@@ -34,23 +35,24 @@ def install(H):
     tk, ttk, messagebox, filedialog = H.tk, H.ttk, H.messagebox, H.filedialog
     ModalDialog = H.ModalDialog
     APP_NAME = H.APP_NAME
-    COLORI = [(c[0], c[1]) for c in H.COLORI_TONER]
     TUTTI = "(Tutti)"
 
     class CartelliniDialog(ModalDialog):
-        """Un cartellino per stampante: piano grande, posizione, toner assegnati e QR code per il telefono."""
+        """Per ogni stampante: un cartellino per la scrivania (QR «toner arrivato») e un'etichetta da attaccare sulla stampante (QR «scheda»)."""
 
         def __init__(self, app):
-            super().__init__(app, "🏷  Cartellini delle stampanti (QR)")
+            super().__init__(app, "🏷  Cartellini ed etichette delle stampanti (QR)")
             self.app = app
-            self.geometry("920x600")
+            self.geometry("920x640")
             self.stampanti = dati_stampanti(app.db)
             self.bolle = app.db.bolle_all("da_montare")
             self.visibili = {}
             top = ttk.Frame(self, padding=(14, 12, 14, 2))
             top.pack(fill="x")
-            ttk.Label(top, text="Per ogni stampante crei un foglietto da mettere sulla scrivania accanto ai suoi toner: piano in grande, "
-                                "posizione, toner assegnati e un QR code. Inquadrandolo col telefono (Trova toner) vedi i toner da montare per quella stampante.",
+            ttk.Label(top, text="Per ogni stampante crei DUE cose, da stampare una volta sola: il cartellino per la scrivania (da tenere accanto ai suoi toner: "
+                                "quando arriva un toner lo inquadri dall'app e si apre già «Toner arrivato» per quella stampante) e l'etichetta da attaccare sulla "
+                                "stampante (inquadrandola al piano vedi seriale, IP, interventi e i toner assegnati). Sulla carta non ci sono i toner, perché cambiano: "
+                                "l'app li mostra sempre aggiornati. L'app si apre dal telefono: Stampanti › «Inquadra il QR».",
                       style="Hint.TLabel", wraplength=880, justify="left").pack(anchor="w")
             riga = ttk.Frame(top)
             riga.pack(fill="x", pady=(8, 0))
@@ -80,16 +82,29 @@ def install(H):
             self.tree.configure(yscrollcommand=sb.set)
             self.lbl = ttk.Label(self, style="Hint.TLabel", padding=(14, 0, 14, 4))
             self.lbl.pack(fill="x")
+            opz = ttk.Frame(self, padding=(14, 4, 14, 0))
+            opz.pack(fill="x")
+            ttk.Label(opz, text="Cosa stampare:").pack(side="left")
+            self.var_cosa = tk.StringVar(value="tutti")
+            for v, t in (("tutti", "Tutti e due (consigliato)"), ("scrivania", "Solo cartellini per la scrivania"), ("stampante", "Solo etichette per le stampanti")):
+                ttk.Radiobutton(opz, text=t, variable=self.var_cosa, value=v, command=self.aggiorna_conto).pack(side="left", padx=(10, 0))
+            opz2 = ttk.Frame(self, padding=(14, 2, 14, 0))
+            opz2.pack(fill="x")
+            ttk.Label(opz2, text="Cartellini per la scrivania:").pack(side="left")
+            self.var_pf = tk.StringVar(value="4")
+            ttk.Radiobutton(opz2, text="4 per foglio A4 (da tagliare)", variable=self.var_pf, value="4", command=self.aggiorna_conto).pack(side="left", padx=(10, 0))
+            ttk.Radiobutton(opz2, text="1 per foglio A4", variable=self.var_pf, value="1", command=self.aggiorna_conto).pack(side="left", padx=(12, 0))
+            ttk.Label(opz2, text="(le etichette per le stampanti sono sempre 8 per foglio)", style="Hint.TLabel").pack(side="left", padx=(12, 0))
+            self.lbl_fogli = ttk.Label(self, style="Hint.TLabel", padding=(14, 2, 14, 0))
+            self.lbl_fogli.pack(fill="x")
             bottom = ttk.Frame(self, padding=(14, 4, 14, 12))
             bottom.pack(fill="x")
-            self.var_pf = tk.StringVar(value="4")
-            ttk.Radiobutton(bottom, text="4 cartellini per foglio A4 (da tagliare)", variable=self.var_pf, value="4").pack(side="left")
-            ttk.Radiobutton(bottom, text="1 per foglio A4", variable=self.var_pf, value="1").pack(side="left", padx=(12, 0))
             ttk.Button(bottom, text="Chiudi", command=self.destroy).pack(side="right")
             ttk.Button(bottom, text="Crea il PDF", style="Save.TButton", command=self.crea).pack(side="right", padx=(0, 8))
             ttk.Button(bottom, text="Seleziona tutte", command=self.tutte).pack(side="right", padx=(0, 8))
             self.cb_ed.bind("<<ComboboxSelected>>", lambda e: self.cambia_edificio())
             self.cb_pi.bind("<<ComboboxSelected>>", lambda e: self.riempi())
+            self.tree.bind("<<TreeviewSelect>>", lambda e: self.aggiorna_conto())
             self.riempi()
             self.tutte()
 
@@ -118,9 +133,29 @@ def install(H):
                     CT.etichetta_piano(s["piano"]), s["nome"] or s["modello"] or "Stampante", s["modello"], riga_toner(s, self.bolle)))
             self.lbl.configure(text="%d stampanti nell'elenco. Seleziona quelle che vuoi (Ctrl o Maiusc per più di una)." % len(self.visibili)
                                if self.visibili else "Nessuna stampante con questi filtri.")
+            self.aggiorna_conto()
+
+        def aggiorna_conto(self):
+            """Quanti fogli A4 usciranno con la scelta di adesso."""
+            if not hasattr(self, "lbl_fogli"):
+                return
+            n = len([i for i in self.tree.selection() if i in self.visibili])
+            if not n:
+                self.lbl_fogli.configure(text="")
+                return
+            fogli = CT.impagina([None] * n, int(self.var_pf.get() or 4), self.var_cosa.get())
+            sc = sum(1 for f in fogli if f["tipo"] == "scrivania")
+            et = len(fogli) - sc
+            parti = []
+            if sc:
+                parti.append("%d %s di cartellini per la scrivania" % (sc, "foglio" if sc == 1 else "fogli"))
+            if et:
+                parti.append("%d %s di etichette per le stampanti" % (et, "foglio" if et == 1 else "fogli"))
+            self.lbl_fogli.configure(text="%d %s scelte: %s (A4)." % (n, "stampante" if n == 1 else "stampanti", " + ".join(parti)))
 
         def tutte(self):
             self.tree.selection_set(list(self.visibili))
+            self.aggiorna_conto()
 
         def scelte(self):
             sel = [i for i in self.tree.selection() if i in self.visibili]
@@ -132,14 +167,14 @@ def install(H):
                 messagebox.showinfo(APP_NAME, "Seleziona almeno una stampante dall'elenco.", parent=self)
                 return None
             if not percorso:
-                percorso = filedialog.asksaveasfilename(parent=self, title="Dove salvo i cartellini?", defaultextension=".pdf",
-                                                        initialfile="Cartellini stampanti.pdf", filetypes=[("PDF", "*.pdf")])
+                percorso = filedialog.asksaveasfilename(parent=self, title="Dove salvo i cartellini e le etichette?", defaultextension=".pdf",
+                                                        initialfile="Cartellini ed etichette stampanti.pdf", filetypes=[("PDF", "*.pdf")])
             if not percorso:
                 return None
             oggi = H.date.today()
-            elenco = [CT.contenuto(s, self.bolle, oggi, COLORI) for s in CT.ordina(scelte)]
+            elenco = [CT.contenuto(s, oggi) for s in CT.ordina(scelte)]
             try:
-                CT.crea_pdf(percorso, elenco, int(self.var_pf.get() or 4))
+                CT.crea_pdf(percorso, elenco, int(self.var_pf.get() or 4), self.var_cosa.get())
             except Exception as exc:
                 messagebox.showerror(APP_NAME, "Non sono riuscito a creare il PDF:\n%s" % exc, parent=self)
                 return None

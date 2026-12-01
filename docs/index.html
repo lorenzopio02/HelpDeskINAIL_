@@ -313,11 +313,12 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
  <!-- STAMPANTI -->
  <section id="p-prn" class="hidden">
   <h2>Stampanti</h2>
+  <button class="btn green" id="scanPrn" type="button">📷 Inquadra il QR di una stampante</button>
   <div class="seg" id="prnSeg"><button type="button" data-t="a" class="on">Edificio</button><button type="button" data-t="b">Cambi toner</button><button type="button" data-t="c">Tecnico</button><button type="button" data-t="d">Scorta</button><button type="button" data-t="e">Piani e stanze</button></div>
   <div id="prnA">
    <select id="bSel"></select>
    <div id="bld"></div>
-   <button class="btn navy" id="cartAll" type="button" style="margin-top:10px">🏷 Cartellini delle stampanti (QR)</button>
+   <button class="btn navy" id="cartAll" type="button" style="margin-top:10px">🏷 Cartellini ed etichette delle stampanti (QR)</button>
    <div class="hint">Tocca una stampante per registrare il cambio toner o vaschetta, vedere lo storico e gli interventi del tecnico. Tocca il nome del piano (a sinistra) per aprire la pianta e le stanze.</div>
    <div class="legend"><i class="dot red">1</i>ticket del tecnico Konica ancora aperto (il numero dice quanti)<br><i class="dot yel">!</i>scorta toner in esaurimento (sotto la soglia)<br>Sotto ogni stampante: quanto tempo fa è stato cambiato ogni colore (gg = giorni, mai = nessun cambio registrato).<br>Barretta sotto ogni colore: <b>stima</b> di quanto toner resta, calcolata dai giorni passati dall'ultimo cambio e da quanto sono durati i cambi precedenti. Non è il livello vero letto dalla stampante. Barretta a righe = non ci sono abbastanza cambi per stimare; contorno rosso = quasi finito.</div>
   </div>
@@ -1363,6 +1364,7 @@ function renderPrn() {
 document.querySelectorAll("#prnSeg button").forEach(b => b.onclick = () => { prnTab = b.dataset.t; renderPrn(); });
 $("bSel").addEventListener("change", e => { bSel = e.target.value; renderBld(); });
 $("cartAll").onclick = () => window.CART && CART.apri({ edificio_uid: bSel });
+$("scanPrn").onclick = () => { if (window.BOL) BOL.inquadra(); };
 function renderBld() {
   const sel = $("bSel");
   $("cartAll").style.display = edifici.length ? "" : "none";
@@ -1419,6 +1421,16 @@ function tonerEst(s, colore) {
 const tonerEstTxt = e => e.pct === null ? "stima non disponibile (servono almeno due cambi di questo colore, di questa stampante o di una dello stesso modello)" : `stima: circa ${e.pct}% · di solito dura ${e.life} giorni (${e.src === "stampante" ? "dai cambi di questa stampante" : "dai cambi di stampanti dello stesso modello"})`;
 const tonBar = (e, hex, big) => `<span class="${big ? "tbBig" : "tb"}${e.pct === null ? " na" : e.pct <= TON_LOW ? " lo" : ""}" data-p="${e.pct === null ? "" : e.pct}"><b style="width:${e.pct === null ? 0 : e.pct}%;background:${hex}"></b></span>`;
 function lastToner(suid) { const m = {}; tonerAll.filter(t => t.stampante_uid === suid).forEach(t => { if (!m[t.colore] || t.data_ora > m[t.colore]) m[t.colore] = t.data_ora; }); return m; }
+/* i toner assegnati a questa stampante (arrivati e ancora da montare) + quelli del suo piano senza stampante indicata + il pulsante «toner arrivato» */
+function bolBlock(s) {
+  if (!window.BOL) return "";
+  const x = BOL.perStampante(s, BOL.pending());
+  const card = b => `<div class="card" data-bol="${esc(b.uid)}"><h3><span class="sw" style="background:${colHex(b.colore)}"></span>📦 ${esc(b.colore)} da montare</h3><div class="meta">Arrivato ${fmtDt(b.data_arrivo)}${b.numero ? " · bolla " + esc(b.numero) : b.codice ? " · codice " + esc(b.codice) : ""} · tocca per montarlo qui</div></div>`;
+  let h = `<label>📦 Toner assegnati a questa stampante</label>`;
+  h += x.proprie.length ? `<div class="meta"><b>${esc(BOL.countText(x.proprie))}</b> · da montare</div>` + x.proprie.map(card).join("") : `<div class="hint">Nessun toner assegnato a questa stampante.</div>`;
+  if (x.piano.length) h += `<div class="meta" style="margin-top:8px">Sullo stesso piano, senza stampante indicata (${x.piano.length}):</div>` + x.piano.map(card).join("");
+  return h + `<button class="btn green" id="pTonArr" type="button" style="margin-top:8px">📦 Toner arrivato per questa stampante</button>`;
+}
 function openPrinter(uid, msg, err) {
   const s = stampanti.find(x => x.uid === uid); if (!s) return;
   const e = edifici.find(x => x.uid === s.edificio_uid) || {}, m = $("modal"), picked = new Set(), last = lastToner(uid);
@@ -1429,12 +1441,12 @@ function openPrinter(uid, msg, err) {
     <div class="meta">${esc(e.nome || "")} · ${floorLabel(s.piano)}${prnRoom(s) ? " · stanza " + esc(prnRoom(s)) : ""}${s.modello ? " · " + esc(s.modello) : ""}</div>
     ${s.fuori_servizio ? `<div class="meta" style="color:var(--red);font-weight:800">FUORI SERVIZIO (stampante rotta)</div>` : ""}${s.seriale ? `<div class="meta">N. di serie: <b>${esc(s.seriale)}</b></div>` : ""}${s.ip ? `<div class="meta">IP: ${esc(s.ip)}</div>` : ""}${s.note ? `<div class="meta">Note: ${esc(s.note)}</div>` : ""}
     <button class="btn" id="pEdit" type="button" style="margin-top:8px">✎ Modifica stampante (IP, nome, serie…)</button>
-    <button class="btn" id="pCart" type="button" style="margin-top:8px">🏷 Cartellino (QR) di questa stampante</button>
+    <button class="btn" id="pCart" type="button" style="margin-top:8px">🏷 Cartellino ed etichetta (QR) di questa stampante</button>
+    <div id="pBol">${bolBlock(s)}</div>
     <label>Ultimo cambio</label>
     <div>${COLORI.map(c => `<div class="meta tonL" data-c="${c[0]}"><span class="sw" style="background:${c[1]}"></span>${c[0]}: ${agoLong(dayDiff(last[c[0]]))}${last[c[0]] ? " (" + fmtDt(last[c[0]]) + ")" : ""}${(() => { const e = tonerEst(s, c[0]); return tonBar(e, c[1], true) + `<small>${esc(tonerEstTxt(e))}</small>`; })()}</div>`).join("")}</div>
     <div class="hint">Le barrette sono una <b>stima</b>, non il livello vero letto dalla stampante.</div>
     ${window.CONTA ? COLORI.map(c => { const r = CONTA.riepilogo(tonerAll.filter(t => t.stampante_uid === uid), c[0], isoDay(new Date())); return r ? `<div class="meta"><span class="sw" style="background:${c[1]}"></span><b>${c[0]}</b>: ${esc(CONTA.testo(r))}</div>` : ""; }).join("") : ""}
-    <div id="pBol">${window.BOL ? BOL.pendingAt(s.edificio_uid, s.piano).map(b => `<div class="card" data-bol="${esc(b.uid)}"><h3><span class="sw" style="background:${colHex(b.colore)}"></span>📦 ${esc(b.colore)} da montare</h3><div class="meta">Arrivato ${fmtDt(b.data_arrivo)}${b.numero ? " · bolla " + esc(b.numero) : ""} · tocca per montarlo qui</div></div>`).join("") : ""}</div>
     <label>Registra cambio toner o vaschetta</label>
     <div class="chips" id="pCols">${COLORI.map(c => `<button type="button" data-c="${c[0]}"><span class="sw" style="background:${c[1]}"></span>${c[0]}</button>`).join("")}</div>
     <label for="pDt">Data e ora</label><input id="pDt" type="datetime-local" value="${localInput()}">
@@ -1456,6 +1468,7 @@ function openPrinter(uid, msg, err) {
   $("pMan").querySelectorAll("[data-m]").forEach(c => c.onclick = () => openManut(c.dataset.m, uid));
   $("pManNew").onclick = () => openManut(null, uid);
   $("pBol").querySelectorAll("[data-bol]").forEach(c => c.onclick = () => BOL.open(c.dataset.bol, uid));
+  if ($("pTonArr")) $("pTonArr").onclick = () => BOL.openNew({ stampante_uid: uid });
   $("pCols").querySelectorAll("button").forEach(b => b.onclick = () => { const c = b.dataset.c; picked.has(c) ? picked.delete(c) : picked.add(c); b.classList.toggle("on", picked.has(c)); });
   $("pSave").onclick = async () => {
     if (!picked.size) return show($("pMsg"), "Tocca almeno un colore di toner o la vaschetta.", true);
