@@ -10,6 +10,135 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - CORREZIONE (versione 47, PC): il PDF dei "Cartellini delle stampanti (QR)" non si creava piu' e il programma scriveva "Non
+   sono riuscito a creare il PDF: No module named 'reportlab.graphics.barcode.code128'". Non era colpa dei tuoi dati ne' delle
+   stampanti: nel .exe mancavano alcuni pezzetti della libreria che disegna i PDF (la libreria li carica da sola, "per nome",
+   e il programma che costruisce il .exe non li vedeva, quindi non li metteva dentro). Sul computer di sviluppo la libreria e'
+   completa e l'errore non si vedeva: per questo e' comparso solo con il .exe vero.
+   COSA E' CAMBIATO: due file. "cartellini.py" ora elenca in modo esplicito i pezzi della libreria che servono, e
+   ".github/workflows/build.yml" dice al programma di costruzione di includere tutto il gruppo dei codici a barre.
+   PER AGGIORNARE (IMPORTANTE, serve ricostruire il .exe): carica su GitHub i due file nuovi (cartellini.py e
+   .github/workflows/build.yml, sostituendo quelli vecchi), aspetta che la costruzione (Actions) finisca con la spunta verde,
+   scarica il nuovo HelpDeskINAIL.exe e usa quello. Se tieni il vecchio .exe, l'errore resta uguale.
+   Telefono: nessuna modifica (resta "helpdesk-v46").
+   PROVATO: in questa sessione ho simulato il .exe (analisi degli "import" come fa il programma di costruzione + blocco dei
+   moduli non trovati): con i file vecchi compariva lo stesso identico errore, con i file nuovi il PDF si crea (4 per foglio e
+   1 per foglio). Controllato anche l'uso normale della libreria nel resto del programma (testi, tabelle, immagini dei PDF di
+   schede, registri e sostituto, con una prova generica): nessun altro pezzo risulta mancante.
+   NON PROVATO SUL .EXE VERO: non ho Windows ne' il programma di costruzione, quindi la prova definitiva e' la costruzione
+   su GitHub e un tentativo con "Crea il PDF" dopo aver scaricato il .exe nuovo. Se compare ancora un errore, mandami la foto.
+
+ - NOVITA' (versione 46, TELEFONO):
+   * CARTELLINI DELLE STAMPANTI CON IL QR, ORA ANCHE DAL TELEFONO. Prima si potevano fare solo dal PC (Strumenti > "Cartellini delle
+     stampanti (QR)"); ora anche l'iPhone li crea, con lo stesso disegno: piano in grande, posizione (nome e note della stampante,
+     stanza), modello e seriale, "FUORI SERVIZIO" se serve, toner assegnati con colori e numero di bolla, QR e "Stampato il ...".
+     Si apre da tre posti: scheda "Stampanti" (pulsante "Cartellini delle stampanti (QR)" sotto l'edificio), scheda di una stampante
+     ("Cartellino (QR) di questa stampante": si apre con quella sola stampante segnata) e Altro > Strumenti.
+     Come si usa: scegli edificio e piano (l'app segna da sola tutte le stampanti dell'elenco: togli la spunta a quelle che non
+     vuoi, o usa "Nessuna"), scegli "4 per foglio A4 (da tagliare)" oppure "1 per foglio A4", guarda l'anteprima, poi:
+       - "Stampa": apre la stampa dell'iPhone (serve una stampante compatibile con AirPrint);
+       - "Crea il PDF": prepara il file e apre il menu "Condividi" (Salva su File, Mail, AirDrop...). Se il menu non si apre,
+         compaiono i tasti "Condividi" e "Apri il PDF". Il PDF e' fatto di una immagine per foglio (A4, 200 punti per pollice).
+     Il QR e' lo stesso del PC: dentro c'e' HDPRN: e l'identificativo della stampante, quindi "Trova toner" (con il tasto della
+     fotocamera) apre quella stampante con i toner da montare. Il QR lo disegna l'app da sola (file nuovo
+     qrgen.js, nessuna libreria da scaricare): non e' identico pixel per pixel a quello del PC (la "maschera" puo' essere
+     diversa), ma dice la stessa cosa e si legge allo stesso modo.
+     Provato con dati inventati: i testi, i toner e le bolle sono uguali a quelli del PC su tutte le stampanti di prova; il
+     disegno e' uguale a quello del PC (stessa posizione del QR e dei testi); 102 QR di prova riletti dal lettore dell'app e
+     da un lettore esterno (OpenCV); il PDF si apre e ha le pagine giuste; un elenco di 65 stampanti fa 17 fogli (PDF di circa
+     5 MB). NON PROVATO SU UN IPHONE VERO: la stampa (AirPrint), il menu "Condividi" e la lettura del QR stampato con la
+     fotocamera vera vanno provati sul tuo telefono. Se la stampante dell'ufficio non compare nella stampa, usa "Crea il PDF"
+     e stampa dal PC.
+     LIMITI: i toner scritti sul foglio sono quelli da montare nel momento in cui lo crei (il QR invece mostra sempre i dati
+     aggiornati); il QR accetta fino a 213 caratteri (un identificativo ne usa 42). L'anteprima mostra al massimo 12 fogli;
+     stampa e PDF hanno sempre tutti i fogli.
+   * PER AGGIORNARE: PC = niente da cambiare (il PC aveva gia' i cartellini); telefono = cartella "docs" (due file nuovi:
+     qrgen.js e cartellini.js; versione "helpdesk-v46": se vedi ancora la versione vecchia chiudi e riapri l'app due volte).
+
+ - NOVITA' (versione 45, PC + telefono):
+   * AVVISO SUL PC QUANDO ARRIVA QUALCOSA DAL TELEFONO: quando il programma importa un file dal telefono compare, in basso a
+     destra, una finestrella che dice cosa e' arrivato (esempio: "1 intervento nuovo, 3 foto - Gia' importato nel
+     programma"), con un suono, e il programma lampeggia nella barra di Windows. Si chiude da sola dopo 25 secondi o con
+     "Chiudi". Se il file e' arrivato mentre il programma era chiuso, l'avviso compare la prima volta che lo apri. Se nel file
+     c'era solo roba che sul PC c'era gia', non avvisa. Si cambia da File > Cartella di scambio col telefono:
+       - "Quando arriva qualcosa dal telefono, mostra un avviso": si puo' togliere;
+       - "Non importare da solo: avvisami che c'e' qualcosa da importare e importo io": allora il programma NON importa, ti
+         avvisa con il pulsante "Importa ora" (l'avviso si ripete ogni 15 minuti finche' non importi);
+       - "Prova l'avviso": fa comparire subito un avviso di prova, cosi' vedi se sul tuo PC si vede e si sente.
+     NON PROVATO SU UN WINDOWS VERO: la finestrella e' un riquadro del programma (non una notifica di Windows); il suono e il
+     lampeggio usano funzioni di Windows che ho provato solo con un Windows finto. Se non si apre, il programma scrive lo
+     stesso l'avviso nella riga in basso. SUL TELEFONO non c'e' nessun avviso (tolto su tua richiesta).
+   * ACCESSI E ABILITAZIONI (PC: Strumenti > "Accessi e abilitazioni..."; telefono: Altro > Accessi e abilitazioni): il
+     registro delle richieste di cartelle condivise, siti SharePoint, VPN e programmi. Per ogni richiesta: per chi e'
+     (cognome e nome), che cosa (cartella condivisa, SharePoint, VPN, programma, posta condivisa, altro), quale, la data,
+     chi l'ha chiesta, chi la approva, lo stato (Richiesto, Concesso, Rifiutato, Revocato), la data di chiusura, il
+     ticket INC e le note. In cima all'elenco ci sono quelle ancora in attesa. Un tocco su "Segna come concessa" /
+     "rifiutata" / "Revoca" (telefono: "Concessa", "Rifiutata", "Revoca") cambia lo stato e scrive la data di oggi. Si cerca
+     per cognome o per nome della cartella, anche da "Cerca tutto". Viaggia col solito scambio PC-telefono.
+   * LEGGI L'ETICHETTA (telefono): sotto il seriale in "Nuovo", in "Modifica utente" e nelle liste di Altro con seriale o IMEI
+     (Banco di lavoro, Linee e SIM, Apparati di rete) c'e' il pulsante "Leggi l'etichetta"; nel Libretto errori c'e' sotto
+     "Codice". IL TESTO LO LEGGE L'IPHONE, non l'app (l'app non ha un suo lettore di testo): nella casella tieni premuto e
+     scegli "Scansiona testo", inquadra l'etichetta e tocca "Inserisci"; oppure scatta una foto, tieni premuto sulle
+     scritte, "Copia" e "Incolla". Poi l'app cerca nel testo il seriale (dopo S/N, Seriale, Service Tag...), l'IMEI (con il
+     controllo della cifra finale: se non torna lo segnala e non lo propone), i ticket INC e i codici errore, e con "Usa"
+     li scrive nella casella giusta; "Usa tutto" riempie solo le caselle ancora vuote e non tocca quelle gia' piene. Un
+     codice trovato senza la scritta davanti e' segnato "controlla". Provato con testi di etichette inventati; NON provato
+     con "Scansiona testo" su un iPhone vero (dipende dalla versione di iOS e dalle regole del telefono di lavoro).
+   * PULSANTI RAPIDI E SIRI (telefono): in "Nuovo", sotto il titolo, quattro pulsanti: Cambio toner (apre le stampanti),
+     Giro stampanti, Accesso (apre una nuova richiesta) e Leggi etichetta. Per Siri c'e' una guida in Aiuto ("Pulsanti
+     rapidi e Siri"). LIMITI: da Siri o da un Comando rapido l'app si apre sempre sulla prima pagina, non direttamente sul
+     modulo; non usare l'azione "Apri URL" (su iPhone l'app installata e Safari tengono i dati separati: vedresti l'app
+     vuota). NON provato su un iPhone vero.
+   * SCHEDA PER L'IT INAIL (cartella "Documenti", file Word di 2 pagine): spiega cosa fa lo strumento, dove stanno i dati,
+     come sono protetti, cosa NON fa, e i punti da decidere con l'IT (dove ospitare l'app per iPhone, .exe non firmato,
+     regole Intune sui file, BitLocker e blocco del telefono, conservazione, titolare e DPO, eventuale sincronizzazione
+     completa). Descrive come funziona: non e' una valutazione giuridica e non dice che sia "a norma".
+   * PICCOLE CORREZIONI (telefono): il pulsante per aggiungere una spedizione diceva "Nuovo spedizione": ora "Nuova
+     spedizione". Con lo schermo scuro l'avviso delle presenze in ritardo ("In ritardo di 1 giorno") era rosa chiaro su
+     fondo giallo e non si leggeva: ora e' rosso scuro. La finestra "Leggi l'etichetta" e i pulsanti rapidi seguono i
+     colori dello schermo scuro.
+   * PER AGGIORNARE: PC = metti nel repository GitHub i file cambiati (helpdesk.py, registri.py, registri_ui.py,
+     scambio_auto.py, scambio_ui.py), insieme al resto, e scarica il nuovo .exe dalla scheda Actions (nessun file nuovo da
+     aggiungere al .yml); telefono = cartella "docs" (versione "helpdesk-v45": se vedi ancora la versione vecchia chiudi e
+     riapri l'app due volte). Le impostazioni nuove si salvano da sole.
+
+ - NOVITA' (versione 44, PC + telefono):
+   * CARTELLA DI SCAMBIO COL TELEFONO (PC): menu File > "Cartella di scambio col telefono (OneDrive)...". Il PC salva DA
+     SOLO il file per il telefono in una cartella di OneDrive (propone "OneDrive - INAIL\Scambio Help Desk") e legge DA
+     SOLO i file che il telefono ci mette. Non serve piu' salvare il file, allegarlo e mandarlo per email. La prima volta
+     che apri il nuovo programma (dopo qualche secondo) chiede se attivarlo; poi si cambia o si spegne dalla stessa voce
+     di menu. Se hai solo la OneDrive personale non propone niente: i file contengono i dati delle persone e le foto e
+     devono stare solo nella OneDrive di lavoro (se scegli quella personale il programma te lo chiede).
+   * PC -> TELEFONO: il file si chiama sempre "helpdesk-per-telefono.json". Il PC lo aggiorna dalle 8 alle 18, ogni 60
+     minuti (si puo' scegliere 15 o 30), SOLO se e' cambiato qualcosa (altrimenti non tocca niente); e anche quando chiudi
+     il programma, se hai cambiato qualcosa. Dentro c'e' tutto, FOTO COMPRESE (la casella "Metti nel file anche le foto"
+     si puo' togliere). "Salva il file per il telefono adesso" lo fa subito. Il file viene scritto tutto in una volta:
+     OneDrive non lo carica mai a meta'.
+   * TELEFONO -> PC: sul telefono Scambio > "Prepara file per il PC"; nel foglio che si apre scegli "Salva su File" e la
+     cartella "Scambio Help Desk" dentro OneDrive. Il PC guarda la cartella ogni minuto: appena arriva un file
+     "dati_telefono_..." lo importa e lo sposta nella sottocartella "Importati"; in basso nel programma compare cosa e'
+     arrivato (esempio: "Dal telefono: 2 interventi nuovi, 3 foto"). Se un file e' rotto, o e' protetto con una password
+     che il programma in questo momento non ha, resta dov'e' e te lo dice con una finestra (una sola volta per file).
+     "Importa adesso dalla cartella" lo fa subito. Mentre e' aperta una finestra il programma non importa e non salva da
+     solo: lo fa appena la chiudi.
+   * SUL TELEFONO, PER AVERE I DATI DEL PC: apri OneDrive con SAFARI (non con l'app OneDrive: la protezione aziendale
+     Intune cifra i file che escono dall'app e Help Desk non li legge), entra nella cartella, scarica
+     "helpdesk-per-telefono.json"; poi in Help Desk: Scambio > "Ricevi dal PC". L'ultima riga dice quando e' stato fatto
+     il file del PC, cosi' vedi subito se e' quello giusto.
+   * NON PROVATO CON LE COSE VERE (importante): provato con cartelle e file veri sul computer di prova, con il browser
+     vero per il telefono e con tutto il giro stampanti telefono -> PC -> telefono, ma NON con OneDrive INAIL, Intune e un
+     iPhone. Non so ancora se, sul tuo telefono di lavoro, "Salva su File" dentro OneDrive e il download da Safari sono
+     permessi: dipende dalle regole dell'INAIL. PRIMA PROVA DA FARE UNA VOLTA SOLA, in ufficio: 1) dal telefono
+     "Prepara file per il PC" > Salva su File > cartella di scambio: entro un minuto il PC deve importarlo e il file deve
+     comparire in "Importati"; 2) sul PC "Salva il file per il telefono adesso"; sul telefono scaricalo da Safari e
+     fai "Ricevi dal PC". Se il passo 1 non va (il file non arriva sul PC) o se Safari non apre OneDrive, e' una regola
+     INAIL e non un errore del programma: dimmi quale dei due e vediamo.
+   * SENZA NESSUN TOCCO (non fatto): sincronizzare PC e telefono del tutto da soli, senza file, e' possibile solo se
+     l'IT INAIL autorizza l'app sul loro Microsoft 365. Se serve te ne preparo la richiesta.
+   * PER AGGIORNARE: PC = metti nel repository GitHub anche i due file nuovi scambio_auto.py e scambio_ui.py, insieme al
+     resto, e scarica il nuovo .exe dalla scheda Actions; telefono = cartella "docs" (versione "helpdesk-v44": se vedi
+     ancora la versione vecchia chiudi e riapri l'app due volte). Le impostazioni nuove si salvano da sole.
+
  - NOVITA' (versione 43, PC + telefono):
    * MODIFICA STAMPANTE ANCHE DAL TELEFONO: nella scheda di una stampante (scheda Stampanti, tocca la stampante) c'e' il
      pulsante "Modifica stampante": nome o posizione, piano, modello, indirizzo IP, numero di serie, note e "Fuori

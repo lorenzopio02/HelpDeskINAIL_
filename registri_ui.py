@@ -280,7 +280,8 @@ GUIDE_PC = [
     ("Libretto errori, toner vuoti, spedizioni tra sedi", [
         "Strumenti › «Libretto errori delle stampanti…»: ogni volta che risolvi un errore di una Konica scrivi il codice (per esempio C2557), il modello, come l'hai risolto e, se vuoi, le foto. Nella casella «Cerca» scrivi il codice (anche «c-2557» o «c 2557»): vedi per prime le volte in cui l'hai già incontrato.",
         "Strumenti › «Toner vuoti da smaltire…»: il programma conta da solo un toner vuoto per ogni cambio toner (e una vaschetta per ogni cambio vaschetta). Quando li ritira qualcuno premi «Registra il ritiro adesso…». Per partire dai numeri veri aggiungi una voce «Già in ufficio (partenza)». Da 6 toner vuoti in su compare anche in «Da fare oggi».",
-        "Strumenti › «Spedizioni tra sedi…»: scrivi cosa hai spedito, da dove e dove, il corriere e il tracciamento. «Segna come arrivata» chiude la spedizione. Se dopo 5 giorni non risulta arrivata compare in «Da fare oggi»."]),
+        "Strumenti › «Spedizioni tra sedi…»: scrivi cosa hai spedito, da dove e dove, il corriere e il tracciamento. «Segna come arrivata» chiude la spedizione. Se dopo 5 giorni non risulta arrivata compare in «Da fare oggi».",
+        "Strumenti › «Accessi e abilitazioni…»: segna chi ha chiesto una cartella condivisa, un sito SharePoint, la VPN o un programma, chi la approva e a che punto è. Le richieste ancora in attesa stanno in cima. «Segna come concessa» o «rifiutata» scrive la data di oggi; «Revoca» serve quando l'accesso viene tolto."]),
     ("Un intervento per più persone", [
         "Nel modulo «Nuovo intervento», sotto «Utente», c'è «Altre persone»: scrivi un nome e premi «Aggiungi» (o Invio). Puoi aggiungerne fino a 40; la ✕ sul nome lo toglie.",
         "La persona scritta in «Utente» resta quella principale, con la sua scheda, la matricola e il suo conteggio. Le altre compaiono nel registro come «Nome +2» e nel dettaglio come «Altre persone».",
@@ -802,11 +803,13 @@ def install(H):
         "rubrica": [("Copia il numero", "copia_numero")],
         "linea": [("Copia il numero", "copia_numero")],
         "spedizione": [("✔ Segna come arrivata", "segna_arrivata")],
+        "accesso": [("✔ Segna come concessa", "segna_concessa"), ("✖ Segna come rifiutata", "segna_rifiutata"), ("Revoca l'accesso", "segna_revocata")],
         "vuoti": [("Registra il ritiro adesso…", "ritiro_adesso")],
     }
     COLORI_STATO = {"Da configurare": "#b36b00", "In corso": "#1f6fb2", "Pronto": "#2c954b", "Consegnato": "#7a8794",
                     "Funziona": "#2c954b", "Da controllare": "#b36b00", "Guasto": "#d12233",
-                    "Spedito": "#1f6fb2", "Arrivato": "#2c954b", "Problema": "#d12233"}
+                    "Spedito": "#1f6fb2", "Arrivato": "#2c954b", "Problema": "#d12233",
+                    "Richiesto": "#b36b00", "Concesso": "#2c954b", "Rifiutato": "#d12233", "Revocato": "#7a8794"}
 
     def _pagina_immagini(story, width, foto):
         """Pagine in fondo al PDF con le immagini (screenshot) di una guida."""
@@ -1280,6 +1283,29 @@ def install(H):
             d["arrivo"] = d.get("arrivo") or oggi()
             RG.salva(self.app.db.conn, "spedizione", d, uid=r["uid"], modificato=H.now_utc_iso(), oggi=oggi())
             self.aggiorna()
+
+        def _accesso_stato(self, stato):
+            """Accessi e abilitazioni: un tocco cambia lo stato e scrive la data di oggi (per «Richiesto» la toglie)."""
+            r = self.selezionata()
+            if not r:
+                return
+            d = dict(r["dati"])
+            if d.get("stato") == stato:
+                messagebox.showinfo(APP_NAME, "Questa richiesta è già «%s»." % stato, parent=self)
+                return
+            d["stato"] = stato
+            d["chiusa"] = oggi()
+            RG.salva(self.app.db.conn, "accesso", d, uid=r["uid"], modificato=H.now_utc_iso(), oggi=oggi())
+            self.aggiorna()
+
+        def segna_concessa(self):
+            self._accesso_stato("Concesso")
+
+        def segna_rifiutata(self):
+            self._accesso_stato("Rifiutato")
+
+        def segna_revocata(self):
+            self._accesso_stato("Revocato")
 
         def ritiro_adesso(self):
             """Toner vuoti: apre un «Ritiro» con già scritti i numeri che risultano in ufficio (li puoi correggere)."""

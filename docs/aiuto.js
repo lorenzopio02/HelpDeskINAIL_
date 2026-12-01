@@ -76,6 +76,30 @@
       "Nel Giro delle stampanti, quando scrivi un errore col codice già nel libretto, sotto compare «📖 Già nel libretto» con come l'avevi risolto. Se spunti «apri il libretto», dopo il salvataggio il modulo è già compilato.",
       "Altro › Toner vuoti da smaltire: l'app conta un toner vuoto per ogni cambio toner (una vaschetta per ogni cambio vaschetta). «Registra il ritiro adesso» apre il ritiro con i numeri già scritti; da lì i vuoti ripartono da zero.",
       "Altro › Spedizioni tra sedi: scrivi cosa, dove, corriere e tracciamento. Quando arriva tocca «✔ Arrivata». Se non risulta arrivata dopo 5 giorni compare in «Da fare oggi»." ] },
+    { id: "accessi", icona: "🔑", titolo: "Accessi e abilitazioni", passi: [
+      "Altro › Accessi e abilitazioni › «Nuova richiesta»: scegli la persona (cognome e nome), che cosa ha chiesto (cartella condivisa, SharePoint, VPN, programma…), quale, chi l'ha chiesta e chi la approva. Se hai il ticket scrivi anche il numero (INC…).",
+      "Quando ti dicono di sì tocca «✔ Concessa»; se dicono di no tocca «✖ Rifiutata». La data di oggi si scrive da sola. «Revoca» serve quando l'accesso viene tolto.",
+      "In cima all'elenco ci sono le richieste ancora in attesa. Con i filtri scegli lo stato o il tipo; nella casella «Cerca» scrivi un cognome o il nome di una cartella.",
+      "Tutto viaggia col PC con lo scambio, come le altre liste." ] },
+    { id: "cartellini", icona: "🏷", titolo: "Cartellini delle stampanti con il QR", passi: [
+      "Si aprono da tre posti: «Stampanti» (tasto «🏷 Cartellini delle stampanti (QR)» sotto l'edificio), la scheda di una stampante («🏷 Cartellino (QR) di questa stampante») e Altro › Strumenti.",
+      "Scegli edificio e piano: l'app segna da sola tutte le stampanti dell'elenco. Togli la spunta a quelle che non vuoi, oppure usa «Nessuna» e segna solo quelle che ti servono. Le stampanti fuori servizio compaiono solo se segni «Anche quelle fuori servizio».",
+      "Scegli «4 per foglio A4 (da tagliare)» oppure «1 per foglio A4». Sotto l'elenco vedi l'anteprima dei fogli, uguale a quella del programma del PC: piano in grande, posizione, modello e seriale, toner assegnati (con il numero della bolla) e il QR.",
+      "«Stampa» apre la stampa dell'iPhone: scegli la stampante (serve una stampante compatibile con AirPrint). «Crea il PDF» prepara il file e apre il menu «Condividi»: salvalo in File, mandalo per mail o girarlo al PC. Se il menu non si apre, compaiono i tasti «Condividi» e «Apri il PDF».",
+      "Il QR contiene «HDPRN:» e l'identificativo della stampante, come quello del PC. Inquadrandolo da «Trova toner» (o dalla 📷) l'app apre quella stampante con i toner da montare di quel momento.",
+      "I toner scritti sul cartellino sono quelli da montare al momento in cui lo crei: se ne arrivano altri, il foglio stampato non cambia (il QR sì, perché mostra sempre i dati aggiornati). Per questo c'è scritto «Stampato il» con la data.",
+      "Non l'ho potuto provare su un iPhone vero: stampa, PDF e lettura del QR stampato con la fotocamera vanno provati sul tuo telefono." ] },
+    { id: "etichetta", icona: "🔤", titolo: "Leggi l'etichetta (seriale, IMEI, ticket)", passi: [
+      "In «Nuovo» (sotto il seriale), in «Modifica utente» e nelle liste di Altro con seriale o IMEI (Banco di lavoro, Linee e SIM, Apparati di rete) compare «🔤 Leggi l'etichetta». Nel Libretto errori compare sotto «Codice».",
+      "Il testo lo legge l'iPhone, non l'app: nella casella tieni premuto e scegli «Scansiona testo», inquadra l'etichetta e tocca «Inserisci». Oppure scatta una foto, tieni premuto sulle scritte, scegli «Copia» e poi «Incolla».",
+      "L'app cerca nel testo il seriale (dopo S/N, Seriale, Service Tag…), l'IMEI (controlla anche la cifra di controllo), i ticket INC e i codici errore. Tocca «Usa» per scriverlo nella casella; «Usa tutto» riempie solo le caselle ancora vuote.",
+      "Un codice trovato senza la scritta davanti è segnato «controlla». Se «Scansiona testo» non compare sul tuo telefono, scrivi il codice a mano o usa la 📷 per i codici a barre." ] },
+    { id: "rapide", icona: "⚡", titolo: "Pulsanti rapidi e Siri", passi: [
+      "In «Nuovo», sotto il titolo, ci sono quattro pulsanti: «Cambio toner» (apre le stampanti), «Giro stampanti», «Accesso» (apre una nuova richiesta di accesso) e «Leggi etichetta». Vanno dritti dove serve, senza passare da Altro.",
+      "Per aprire l'app con la voce: aggiungila alla schermata Home (Condividi › Aggiungi alla schermata Home) con il nome «Help Desk», poi di' «Ehi Siri, apri Help Desk». Se Siri non la riconosce, apri l'app Comandi rapidi, tocca ＋, scegli «Apri app» e prova a cercare Help Desk; poi dai al comando il nome che vuoi pronunciare.",
+      "Limite: da Siri o da un comando l'app si apre sulla prima pagina, non direttamente sul modulo che vuoi. Da lì usi i pulsanti rapidi.",
+      "Non usare l'azione «Apri URL» per aprire l'app: su iPhone l'app installata e Safari tengono i dati separati, e vedresti l'app vuota.",
+      "Non l'ho potuto provare su un iPhone vero: se il telefono di lavoro limita i Comandi rapidi, può non essere disponibile." ] },
     { id: "sostituto", icona: "🧳", titolo: "Foglio per chi mi sostituisce", passi: [
       "Altro › Foglio per chi mi sostituisce. Scegli, se vuoi, le date di assenza.",
       "La pagina mette insieme interventi aperti, tecnico Konica da far venire, stampanti con problemi, spedizioni da controllare e contatti. Se una sezione è lunga mostra le voci più importanti e dice quante altre ce ne sono.",

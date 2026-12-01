@@ -26,6 +26,8 @@ VOCI_SPESA = ["Treno", "Autobus", "Parcheggio", "Pedaggio", "Carburante", "Taxi"
 TIPI_ORE = ["Straordinario", "Recupero", "Saldo di partenza"]
 ESITI_ERRORE = ["Risolto da me", "Risolto dal tecnico Konica", "Non risolto"]
 STATI_SPEDIZIONE = ["Spedito", "Arrivato", "Problema"]
+STATI_ACCESSO = ["Richiesto", "Concesso", "Rifiutato", "Revocato"]
+TIPI_ACCESSO = ["Cartella condivisa", "SharePoint", "VPN", "Programma", "Posta condivisa", "Altro"]
 TIPI_VUOTI = ["Ritiro", "Già in ufficio (partenza)"]
 SOGLIA_VUOTI = 6                # toner vuoti in ufficio: da qui «Da fare oggi» ti avvisa
 GIORNI_SPEDIZIONE = 5           # giorni dopo i quali una spedizione non arrivata compare in «Da fare oggi»
@@ -246,6 +248,22 @@ SCHEMA = {
         "titolo_voce": ["data", "a"], "sotto_voce": ["stato", "corriere"],
         "colonne": ["data", "da", "a", "cosa", "corriere", "tracking", "stato", "arrivo"],
         "ordina": [("data", "desc")], "filtri": ["stato", "a"], "persone": False},
+    "accesso": {
+        "titolo": "Accessi e abilitazioni", "una": "richiesta", "icona": "🔑",
+        "campi": [_c("persona", "Per chi è (cognome e nome)", "p", r=1),
+                  _c("tipo", "Che cosa", "s", opz=TIPI_ACCESSO, default="Cartella condivisa"),
+                  _c("risorsa", "Quale (nome della cartella, del sito, del programma…)", "t", r=1),
+                  _c("data", "Richiesta il", "d", r=1, default="oggi"),
+                  _c("richiedente", "Chi l'ha chiesta (responsabile, ufficio…)", "t", ab="Chiesta da"),
+                  _c("approvatore", "Chi la approva", "t", ab="Approva"),
+                  _c("stato", "Stato", "s", opz=STATI_ACCESSO, default="Richiesto"),
+                  _c("chiusa", "Concessa, rifiutata o revocata il", "d", ab="Chiusa il"),
+                  _c("ticket", "Ticket (INC…)", "t"),
+                  _c("note", "Note", "a")],
+        "titolo_voce": ["persona", "risorsa"], "sotto_voce": ["tipo", "stato"],
+        "colonne": ["persona", "tipo", "risorsa", "data", "richiedente", "approvatore", "stato", "chiusa"],
+        "ordina": [("@stato_accesso", "asc"), ("data", "desc"), ("persona", "asc")],
+        "filtri": ["stato", "tipo"], "persone": True},
     "giro": {
         "titolo": "Giro delle stampanti", "una": "controllo", "icona": "🖨", "nascosta": True,
         "campi": [_c("stampante", "Stampante (uid)", "t", r=1),
@@ -268,7 +286,7 @@ SCHEMA = {
 }
 
 COLL_ORDINE = ["trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale", "ore", "messaggio", "guida",
-              "errore", "vuoti", "spedizione"]
+              "errore", "vuoti", "spedizione", "accesso"]
 
 
 # ------------------------------------------------------------------------------------------------
@@ -948,6 +966,8 @@ def chiave_naturale(s):
 def _chiave_campo(coll, d, k):
     if k == "@stato_banco":
         return [STATI_BANCO.index(d.get("stato"))] if d.get("stato") in STATI_BANCO else [9]
+    if k == "@stato_accesso":
+        return [STATI_ACCESSO.index(d.get("stato"))] if d.get("stato") in STATI_ACCESSO else [9]
     if k == "@stanza_naturale":
         return chiave_naturale(d.get("stanza"))
     if k == "@presa_naturale":
@@ -1106,6 +1126,10 @@ def riepilogo(coll, righe, extra=None):
         if problemi:
             t += " · %d con problemi" % problemi
         return t
+    if coll == "accesso":
+        attesa = sum(1 for r in righe if r["dati"].get("stato") == "Richiesto")
+        t = "%d %s" % (n, "richiesta" if n == 1 else "richieste")
+        return t + (" · %d in attesa" % attesa if attesa else "")
     if coll == "errore":
         return "%d %s nel libretto" % (n, "errore" if n == 1 else "errori")
     if coll == "trasferta":

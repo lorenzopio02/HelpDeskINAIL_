@@ -61,6 +61,7 @@ button.sm{width:auto;padding:8px 12px;margin:0;font-size:14px}
 .thumbs div{position:relative}
 .thumbs img{width:78px;height:78px;object-fit:cover;border-radius:8px;border:1px solid var(--border)}
 .thumbs .x{position:absolute;top:-6px;right:-6px;background:var(--red);color:#fff;border:0;border-radius:50%;width:24px;height:24px;font-weight:700}
+.qa{display:flex;gap:8px;margin:2px 0 8px}.qa button{flex:1;min-width:0;font:inherit;font-size:12px;font-weight:700;border:1px solid var(--border);border-radius:12px;background:var(--white);color:var(--navyt);padding:7px 2px;line-height:1.2}.qa button b{display:block;font-size:21px;line-height:1.25}
 .stats{display:flex;gap:8px}.stats div{flex:1;background:var(--white);border:1px solid var(--border);border-radius:10px;text-align:center;padding:8px 2px}
 .stats b{display:block;font-size:22px;color:var(--navy)}.stats span{font-size:11px;color:var(--grey)}
 .msg{background:#e6f4ea;border:1px solid #b7dcc0;color:#14532d;border-radius:10px;padding:10px;margin:10px 0;white-space:pre-line;overflow-wrap:anywhere}
@@ -243,6 +244,7 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
  <section id="p-new">
   <h2 id="newTitle">Nuovo intervento</h2>
   <div id="linkBar" class="chips lk"></div>
+  <div class="qa" id="qaBar" role="group" aria-label="Azioni rapide"><button type="button" data-qa="toner"><b>🖨</b>Cambio toner</button><button type="button" data-qa="giro"><b>🔄</b>Giro stampanti</button><button type="button" data-qa="accesso"><b>🔑</b>Accesso</button><button type="button" data-qa="etichetta"><b>🔤</b>Leggi etichetta</button></div>
   <div class="stats"><div class="link" id="sOpenBox"><b id="sOpen">0</b><span>Da seguire</span></div><div><b id="sOggi">0</b><span>Oggi</span></div><div><b id="sMese">0</b><span>Mese</span></div><div><b id="sTot">0</b><span>Totale</span></div></div>
   <label for="fDt">Data e ora</label><input id="fDt" type="datetime-local">
   <div class="row"><div style="flex:2"><label for="fUser">Utente *</label><input id="fUser" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" placeholder="Nome e cognome"></div><div><label for="fMat">Matricola</label><input id="fMat" autocapitalize="characters" autocomplete="off"></div></div>
@@ -253,10 +255,10 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
   <div class="chips" id="altriChips"></div>
   <label for="fSede">Sede</label><input id="fSede" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" placeholder="Firenze, Livorno, DR Toscana…">
   <button class="btn sm" type="button" id="gpsBtn" style="margin:4px 0 0">📍 Dove sono? (propone la sede)</button><div id="gpsRes" class="gpC"></div>
-  <div class="row"><div><label for="fTel">Telefono</label><input id="fTel" inputmode="tel"></div><div><label for="fImei">IMEI cellulare</label><input id="fImei" inputmode="numeric" data-scan="imei"></div></div>
-  <label for="fSn">Seriale del PC</label><input id="fSn" autocapitalize="characters" data-scan="serial">
+  <div class="row"><div><label for="fTel">Telefono</label><input id="fTel" inputmode="tel"></div><div><label for="fImei">IMEI cellulare</label><input id="fImei" inputmode="numeric" data-scan="imei" data-etic="imei"></div></div>
+  <label for="fSn">Seriale del PC</label><input id="fSn" autocapitalize="characters" data-scan="serial" data-etic="serial" data-etic-link="serial,imei,ticket">
   <button class="btn" type="button" id="btnCopy">📋 Copia dati utente</button>
-  <div class="row"><div><label for="fTicket">N. ticket (facoltativo)</label><input id="fTicket" autocapitalize="characters"></div><div><label for="fStato">Stato</label><select id="fStato"><option>Risolto</option><option>In attesa</option><option>Aperto</option></select></div></div>
+  <div class="row"><div><label for="fTicket">N. ticket (facoltativo)</label><input id="fTicket" autocapitalize="characters" data-etic="ticket"></div><div><label for="fStato">Stato</label><select id="fStato"><option>Risolto</option><option>In attesa</option><option>Aperto</option></select></div></div>
   <div class="hint">Aperto o In attesa = lo ritrovi in «Da seguire» (in alto).</div>
   <div class="row"><div><button class="btn" type="button" id="btnTkOpen">🔗 Apri in ServiceNow</button></div><div><button class="btn" type="button" id="btnTkCopy">📋 Copia per ServiceNow</button></div></div>
   <label for="fReq">Per cosa mi hanno chiamato *</label><textarea id="fReq"></textarea>
@@ -315,6 +317,7 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
   <div id="prnA">
    <select id="bSel"></select>
    <div id="bld"></div>
+   <button class="btn navy" id="cartAll" type="button" style="margin-top:10px">🏷 Cartellini delle stampanti (QR)</button>
    <div class="hint">Tocca una stampante per registrare il cambio toner o vaschetta, vedere lo storico e gli interventi del tecnico. Tocca il nome del piano (a sinistra) per aprire la pianta e le stanze.</div>
    <div class="legend"><i class="dot red">1</i>ticket del tecnico Konica ancora aperto (il numero dice quanti)<br><i class="dot yel">!</i>scorta toner in esaurimento (sotto la soglia)<br>Sotto ogni stampante: quanto tempo fa è stato cambiato ogni colore (gg = giorni, mai = nessun cambio registrato).<br>Barretta sotto ogni colore: <b>stima</b> di quanto toner resta, calcolata dai giorni passati dall'ultimo cambio e da quanto sono durati i cambi precedenti. Non è il livello vero letto dalla stampante. Barretta a righe = non ci sono abbastanza cambi per stimare; contorno rosso = quasi finito.</div>
   </div>
@@ -394,7 +397,7 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
   </div>
   <div class="card">
    <h3>Dal telefono al PC</h3>
-   <div class="hint">Crea un file con gli interventi, le foto, i cambi toner, gli interventi del tecnico, i verbali (con foto e firme) e gli utenti nuovi o modificati. Mandalo al PC (posta aziendale, AirDrop…) e nel programma usa File › Importa dati dal telefono.</div>
+   <div class="hint">Crea un file con gli interventi, le foto, i cambi toner, gli interventi del tecnico, i verbali (con foto e firme) e gli utenti nuovi o modificati. Il modo più veloce: nel foglio che si apre scegli «Salva su File» e la cartella «Scambio Help Desk» dentro OneDrive (quella di lavoro): il PC lo importa da solo, entro un minuto, senza email. Altrimenti mandalo al PC (posta aziendale, AirDrop…) e nel programma usa File › Importa dati dal telefono.</div>
    <label for="exMode">Cosa invio</label>
    <select id="exMode"><option value="new">Solo le novità dall'ultimo invio</option><option value="all">Tutto (anche come copia di sicurezza)</option></select>
    <div class="hint" id="exInfo"></div>
@@ -402,7 +405,7 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
   </div>
   <div class="card">
    <h3>Dal PC al telefono</h3>
-   <div class="hint">Nel programma del PC usa File › Esporta dati per il telefono, poi scegli qui quel file. Arrivano utenti (con la matricola), interventi, verbali, edificio, stampanti, cambi toner, interventi del tecnico e scorta toner del PC (con le foto, se le hai incluse). Quello che c'è già sul telefono non viene duplicato; se c'è una modifica più recente vince quella.</div>
+   <div class="hint">Se sul PC è attiva la cartella di scambio (File › Cartella di scambio col telefono), il file «helpdesk-per-telefono.json» è già in OneDrive: aprilo con Safari (non con l'app OneDrive), scaricalo e scegli qui quel file. Altrimenti, nel programma del PC usa File › Esporta dati per il telefono e scegli qui quel file. Arrivano utenti (con la matricola), interventi, verbali, edificio, stampanti, cambi toner, interventi del tecnico e scorta toner del PC (con le foto, se le hai incluse). Quello che c'è già sul telefono non viene duplicato; se c'è una modifica più recente vince quella.</div>
    <label class="btn navy" id="btnImport">Ricevi dal PC<input id="imFile" type="file" accept=".json,application/json"></label>
    <div class="hint">Se chiudi il menu senza scegliere il file, non succede niente: tocca di nuovo «Ricevi dal PC» e riparte, quante volte vuoi.</div>
   </div>
@@ -641,10 +644,20 @@ function go(p) {
   if (p === "usr") renderUsers();
   if (p === "prn") renderPrn();
   if (p === "ver") VER.render();
-  if (p === "oth" && window.OTH) OTH.render(giaQui);
+  const pronto = (p === "oth" && window.OTH) ? OTH.render(giaQui) : null;           /* promessa: «Altro» è disegnato quando finisce */
   if (p === "ex") renderEx();
   renderSync();
+  return pronto;
 }
+/* ================== Azioni rapide (prima pagina): vanno dritte dove serve ================== */
+$("qaBar").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-qa]"); if (!b) return;
+  const a = b.dataset.qa;
+  if (a === "toner") { prnTab = "a"; go("prn"); }                                  /* si sceglie la stampante e si segna il cambio */
+  else if (a === "giro") { await go("oth"); if (window.OTH && OTH.apriTool) OTH.apriTool("giro"); }          /* prima finisce di disegnare «Altro», poi apre lo strumento */
+  else if (a === "accesso") { await go("oth"); if (window.OTH && OTH.modulo) OTH.modulo("accesso", null); }
+  else if (a === "etichetta") { if (window.ETICHETTA) ETICHETTA.apri({ kinds: ["serial", "imei", "ticket"] }); }
+});
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.p));
 
 /* ================== Nuovo intervento ================== */
@@ -1189,8 +1202,8 @@ function editUser(k) {
     <label>Telefono</label><input id="eTel" inputmode="tel" value="${esc(u.telefono)}">
     <label>Email</label><input id="eMail" type="email" inputmode="email" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false" value="${esc(u.email || "")}">
     <button class="btn" id="eMailTo" type="button">✉ Scrivi mail</button>
-    <label>Seriale PC</label><input id="eSn" data-scan="serial" value="${esc(u.seriale_pc)}">
-    <label>IMEI cellulare</label><input id="eImei" inputmode="numeric" data-scan="imei" value="${esc(u.imei)}">
+    <label>Seriale PC</label><input id="eSn" data-scan="serial" data-etic="serial" data-etic-link="serial,imei" value="${esc(u.seriale_pc)}">
+    <label>IMEI cellulare</label><input id="eImei" inputmode="numeric" data-scan="imei" data-etic="imei" value="${esc(u.imei)}">
     <div id="eExtra">${campiHtml("persona", u.extra)}</div>
     <label>Dotazione</label><div id="eDot"></div>
     <button class="btn" id="eDotAdd" type="button">+ Aggiungi un apparecchio</button>
@@ -1349,8 +1362,10 @@ function renderPrn() {
 }
 document.querySelectorAll("#prnSeg button").forEach(b => b.onclick = () => { prnTab = b.dataset.t; renderPrn(); });
 $("bSel").addEventListener("change", e => { bSel = e.target.value; renderBld(); });
+$("cartAll").onclick = () => window.CART && CART.apri({ edificio_uid: bSel });
 function renderBld() {
   const sel = $("bSel");
+  $("cartAll").style.display = edifici.length ? "" : "none";
   if (!edifici.length) { sel.style.display = "none"; $("bld").innerHTML = `<div class="card"><div class="hint">Non ci sono ancora stampanti sul telefono.<br>Nel programma del PC usa File › Esporta dati per il telefono, poi qui in Scambio › Ricevi dal PC.</div></div>`; return; }
   if (!edifici.some(e => e.uid === bSel)) bSel = edifici[0].uid;
   sel.innerHTML = edifici.map(e => `<option value="${esc(e.uid)}">${esc(e.nome)}${e.sede ? " (" + esc(e.sede) + ")" : ""}</option>`).join("");
@@ -1414,6 +1429,7 @@ function openPrinter(uid, msg, err) {
     <div class="meta">${esc(e.nome || "")} · ${floorLabel(s.piano)}${prnRoom(s) ? " · stanza " + esc(prnRoom(s)) : ""}${s.modello ? " · " + esc(s.modello) : ""}</div>
     ${s.fuori_servizio ? `<div class="meta" style="color:var(--red);font-weight:800">FUORI SERVIZIO (stampante rotta)</div>` : ""}${s.seriale ? `<div class="meta">N. di serie: <b>${esc(s.seriale)}</b></div>` : ""}${s.ip ? `<div class="meta">IP: ${esc(s.ip)}</div>` : ""}${s.note ? `<div class="meta">Note: ${esc(s.note)}</div>` : ""}
     <button class="btn" id="pEdit" type="button" style="margin-top:8px">✎ Modifica stampante (IP, nome, serie…)</button>
+    <button class="btn" id="pCart" type="button" style="margin-top:8px">🏷 Cartellino (QR) di questa stampante</button>
     <label>Ultimo cambio</label>
     <div>${COLORI.map(c => `<div class="meta tonL" data-c="${c[0]}"><span class="sw" style="background:${c[1]}"></span>${c[0]}: ${agoLong(dayDiff(last[c[0]]))}${last[c[0]] ? " (" + fmtDt(last[c[0]]) + ")" : ""}${(() => { const e = tonerEst(s, c[0]); return tonBar(e, c[1], true) + `<small>${esc(tonerEstTxt(e))}</small>`; })()}</div>`).join("")}</div>
     <div class="hint">Le barrette sono una <b>stima</b>, non il livello vero letto dalla stampante.</div>
@@ -1436,6 +1452,7 @@ function openPrinter(uid, msg, err) {
   if (msg) show($("pMsg"), msg, err);
   $("pClose").onclick = () => m.classList.add("hidden");
   $("pEdit").onclick = () => editPrinter(uid);
+  $("pCart").onclick = () => window.CART ? CART.apri({ uid }) : show($("pMsg"), "Il cartellino non è disponibile: aggiorna l'app.", true);
   $("pMan").querySelectorAll("[data-m]").forEach(c => c.onclick = () => openManut(c.dataset.m, uid));
   $("pManNew").onclick = () => openManut(null, uid);
   $("pBol").querySelectorAll("[data-bol]").forEach(c => c.onclick = () => BOL.open(c.dataset.bol, uid));
@@ -1786,7 +1803,7 @@ $("btnExport").onclick = async () => {
   let payload = data, protetto = false;
   if (window.SEC) { try { payload = await SEC.proteggi(data); protetto = payload !== data; } catch (e) { return show($("exMsg"), "Non sono riuscito a proteggere il file: " + e.message, true); } }
   const file = new File([JSON.stringify(payload)], name, { type: "application/json" });
-  const done = async () => { if (mode === "new") await setMeta("lastSent", data.creato); await setMeta("lastExport", data.creato); show($("exMsg"), (protetto ? "🔒 File PROTETTO con la password dei file.\n" : "") + `File creato: ${data.interventi.length} interventi, ${data.toner.length} cambi toner, ${data.manutenzioni.length} interventi del tecnico, ${data.verbali.length} verbali, ${data.utenti.length} utenti.` + ((data.stanze || []).length + (data.postazioni || []).length + (data.piante || []).length + (data.stanze_foto || []).length ? `\nStanze: ${(data.stanze || []).length}, postazioni: ${(data.postazioni || []).length}, foto di stanze: ${(data.stanze_foto || []).filter(f => f.data).length}, piante: ${(data.piante || []).length}.` : "") + ((data.registri || []).length ? `\nListe di «Altro»: ${data.registri.length} voci.` : "") + (data.stampanti.length ? `\nStampanti ${mode === "new" ? "cambiate" : "(tutte)"}: ${data.stampanti.length}.` : "") + `\nNel PC: File › Importa dati dal telefono.`); renderEx(); };
+  const done = async () => { if (mode === "new") await setMeta("lastSent", data.creato); await setMeta("lastExport", data.creato); show($("exMsg"), (protetto ? "🔒 File PROTETTO con la password dei file.\n" : "") + `File creato: ${data.interventi.length} interventi, ${data.toner.length} cambi toner, ${data.manutenzioni.length} interventi del tecnico, ${data.verbali.length} verbali, ${data.utenti.length} utenti.` + ((data.stanze || []).length + (data.postazioni || []).length + (data.piante || []).length + (data.stanze_foto || []).length ? `\nStanze: ${(data.stanze || []).length}, postazioni: ${(data.postazioni || []).length}, foto di stanze: ${(data.stanze_foto || []).filter(f => f.data).length}, piante: ${(data.piante || []).length}.` : "") + ((data.registri || []).length ? `\nListe di «Altro»: ${data.registri.length} voci.` : "") + (data.stampanti.length ? `\nStampanti ${mode === "new" ? "cambiate" : "(tutte)"}: ${data.stampanti.length}.` : "") + `\nSe l'hai salvato nella cartella «Scambio Help Desk» di OneDrive, il PC lo importa da solo; altrimenti nel PC: File › Importa dati dal telefono.`); renderEx(); };
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Dati Help Desk" }); return done(); }
   } catch (e) { if (e && e.name === "AbortError") return show($("exMsg"), "Invio annullato: niente è stato segnato come inviato.", true); }
@@ -2042,7 +2059,10 @@ wire("btnImport", "imFile", false); wire("btnRestore", "rsFile", true);
 <script src="toscana.js"></script>
 <script src="barcode.js"></script>
 <script src="qr.js"></script>
+<script src="qrgen.js"></script>
+<script src="cartellini.js"></script>
 <script src="scan.js"></script>
+<script src="etichetta.js"></script>
 <script src="tema.js"></script>
 </body>
 </html>

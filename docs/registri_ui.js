@@ -19,14 +19,16 @@
     "Attiva": ["#e6f4ea", "#14532d"], "Sospesa": ["#fff1d6", "#8a5200"], "Cessata": ["#e8edf3", "#33475b"],
     "OK": ["#e6f4ea", "#14532d"], "Toner basso": ["#fff1d6", "#8a5200"], "Carta": ["#fff1d6", "#8a5200"], "Errore": ["#fde8ea", "#a91b29"], "Altro": ["#e8edf3", "#33475b"],
     "Spedito": ["#d9e8fb", "#0f3d7a"], "Arrivato": ["#e6f4ea", "#14532d"], "Problema": ["#fde8ea", "#a91b29"],
+    "Richiesto": ["#fff1d6", "#8a5200"], "Concesso": ["#e6f4ea", "#14532d"], "Rifiutato": ["#fde8ea", "#a91b29"], "Revocato": ["#e8edf3", "#33475b"],
     "Risolto da me": ["#e6f4ea", "#14532d"], "Risolto dal tecnico Konica": ["#d9e8fb", "#0f3d7a"], "Non risolto": ["#fde8ea", "#a91b29"]
   };
   const cambiToner = async () => (await getAll("toner")).map(t => ({ colore: t.colore, data_ora: t.data_ora }));        /* ogni cambio toner lascia un vuoto */
   const tagStato = s => s ? `<span class="tag" style="background:${(COL[s] || COL.Altro)[0]};color:${(COL[s] || COL.Altro)[1]}">${esc(s)}</span>` : "";
-  const FEM = ["voce", "checklist", "linea", "sala", "presa"];
+  const FEM = ["voce", "checklist", "linea", "sala", "presa", "spedizione", "richiesta"];
   const nuovo = sc => (FEM.includes(sc.una) ? "Nuova " : "Nuovo ") + sc.una;
   const AUTO_LOG = ["storico", "movimenti"];     /* si riempiono da soli: si leggono e basta */
   const SCAN = { seriale: "serial", sim: "serial", imei: "imei" };
+  const ETIC = { seriale: ["serial", "serial,imei"], sim: ["serial", "serial,imei"], imei: ["imei", ""], ticket: ["ticket", ""], codice: ["errore", "errore"] };   /* «Leggi l'etichetta»: [che codice vale per la casella, quali codici cerca il pulsante sotto] */
 
   /* ---------------- foto: ridotte a misura del file di scambio ---------------- */
   function ridimensiona(src, max, q) {
@@ -115,6 +117,7 @@
       <button class="btn green" type="button" data-a="ritiroadesso">♻ Registra il ritiro adesso</button>
       <div class="hint">Ogni cambio toner lascia un toner vuoto (e ogni cambio vaschetta una vaschetta). Per partire dai numeri veri aggiungi una voce «Già in ufficio (partenza)». Da ${R.SOGLIA_VUOTI} toner vuoti compare anche in «Da fare oggi».</div></div>`;
     if (coll === "spedizione") extra = `<div class="hint">Scrivi cosa hai spedito, dove e con quale corriere. Quando arriva tocca «✔ Arrivata». Se dopo ${R.GIORNI_SPEDIZIONE} giorni non risulta arrivata compare in «Da fare oggi».</div>`;
+    if (coll === "accesso") extra = `<div class="hint">Segna chi ha chiesto una cartella condivisa, un sito SharePoint, la VPN o un programma, chi la approva e a che punto è. Quando l'hai ottenuta tocca «✔ Concessa»: la data di oggi si scrive da sola.</div>`;
     if (coll === "guida") extra = `<div class="hint">Scrivi i passaggi e aggiungi gli screenshot: con «📤 Manda» li giri a un collega dal foglio di condivisione del telefono (oppure in PDF).</div>`;
     if (coll === "checklist") extra = `<div class="row"><div><button class="btn" type="button" data-a="modello" data-t="Nuovo arrivo">Voci «Nuovo arrivo»</button></div><div><button class="btn" type="button" data-a="modello" data-t="Cessazione">Voci «Cessazione»</button></div></div>`;
     body().innerHTML = `<div class="row" style="align-items:center;gap:8px"><div style="flex:0 0 auto"><button class="btn sm" type="button" data-a="hub" style="margin:0">←</button></div><h2 style="margin:0;flex:1">${sc.icona} ${esc(sc.titolo)}</h2></div>
@@ -209,6 +212,12 @@
       righe.push(String(d.cosa || "").split("\n").join(" ").slice(0, 120));
       righe.push([d.tracking && "Tracciamento " + d.tracking, d.arrivo && "arrivata il " + R.dataIt(d.arrivo)].filter(Boolean).join(" · "));
       if (d.stato !== "Arrivato") bottoni = `<button class="btn sm green" type="button" data-a="arrivata" data-u="${r.uid}">✔ Arrivata</button>`;
+    } else if (coll === "accesso") {
+      testa = tagStato(d.stato);
+      righe.push([d.richiedente && "chiesta da " + d.richiedente, d.approvatore && "la approva " + d.approvatore].filter(Boolean).join(" · "));
+      righe.push([d.data && "richiesta il " + R.dataIt(d.data), d.chiusa && "chiusa il " + R.dataIt(d.chiusa), d.ticket && "ticket " + d.ticket].filter(Boolean).join(" · "));
+      if (d.stato === "Richiesto") bottoni = `<button class="btn sm green" type="button" data-a="accessostato" data-s="Concesso" data-u="${r.uid}">✔ Concessa</button> <button class="btn sm" type="button" data-a="accessostato" data-s="Rifiutato" data-u="${r.uid}">✖ Rifiutata</button>`;
+      else if (d.stato === "Concesso") bottoni = `<button class="btn sm" type="button" data-a="accessostato" data-s="Revocato" data-u="${r.uid}">Revoca</button>`;
     } else if (coll === "materiale") {
       const bassa = R.scortaBassa(d);
       testa = `<span class="tag" style="background:${bassa ? "#fde8ea" : "#e6f4ea"};color:${bassa ? "#a91b29" : "#14532d"};font-size:15px">${esc(d.quantita || "0")} ${String(d.quantita || "0").trim() === "1" ? "pezzo" : "pezzi"}</span>${bassa ? `<span class="tag" style="background:var(--redbg);color:var(--redt)">sotto soglia (${esc(d.soglia || "0")})</span>` : ""}`;
@@ -228,7 +237,7 @@
   }
   function campoHtml(c, d) {
     const id = "of_" + c.k, v = d[c.k], t = c.t, lab = `<label for="${id}">${esc(c.l)}${c.r ? " *" : ""}</label>`;
-    const scan = SCAN[c.k] ? ` data-scan="${SCAN[c.k]}"` : "";
+    const scan = (SCAN[c.k] ? ` data-scan="${SCAN[c.k]}"` : "") + (ETIC[c.k] ? ` data-etic="${ETIC[c.k][0]}"${ETIC[c.k][1] ? ` data-etic-link="${ETIC[c.k][1]}"` : ""}` : "");
     if (t === "b") return `<label class="chk"><input type="checkbox" id="${id}" ${v ? "checked" : ""}> ${esc(c.l)}</label>`;
     if (t === "a") return `${lab}<textarea id="${id}" rows="${(c.max || 0) > 4000 ? 12 : (c.max || 0) > 1000 ? 8 : 3}">${esc(v || "")}</textarea>`;
     if (t === "h") return `${lab}<input id="${id}" type="text" inputmode="text" placeholder="per esempio 1:30" value="${esc(R.durataIt(v))}" autocomplete="off" autocapitalize="off">`;
@@ -532,6 +541,13 @@
       if (!righe.length) return show($("oMsg") || $("oErr"), "Non c'è niente con una data da mettere nel calendario.", true);
       const ok = await creaIcs(righe, act === "cal" ? "Appuntamento.ics" : "Trasferte e appuntamenti.ics");
       if (ok) show($("oMsg") || $("oErr"), "Calendario pronto: aprilo e scegli «Aggiungi al calendario».");
+      return;
+    }
+    if (act === "accessostato") {
+      const r = await trovaRec(a.dataset.u); if (!r) return;
+      const nuovo = ["Concesso", "Rifiutato", "Revocato"].includes(a.dataset.s) ? a.dataset.s : "Richiesto";
+      await salvaRec("accesso", Object.assign({}, r.dati, { stato: nuovo, chiusa: nuovo === "Richiesto" ? "" : oggi() }), r.uid);
+      await risultati(); if (window.renderSync) renderSync();
       return;
     }
     if (act === "arrivata") {

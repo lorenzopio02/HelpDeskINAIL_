@@ -13,6 +13,30 @@ COLORI_PREDEFINITI = [("Nero", "#1c1c1c"), ("Azzurro", "#1fa3dc"), ("Magenta", "
                       ("Vaschetta", "#8a96a3")]
 
 
+def _moduli_per_il_exe():
+    """NON viene mai chiamata: serve solo a PyInstaller, il programma che costruisce il .exe.
+    La libreria dei PDF (reportlab), quando si crea il QR, carica «per nome» anche i moduli degli altri codici a
+    barre; PyInstaller, che include nel .exe solo i moduli che trova scritti come «import», quelli non li vedeva e il
+    PDF dei cartellini si fermava con «No module named 'reportlab.graphics.barcode.code128'» (sul computer di
+    sviluppo non si notava perché lì la libreria è completa). Elencarli qui, in modo esplicito, li fa includere.
+    Se un modulo non esiste in una versione della libreria, qui non succede nulla: la funzione non gira."""
+    import reportlab.graphics.barcode.code128
+    import reportlab.graphics.barcode.code39
+    import reportlab.graphics.barcode.code93
+    import reportlab.graphics.barcode.common
+    import reportlab.graphics.barcode.dmtx
+    import reportlab.graphics.barcode.eanbc
+    import reportlab.graphics.barcode.ecc200datamatrix
+    import reportlab.graphics.barcode.fourstate
+    import reportlab.graphics.barcode.lto
+    import reportlab.graphics.barcode.qr
+    import reportlab.graphics.barcode.qrencoder
+    import reportlab.graphics.barcode.usps
+    import reportlab.graphics.barcode.usps4s
+    import reportlab.graphics.barcode.widgets
+    import reportlab.rl_settings        # anche le impostazioni di base della libreria vengono caricate «per nome»
+
+
 def _s(x):
     return "" if x is None else str(x)
 

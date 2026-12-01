@@ -123,6 +123,11 @@ try:
 except ImportError:
     backup_ui = None
 
+try:
+    import scambio_ui             # cartella di scambio col telefono (OneDrive di lavoro): il file va e viene da solo
+except ImportError:
+    scambio_ui = None
+
 APP_NAME = "Help Desk INAIL"
 
 # Colori presi dal logo INAIL
@@ -697,7 +702,10 @@ SETTINGS_DEFAULT = {"tecnico": "", "sede_citta": "Firenze", "indirizzo": "Via De
                     "cartella_verbali_base": "", "verbali_spostati": "", "presenze_cartella": "",
                     "perso_destinatario": "", "numeri_blocco": {},
                     "backup_attivo": "", "backup_cartella": "", "backup_ultimo": "", "backup_tieni": "",
-                    "oggi_avvio": "", "oggi_ultimo": ""}
+                    "oggi_avvio": "", "oggi_ultimo": "",
+                    "scambio_attivo": "", "scambio_cartella": "", "scambio_export": "", "scambio_auto_import": "",
+                    "scambio_foto": "", "scambio_intervallo": "", "scambio_ultimo": "", "scambio_impronta": "",
+                    "scambio_import": "", "scambio_note": "", "scambio_avviso": "", "scambio_chiedi": ""}
 
 
 def settings_path():
@@ -11099,6 +11107,8 @@ if RG is not None and registri_ui is not None:
         RUI.update(sostituto_ui.install(sys.modules[__name__]))
     if backup_ui is not None:
         RUI.update(backup_ui.install(sys.modules[__name__]))
+    if scambio_ui is not None:
+        RUI.update(scambio_ui.install(sys.modules[__name__]))
 
 
 class App(tk.Tk):
@@ -11117,6 +11127,12 @@ class App(tk.Tk):
         # password per aprire il programma (se l'hai messa): senza password giusta non si apre
         self.sec = SEC.Sicurezza(os.path.join(data_dir(), "sicurezza.json")) if SEC else None
         self._pw = None                    # la password di questa sessione (serve ai file protetti)
+        self._scambio_fp = None            # com'erano i dati l'ultima volta che ho controllato la cartella di scambio
+        self._scambio_falliti = set()      # file del telefono che non si sono importati (non li riprovo finché non cambiano)
+        self._scambio_job = None           # il controllo ogni minuto della cartella di scambio
+        self._scambio_avvisati = {}        # file del telefono che aspettano di essere importati: quando ho avvisato l'ultima volta
+        self._scambio_avvisi = []          # gli ultimi avvisi mostrati
+        self._scambio_avviso_win = None    # la finestrella di avviso aperta in questo momento
         if not self.richiedi_accesso():
             self.destroy()
             raise SystemExit(0)
@@ -11180,6 +11196,7 @@ class App(tk.Tk):
         self.after(4500, self.controlla_verbali_vecchi)
         self.after(7000, self.controlla_oggi_avvio)
         self.after(12000, self.controlla_backup_avvio)
+        self.after(25000, self.controlla_scambio_avvio)
 
     # ---------------- promemoria di fine mese: «invia per email le presenze» ----------------
     def controlla_promemoria_presenze(self, oggi=None):
@@ -11479,6 +11496,26 @@ class App(tk.Tk):
             return None
         return RUI["backup_avvio"](self)
 
+    def open_scambio(self):
+        if not RUI or "ScambioDialog" not in RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file scambio_auto.py e scambio_ui.py.")
+            return None
+        return RUI["ScambioDialog"](self)
+
+    def controlla_scambio_avvio(self):
+        """All'avvio: la prima volta propone la cartella di scambio col telefono; se è accesa, parte il controllo ogni minuto."""
+        if not RUI or "scambio_avvio" not in RUI:
+            return None
+        return RUI["scambio_avvio"](self)
+
+    def scambio_chiusura(self):
+        """Alla chiusura: se è cambiato qualcosa, aggiorna il file per il telefono (senza finestre, senza mai bloccare la chiusura)."""
+        try:
+            if RUI and "scambio_chiusura" in RUI:
+                RUI["scambio_chiusura"](self)
+        except Exception:
+            pass
+
     def open_cartellini(self):
         if not RUI or "CartelliniDialog" not in RUI:
             messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file cartellini.py e cartellini_ui.py.")
@@ -11513,6 +11550,7 @@ class App(tk.Tk):
     def _build_menu(self):
         menubar = tk.Menu(self)
         m = tk.Menu(menubar, tearoff=0)
+        m.add_command(label="Cartella di scambio col telefono (OneDrive)…", command=self.open_scambio)
         m.add_command(label="Importa dati dal telefono…", command=self.import_from_phone)
         m.add_command(label="Esporta dati per il telefono…", command=self.export_for_phone)
         m.add_command(label="Importa elenco stanze e persone…", command=self.import_rooms_file)
@@ -16208,30 +16246,49 @@ class App(tk.Tk):
                             "%d stampanti, %d cambi toner, %d interventi del tecnico e %d "
                             "verbali:\n%s\n\n"
                             "Mandalo al telefono (AirDrop, email o iCloud) e nell'app tocca "
-                            "Scambio > Ricevi dal PC.%s"
+                            "Scambio > Ricevi dal PC.\n(Senza mandare niente: File > Cartella di scambio col "
+                            "telefono lo salva da solo in OneDrive.)%s"
                             % (len(data["utenti"]), len(data["interventi"]), n_foto,
                                len(data["stampanti"]), len(data["toner"]),
                                len(data["manutenzioni"]), len(data["verbali"]), path,
                                "\n\nIl file è PROTETTO: sul telefono ti chiede la password del "
                                "PC." if protetto else ""))
 
-    def import_from_phone(self):
-        path = filedialog.askopenfilename(
-            title="Importa dati dal telefono",
-            filetypes=[("File dati", "*.json"), ("Tutti i file", "*.*")])
+    def _apri_protetto_auto(self, data):
+        """Come apri_file_protetto, ma senza finestre (per la cartella di scambio): usa solo la password di questa sessione.
+        Se non basta, ValueError con la spiegazione."""
+        if not (SEC and SEC.e_cifrato(data)):
+            return data
+        aiuto = "Il file è protetto: aprilo con File › Importa dati dal telefono e scrivi la password."
+        if not SEC.libreria_ok() or not self._pw:
+            raise ValueError(aiuto)
+        try:
+            return SEC.decifra(data, self._pw)
+        except (SEC.PasswordErrata, SEC.FileNonValido):
+            raise ValueError(aiuto)
+
+    def import_from_phone(self, path=None, auto=False):
+        """Importa il file del telefono. auto=True lo usa la cartella di scambio: nessuna finestra, e ritorna
+        {"ok": True, "res": …, "lines": …} oppure {"ok": False, "errore": …}. Dal menu ritorna sempre None."""
         if not path:
-            return
+            path = filedialog.askopenfilename(
+                title="Importa dati dal telefono",
+                filetypes=[("File dati", "*.json"), ("Tutti i file", "*.*")])
+        if not path:
+            return None
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            data = self.apri_file_protetto(data)
+            data = self._apri_protetto_auto(data) if auto else self.apri_file_protetto(data)
             if data is None:
-                return
+                return None
             prima = self.snapshot_user_ids()
             res = import_phone_data(self.db, data)
         except (OSError, ValueError) as e:
+            if auto:
+                return {"ok": False, "errore": str(e)}
             messagebox.showerror(APP_NAME, "Non riesco a leggere il file:\n%s" % e)
-            return
+            return None
         rap_righe = merge_rapidi(self.settings, data)
         if rap_righe:
             self._salva_impostazioni()
@@ -16317,8 +16374,11 @@ class App(tk.Tk):
             lines.append("Liste (trasferte, banco di lavoro, rubrica…): nuove %d, aggiornate %d, già presenti %d"
                          % (rg.get("nuovi", 0), rg.get("aggiornati", 0), rg.get("gia_presenti", 0)))
         lines.extend(rap_righe)
+        if auto:
+            return {"ok": True, "res": res, "lines": lines}
         messagebox.showinfo(APP_NAME, "Importazione completata.\n\n" + "\n".join(lines))
         self.after(300, lambda: self.offer_merge_after(prima))
+        return None
 
     def merge_printers_dialog(self):
         b = self.current_building()
@@ -16664,6 +16724,7 @@ class App(tk.Tk):
             messagebox.showinfo(APP_NAME, "I dati sono in:\n%s" % data_dir())
 
     def on_close(self):
+        self.scambio_chiusura()
         shutil.rmtree(staging_dir(), ignore_errors=True)
         try:
             self.db.close()
