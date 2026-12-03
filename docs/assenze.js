@@ -22,6 +22,18 @@
     return parti.filter(p => p).join("_") + ".docx";
   }
 
+  /* ---------- dove va il file: «Modulo Permessi» / Ferie, Permessi o Malattia / «2026-12 DICEMBRE» ---------- */
+  const NOME_CARTELLA = "Modulo Permessi", SOTTOCARTELLE = ["Ferie", "Permessi", "Malattia"];
+  const SOTTO_DI_TIPO = { "Ferie": "Ferie", "Permesso": "Permessi", "Malattia": "Malattia", "Visita medica": "Permessi", "Altro": "Permessi" };
+  const sottocartellaTipo = tipo => SOTTO_DI_TIPO[tipo || ""] || "Permessi";
+  function sottocartellaMese(dal) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dal || "");
+    if (!m || +m[2] < 1 || +m[2] > 12) throw new AssenzaError("Manca la data del primo giorno: da quella data si sceglie la cartella del mese.");
+    return m[1] + "-" + m[2] + " " + MESI_IT[+m[2] - 1].toUpperCase();
+  }
+  /* le cartelle una dentro l'altra, per esempio ["Modulo Permessi", "Ferie", "2026-12 DICEMBRE"] */
+  const cartellaModulo = (tipo, dal) => [NOME_CARTELLA, sottocartellaTipo(tipo), sottocartellaMese(dal)];
+
   /* ---------- il testo dei campi dentro il file Word ---------- */
   const xesc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const conta = (s, x) => s.split(x).length - 1;
@@ -127,6 +139,7 @@
     const d = {};
     for (const k of ["tipo", "altro", "dal", "al", "ora_da", "ora_a", "copertura", "altra_mod", "note"]) d[k] = a[k];
     const sost = a.sostituto || (a.copertura === "Risorsa sostitutiva" ? R.unaRiga(an.sostituto, 120) : "");
+    if (d.tipo === "Malattia") { d.tipo = "Altro"; d.altro = "Malattia"; }     /* sul foglio non c'è la casella «Malattia»: si segna «Altro: Malattia» */
     return Object.assign(d, { nome_completo: nome + " " + cognome, telefono: R.unaRiga(an.telefono, 30), sostituto: sost, misure, cognome, nome });
   }
   const utf8 = s => new TextEncoder().encode(s);
@@ -177,7 +190,7 @@
   }
   function firmaDaDati(dati) { const f = dati && dati.firma && dati.firma[0]; return f && f.data ? f.data : ""; }
 
-  window.ASSENZE = { MESI_IT, AssenzaError, nomeFile, compilaXml, datiModulo, creaDocx, scriviZip, misureFirma, pngDim, firmaBytes, firmaDaDati, crc32, parti, UID_ANAGRAFICA };
+  window.ASSENZE = { MESI_IT, AssenzaError, nomeFile, NOME_CARTELLA, SOTTOCARTELLE, sottocartellaTipo, sottocartellaMese, cartellaModulo, compilaXml, datiModulo, creaDocx, scriviZip, misureFirma, pngDim, firmaBytes, firmaDaDati, crc32, parti, UID_ANAGRAFICA };
   if (typeof document === "undefined") return;     /* niente schermo (prove automatiche): qui finisce la parte del file Word */
 
   /* ====================================================================================================
@@ -228,7 +241,8 @@
       show(msgEl, "Creo il modulo Word…");
       const r = A.creaDocx(dati, an, png, sede);
       const file = new File([r.bytes], r.nome, { type: DOCX });
-      if (await deliver(file, msgEl)) show(msgEl, `Modulo pronto: «${r.nome}».` + (png ? "" : " La firma non c'è ancora: la casella in fondo è vuota. Per averla scritta da sola vai in Lavoro › I miei dati per i moduli."));
+      const dove = A.cartellaModulo(dati.tipo, dati.dal).join(" › ");
+      if (await deliver(file, msgEl)) show(msgEl, `Modulo pronto: «${r.nome}». Salvalo in File › ${dove}.` + (png ? "" : " La firma non c'è ancora: la casella in fondo è vuota. Per averla scritta da sola vai in Lavoro › I miei dati per i moduli."));
     } catch (e) {
       show(msgEl, e instanceof A.AssenzaError ? e.message : "Non sono riuscito a creare il modulo Word: " + e.message, true);
     }

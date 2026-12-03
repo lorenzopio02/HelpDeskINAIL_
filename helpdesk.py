@@ -711,7 +711,7 @@ SETTINGS_DEFAULT = {"tecnico": "", "sede_citta": "Firenze", "indirizzo": "Via De
                     "scambio_attivo": "", "scambio_cartella": "", "scambio_export": "", "scambio_auto_import": "",
                     "scambio_foto": "", "scambio_intervallo": "", "scambio_ultimo": "", "scambio_impronta": "",
                     "scambio_import": "", "scambio_note": "", "scambio_avviso": "", "scambio_chiedi": "",
-                    "firma_ts": "", "firma_tolta": "", "assenze_cartella": ""}
+                    "firma_ts": "", "firma_tolta": "", "assenze_cartella": "", "assenze_base": ""}
 
 
 def settings_path():

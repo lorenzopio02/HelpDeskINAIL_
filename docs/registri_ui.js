@@ -281,7 +281,7 @@
       <div id="oForm">${html}</div><div id="oErr"></div>
       <button class="btn green" type="button" data-a="salva">Salva</button>
       ${rec && coll === "trasferta" ? `<button class="btn" type="button" data-a="cal" data-u="${rec.uid}">📅 Aggiungi al calendario</button>` : ""}
-      ${coll === "assenza" ? `<button class="btn navy" type="button" data-a="modwordform">📄 Crea il modulo Word</button><div class="hint" style="margin-top:0">Il modulo si crea con quello che c'è scritto qui sopra, anche senza salvare. Esce con il nome «Modulistica Ferie - Permessi_Mese_Cognome_Nome_Inail…».</div>` : ""}
+      ${coll === "assenza" ? `<button class="btn navy" type="button" data-a="modwordform">📄 Crea il modulo Word</button><div class="hint" style="margin-top:0">Il modulo si crea con quello che c'è scritto qui sopra, anche senza salvare. Esce con il nome «Modulistica Ferie - Permessi_Mese_Cognome_Nome_Inail…». Poi lo salvi in File › Modulo Permessi › Ferie, Permessi o Malattia (secondo il tipo) › cartella del mese: il telefono non può scegliere la cartella da solo, ma ti dice quale.</div>` : ""}
       ${rec && HOOKS.extra ? HOOKS.extra(coll, rec) : ""}
       ${rec ? `<button class="btn red" type="button" data-a="elimina">Elimina</button>` : ""}
       <button class="btn" type="button" data-a="indietro">Annulla</button>`;

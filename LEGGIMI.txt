@@ -10,6 +10,37 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 50, PC + telefono): I MODULI DI FERIE, PERMESSI E MALATTIA VANNO DA SOLI NELLA CARTELLA GIUSTA.
+   1) TIPO "MALATTIA" nella lista Ferie e permessi (PC e telefono): ora i tipi sono Ferie, Permesso, Malattia, Visita medica, Altro.
+      Il tuo modulo Word non ha la casella "Malattia": per non toccarlo, sul foglio la malattia si segna "Altro: Malattia" (il resto
+      e' uguale alle altre richieste). Se vuoi un'altra scritta, dimmelo.
+   2) CARTELLE (PC). La PRIMA volta che premi "Crea il modulo Word" il programma ti spiega e ti chiede UNA cartella (per esempio una in
+      OneDrive). Dentro crea "Modulo Permessi" con tre cartelle: Ferie, Permessi, Malattia. Da quel momento NON chiede piu' niente:
+      il modulo va da solo in   Modulo Permessi / <tipo> / <mese> / file.docx   per esempio
+         Modulo Permessi / Ferie / 2026-12 DICEMBRE / Modulistica Ferie - Permessi_Dicembre_Sica_Lorenzo_Pio_InailFirenze.docx
+      - il TIPO sceglie la cartella: Ferie -> Ferie; Permesso, Visita medica e Altro -> Permessi; Malattia -> Malattia;
+      - il MESE viene dal primo giorno ("dal") e la cartella si chiama come quelle delle presenze: "2026-12 DICEMBRE" (con l'anno, cosi'
+        dicembre 2026 e dicembre 2027 non si mescolano e Windows le mette in ordine di data); si crea quando serve;
+      - il nome del file non cambia; se nella cartella c'e' gia' un file con lo stesso nome il programma chiede se sostituirlo
+        (No = tiene il vecchio e salva questo come "... (2).docx"); dopo averlo creato il PC lo apre;
+      - la cartella si cambia da "Lavoro" > "Dove salvo i moduli di ferie e permessi" (Scegli la cartella... / Apri la cartella). Se scegli
+        proprio una cartella che si chiama "Modulo Permessi" non ne crea un'altra dentro. Se la cartella sparisce, il programma lo dice e
+        te ne chiede una nuova.
+   3) TELEFONO. L'iPhone non lascia a un'app scegliere la cartella: il file passa dal menu "Condividi" e lo salvi tu in File. Per questo
+      sotto il pulsante e dopo la creazione l'app ti scrive IN QUALE cartella metterlo, per esempio
+      "Salvalo in File > Modulo Permessi > Ferie > 2026-12 DICEMBRE". Di solito iOS si ricorda l'ultima cartella usata.
+   COSA E' CAMBIATO (file): PC = assenze.py, assenze_ui.py, registri.py, registri_ui.py, helpdesk.py, LEGGIMI.txt. Telefono = cartella "docs"
+   (assenze.js, registri.js, registri_ui.js, aiuto.js, sw.js; versione "helpdesk-v50"). Se hai gia' messo la versione 49 basta cambiare questi
+   (ma e' piu' sicuro sostituire tutto con lo zip).
+   PER AGGIORNARE: come la versione 49 (sostituisci i file su GitHub, aspetta Actions verde, scarica il nuovo .exe; sul telefono chiudi e
+   riapri l'app due volte).
+   PROVATO (con dati inventati): cartella giusta per ogni tipo e mese (ferie, permesso, visita medica, malattia; dicembre, gennaio, febbraio),
+   prima scelta della cartella, nessuna domanda dalla seconda volta, file gia' presente (sostituisci / "(2)"), cartella sparita, cartella
+   scelta gia' chiamata "Modulo Permessi", annullo della scelta, senza firma; PC e telefono danno lo stesso nome di cartella e lo
+   stesso file Word anche per la malattia (80 cartelle e 288 file Word confrontati).
+   NON PROVATO: le vere finestre di Windows per scegliere la cartella (nel collaudo sono finte), OneDrive di lavoro, Word vero, iPhone vero.
+   LIMITI: sul telefono la cartella non si crea da sola (lo dice l'app e la scegli tu). Le vecchie impostazioni "ultima cartella" della
+   versione 49 non servono piu'. I moduli gia' creati con la versione 49 restano dove li avevi messi: non vengono spostati.
  - NOVITA' (versione 49, PC + telefono): NUOVA SEZIONE "LAVORO" CON IL MODULO WORD DI FERIE E PERMESSI E LA FIRMA UNA VOLTA SOLA.
    Cosa c'e' di nuovo:
    1) SEZIONE "LAVORO" (PC: nuova scheda "Lavoro" in alto, vicino a Stampanti e Verbali; telefono: nuovo pulsante "Lavoro" in basso).

@@ -12,6 +12,7 @@ v3/parity_assenze.py controlla che i due file Word che ne escono siano uguali.
 Qui non c'è nessuna finestra: si può provare anche senza tkinter.
 """
 import io
+import os
 import re
 import struct
 import zipfile
@@ -49,6 +50,66 @@ def nome_file(dal, cognome, nome, sede):
         raise AssenzaError("Manca la data del primo giorno: dal mese di quella data prende il nome il file.")
     parti = [NOME_BASE, MESI_IT[int(m.group(2)) - 1], _pezzo(cognome, "_"), _pezzo(nome, "_"), "Inail" + _pezzo(sede, "")]
     return "_".join(p for p in parti if p) + ".docx"
+
+
+# ------------------------------------------------------------------------------------------------
+# Dove va il file: «Modulo Permessi» / Ferie, Permessi o Malattia / «2026-12 DICEMBRE» / il file Word
+# (la cartella di partenza la scegli la prima volta; poi il programma ci mette ogni modulo da solo)
+# ------------------------------------------------------------------------------------------------
+NOME_CARTELLA = "Modulo Permessi"
+SOTTOCARTELLE = ("Ferie", "Permessi", "Malattia")
+# «Visita medica» e «Altro» sono permessi; «Malattia» ha la sua cartella
+SOTTO_DI_TIPO = {"Ferie": "Ferie", "Permesso": "Permessi", "Malattia": "Malattia", "Visita medica": "Permessi", "Altro": "Permessi"}
+MESI_MAIUSC = [m.upper() for m in MESI_IT]
+
+
+def sottocartella_tipo(tipo):
+    """«Ferie» → Ferie, «Permesso» (e visita medica, altro) → Permessi, «Malattia» → Malattia."""
+    return SOTTO_DI_TIPO.get(tipo or "", "Permessi")
+
+
+def sottocartella_mese(dal):
+    """«2026-12 DICEMBRE» (come le cartelle delle presenze): il mese è quello del primo giorno di assenza."""
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", dal or "")
+    if not m or not 1 <= int(m.group(2)) <= 12:
+        raise AssenzaError("Manca la data del primo giorno: da quella data si sceglie la cartella del mese.")
+    return "%s-%s %s" % (m.group(1), m.group(2), MESI_MAIUSC[int(m.group(2)) - 1])
+
+
+def radice_moduli(base):
+    """La cartella «Modulo Permessi»: dentro la cartella scelta (se hai scelto proprio quella, non ne faccio un'altra dentro)."""
+    base = (base or "").strip()
+    if not base:
+        return ""
+    return base if os.path.basename(os.path.normpath(base)).lower() == NOME_CARTELLA.lower() else os.path.join(base, NOME_CARTELLA)
+
+
+def cartella_modulo(base, tipo, dal):
+    """Dove va il modulo di quella richiesta: Modulo Permessi / Ferie|Permessi|Malattia / mese."""
+    r = radice_moduli(base)
+    if not r:
+        raise AssenzaError("Non so ancora dove salvare i moduli: scegli la cartella.")
+    return os.path.join(r, sottocartella_tipo(tipo), sottocartella_mese(dal))
+
+
+def prepara_cartelle(base):
+    """La prima volta: «Modulo Permessi» con dentro Ferie, Permessi e Malattia (le cartelle dei mesi si fanno quando servono)."""
+    r = radice_moduli(base)
+    for s in SOTTOCARTELLE:
+        os.makedirs(os.path.join(r, s), exist_ok=True)
+    return r
+
+
+def percorso_libero(cartella, nome, esiste=os.path.exists):
+    """Se un file con quel nome c'è già: «… (2).docx», «… (3).docx»."""
+    p = os.path.join(cartella, nome)
+    if not esiste(p):
+        return p
+    rad, est = os.path.splitext(nome)
+    n = 2
+    while esiste(os.path.join(cartella, "%s (%d)%s" % (rad, n, est))):
+        n += 1
+    return os.path.join(cartella, "%s (%d)%s" % (rad, n, est))
 
 
 # ------------------------------------------------------------------------------------------------
@@ -203,6 +264,8 @@ def dati_modulo(assenza, anagrafica, png=None):
     misure = misure_firma(*_sigla_png(png)) if png else None
     d = {k: a[k] for k in ("tipo", "altro", "dal", "al", "ora_da", "ora_a", "copertura", "altra_mod", "note")}
     sost = a["sostituto"] or (R.una_riga(an.get("sostituto"), 120) if a["copertura"] == "Risorsa sostitutiva" else "")
+    if d["tipo"] == "Malattia":                        # sul foglio non c'è la casella «Malattia»: si segna «Altro: Malattia»
+        d["tipo"], d["altro"] = "Altro", "Malattia"
     d.update(nome_completo=nome + " " + cognome, telefono=R.una_riga(an.get("telefono"), 30),
              sostituto=sost, misure=misure, cognome=cognome, nome=nome)
     return d

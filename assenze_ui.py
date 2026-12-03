@@ -110,29 +110,78 @@ def install(H):
     # Il modulo Word
     # ------------------------------------------------------------------------------------------
     def cartella_proposta(app):
-        c = app.settings.get("assenze_cartella") or ""
-        if c and os.path.isdir(c):
-            return c
-        base = app.settings.get("cartella_verbali_base") or app.settings.get("cartella_verbali") or ""
-        if base and os.path.isdir(base):
-            return base
+        """Da dove parte la finestra «scegli la cartella»: la scelta di prima, poi la cartella dei verbali, poi OneDrive."""
+        for c in (app.settings.get("assenze_base"), app.settings.get("cartella_verbali_base"), app.settings.get("cartella_verbali")):
+            if c and os.path.isdir(c):
+                return os.path.dirname(c) if os.path.basename(os.path.normpath(c)).lower() == A.NOME_CARTELLA.lower() else c
+        try:
+            od = H.VX.cartelle_onedrive(os.path.expanduser("~")) if getattr(H, "VX", None) else []
+            if od and os.path.isdir(od[0]):
+                return od[0]
+        except Exception:
+            pass
         return os.path.expanduser("~")
 
+    def scegli_base(parent, app, scelta=None, spiega=True):
+        """Chiede dove tenere la cartella «Modulo Permessi» (la prima volta, o quando la cambi) e la prepara con
+        Ferie, Permessi e Malattia. Ritorna la cartella «Modulo Permessi» pronta, o '' se annulli."""
+        if scelta is None:
+            if spiega:
+                messagebox.showinfo(APP_NAME, "Scegli la cartella dove tenere i moduli di ferie e permessi.\n\n"
+                                    "Dentro creo «%s» con le cartelle Ferie, Permessi e Malattia e, sotto, una cartella per ogni "
+                                    "mese. Ogni modulo va da solo in quella giusta: non te lo chiedo più." % A.NOME_CARTELLA, parent=parent)
+            scelta = filedialog.askdirectory(parent=parent, title="Dove tengo i moduli di ferie e permessi?",
+                                             initialdir=cartella_proposta(app), mustexist=False)
+        if not scelta:
+            return ""
+        try:
+            radice = A.prepara_cartelle(scelta)
+        except OSError as e:
+            messagebox.showerror(APP_NAME, "Non riesco a usare questa cartella.\n\n%s" % e, parent=parent)
+            return ""
+        app.settings["assenze_base"] = radice
+        app._salva_impostazioni()
+        return radice
+
+    def base_moduli(parent, app):
+        """La cartella «Modulo Permessi»: quella scelta (se c'è ancora) o te la chiedo."""
+        b = (app.settings.get("assenze_base") or "").strip()
+        if b and os.path.isdir(b):
+            return b
+        if b:
+            messagebox.showinfo(APP_NAME, "Non trovo più la cartella dei moduli dove l'avevi messa:\n%s\n\nScegli dove si trova adesso "
+                                "(o dove la vuoi)." % b, parent=parent)
+            return scegli_base(parent, app, spiega=False)
+        return scegli_base(parent, app)
+
     def crea_word(parent, app, dati, path=None):
-        """Crea il modulo Word di una richiesta (dati = campi della richiesta). Chiede dove salvarlo, con il nome già
-        scritto come «Modulistica Ferie - Permessi_Mese_Cognome_Nome_Inail…». Ritorna il percorso, o None."""
+        """Crea il modulo Word di una richiesta (dati = campi della richiesta) e lo mette da solo nella cartella giusta:
+        «Modulo Permessi» / Ferie, Permessi o Malattia / mese / «Modulistica Ferie - Permessi_Mese_Cognome_Nome_Inail…».
+        La cartella di partenza si sceglie la prima volta. Ritorna il percorso, o None."""
         allinea_firma(app)
         an = A.leggi_anagrafica(app.db.conn)
         png = firma_locale()
         try:
             nome, contenuto = A.crea_docx(dati, an, png, app.settings.get("sede_citta") or "Firenze")
+            pulito = RG.pulisci_record("assenza", dati or {})
         except A.AssenzaError as e:
             messagebox.showwarning(APP_NAME, str(e), parent=parent)
             return None
         if path is None:
-            path = filedialog.asksaveasfilename(parent=parent, title="Salva il modulo Word", defaultextension=".docx",
-                                                initialfile=nome, initialdir=cartella_proposta(app),
-                                                filetypes=[("Documento Word", "*.docx")])
+            base = base_moduli(parent, app)
+            if not base:
+                return None
+            try:
+                cartella = A.cartella_modulo(base, pulito.get("tipo"), pulito.get("dal"))
+                os.makedirs(cartella, exist_ok=True)
+            except (A.AssenzaError, OSError) as e:
+                messagebox.showerror(APP_NAME, "Non riesco a preparare la cartella del modulo.\n\n%s" % e, parent=parent)
+                return None
+            path = os.path.join(cartella, nome)
+            if os.path.exists(path):
+                if not messagebox.askyesno(APP_NAME, "In questa cartella c'è già un modulo con lo stesso nome:\n%s\n\n"
+                                           "Lo sostituisco?\n(Se rispondi No, tengo il vecchio e salvo questo come «… (2)».)" % nome, parent=parent):
+                    path = A.percorso_libero(cartella, nome)
         if not path:
             return None
         try:
@@ -141,11 +190,9 @@ def install(H):
         except OSError as e:
             messagebox.showerror(APP_NAME, "Non riesco a salvare il file:\n\n%s" % e, parent=parent)
             return None
-        app.settings["assenze_cartella"] = os.path.dirname(path)
-        app._salva_impostazioni()
         avviso = "" if png else ("\n\nLa firma non c'è ancora: la casella in fondo resta vuota. Puoi metterla nella scheda "
                                  "«Lavoro», in «I miei dati per i moduli».")
-        messagebox.showinfo(APP_NAME, "Modulo creato:\n\n%s%s" % (path, avviso), parent=parent)
+        messagebox.showinfo(APP_NAME, "Modulo creato e messo nella cartella giusta:\n\n%s%s" % (path, avviso), parent=parent)
         if hasattr(H, "open_path"):
             H.open_path(path)
         return path
@@ -220,6 +267,21 @@ def install(H):
             ttk.Button(bs, text="Salva i miei dati", style="Save.TButton", command=self.salva).pack(side="left")
             self.msg = ttk.Label(bs, style="Hint.TLabel", text="")
             self.msg.pack(side="left", padx=(12, 0))
+            # dove vanno i moduli Word: si sceglie una volta sola
+            dove = ttk.LabelFrame(f, text="Dove salvo i moduli di ferie e permessi", padding=12)
+            dove.grid(row=5, column=0, sticky="ew", pady=(10, 0))
+            dove.columnconfigure(0, weight=1)
+            self.lbl_dove = ttk.Label(dove, text="", wraplength=820, justify="left")
+            self.lbl_dove.grid(row=0, column=0, columnspan=2, sticky="w")
+            bd = ttk.Frame(dove)
+            bd.grid(row=1, column=0, sticky="w", pady=(8, 0))
+            ttk.Button(bd, text="Scegli la cartella…", command=self.scegli_cartella).pack(side="left")
+            ttk.Button(bd, text="Apri la cartella", command=self.apri_cartella).pack(side="left", padx=(8, 0))
+            ttk.Label(dove, style="Hint.TLabel", wraplength=820, justify="left",
+                      text="Si sceglie una volta sola. Dentro c'è «%s» con Ferie, Permessi e Malattia e, sotto, una cartella per mese "
+                           "(per esempio «2026-12 DICEMBRE»). Il modulo va da solo in quella giusta, secondo il tipo e il mese "
+                           "del primo giorno. «Visita medica» e «Altro» vanno in Permessi." % A.NOME_CARTELLA
+                      ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
             self.aggiorna()
 
         # ---- tessere ----
@@ -248,6 +310,26 @@ def install(H):
             for k, v in self.vars.items():
                 v.set(an.get(k, ""))
             self._mostra_firma()
+            self._mostra_dove()
+
+        def _mostra_dove(self):
+            b = (self.app.settings.get("assenze_base") or "").strip()
+            self.lbl_dove.configure(text=("I moduli vanno in:\n%s" % b) if b else
+                                    "Non l'hai ancora scelta: te la chiedo la prima volta che crei un modulo Word (o scegli ora la cartella).")
+
+        def scegli_cartella(self, scelta=None):
+            r = scegli_base(self, self.app, scelta=scelta, spiega=False)
+            self._mostra_dove()
+            return r
+
+        def apri_cartella(self):
+            b = (self.app.settings.get("assenze_base") or "").strip()
+            if not b or not os.path.isdir(b):
+                b = base_moduli(self, self.app)
+                self._mostra_dove()
+            if b and hasattr(H, "open_path"):
+                H.open_path(b)
+            return b
 
         def _mostra_firma(self):
             png = firma_locale()
@@ -293,4 +375,5 @@ def install(H):
                 hook_firma("tolta")
                 self._mostra_firma()
 
-    return {"LavoroPanel": LavoroPanel, "assenza_crea_word": crea_word, "assenza_allinea_firma": allinea_firma}
+    return {"LavoroPanel": LavoroPanel, "assenza_crea_word": crea_word, "assenza_allinea_firma": allinea_firma,
+            "assenza_scegli_base": scegli_base}
