@@ -29,6 +29,9 @@ STATI_SPEDIZIONE = ["Spedito", "Arrivato", "Problema"]
 STATI_ACCESSO = ["Richiesto", "Concesso", "Rifiutato", "Revocato"]
 TIPI_ACCESSO = ["Cartella condivisa", "SharePoint", "VPN", "Programma", "Posta condivisa", "Altro"]
 TIPI_VUOTI = ["Ritiro", "Già in ufficio (partenza)"]
+TIPI_ASSENZA = ["Ferie", "Permesso", "Visita medica", "Altro"]
+COPERTURE = ["Service Desk", "Risorsa sostitutiva", "Altra modalità"]
+STATI_ASSENZA = ["Da inviare", "Inviata", "Approvata", "Rifiutata"]
 SOGLIA_VUOTI = 6                # toner vuoti in ufficio: da qui «Da fare oggi» ti avvisa
 GIORNI_SPEDIZIONE = 5           # giorni dopo i quali una spedizione non arrivata compare in «Da fare oggi»
 SOSTITUTO_TITOLO = "Istruzioni per chi mi sostituisce"      # la guida che il foglio per il sostituto stampa in fondo
@@ -264,6 +267,31 @@ SCHEMA = {
         "colonne": ["persona", "tipo", "risorsa", "data", "richiedente", "approvatore", "stato", "chiusa"],
         "ordina": [("@stato_accesso", "asc"), ("data", "desc"), ("persona", "asc")],
         "filtri": ["stato", "tipo"], "persone": True},
+    "assenza": {
+        "titolo": "Ferie e permessi", "una": "richiesta", "icona": "🏖",
+        "campi": [_c("tipo", "Che cosa chiedi", "s", opz=TIPI_ASSENZA, default="Ferie", ab="Tipo"),
+                  _c("altro", "Se hai scelto «Altro», scrivi quale", "t"),
+                  _c("dal", "Dal giorno", "d", r=1, default="oggi", ab="Dal"),
+                  _c("al", "Al giorno (lascia vuoto se è un giorno solo)", "d", ab="Al"),
+                  _c("ora_da", "Dalle ore (solo se esci per poche ore)", "o", ab="Dalle"),
+                  _c("ora_a", "Alle ore (solo se esci per poche ore)", "o", ab="Alle"),
+                  _c("copertura", "Chi garantisce il servizio", "s", opz=COPERTURE, default="Service Desk", ab="Servizio"),
+                  _c("sostituto", "Risorsa sostitutiva (nome, telefono, email)", "t"),
+                  _c("altra_mod", "Se hai scelto «Altra modalità», scrivi quale", "t"),
+                  _c("note", "Note", "a", max=400),
+                  _c("stato", "A che punto è", "s", opz=STATI_ASSENZA, default="Da inviare", ab="Stato")],
+        "titolo_voce": ["dal", "tipo"], "sotto_voce": ["@assenza_quando"],
+        "colonne": ["dal", "al", "tipo", "ora_da", "ora_a", "copertura", "stato"],
+        "ordina": [("dal", "desc")], "filtri": ["tipo", "stato"], "persone": False},
+    "mio_modulo": {
+        "titolo": "I miei dati per i moduli", "una": "scheda", "icona": "🪪", "nascosta": True,
+        "campi": [_c("cognome", "Cognome", "t"),
+                  _c("nome", "Nome", "t"),
+                  _c("telefono", "Telefono", "tel"),
+                  _c("sostituto", "Chi ti sostituisce di solito (nome, telefono, email)", "t"),
+                  _c("firma", "Firma", "f", max=1)],
+        "titolo_voce": ["cognome", "nome"], "sotto_voce": [], "colonne": ["cognome", "nome"],
+        "ordina": [("cognome", "asc")], "filtri": [], "persone": False},
     "giro": {
         "titolo": "Giro delle stampanti", "una": "controllo", "icona": "🖨", "nascosta": True,
         "campi": [_c("stampante", "Stampante (uid)", "t", r=1),
@@ -285,7 +313,7 @@ SCHEMA = {
         "filtri": [], "persone": False},
 }
 
-COLL_ORDINE = ["trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale", "ore", "messaggio", "guida",
+COLL_ORDINE = ["assenza", "trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale", "ore", "messaggio", "guida",
               "errore", "vuoti", "spedizione", "accesso"]
 
 
@@ -713,6 +741,21 @@ def valida(coll, dati):
     if coll == "trasferta":
         if dati.get("partenza") and dati.get("arrivo") and dati["arrivo"] < dati["partenza"]:
             err.append("L'ora di rientro è prima di quella di partenza.")
+    if coll == "assenza":
+        dal, al, da, a = dati.get("dal"), dati.get("al"), dati.get("ora_da"), dati.get("ora_a")
+        if dal and al and al < dal:
+            err.append("L'ultimo giorno è prima del primo.")
+        if bool(da) != bool(a):
+            err.append("Per poche ore scrivi sia «dalle ore» sia «alle ore».")
+        elif da and a:
+            if a <= da:
+                err.append("L'ora di fine è prima di quella di inizio.")
+            if al and al != dal:
+                err.append("Le poche ore valgono per un giorno solo: lascia vuoto «Al giorno».")
+        if dati.get("tipo") == "Altro" and not dati.get("altro"):
+            err.append("Scrivi quale altro tipo di assenza.")
+        if dati.get("copertura") == "Altra modalità" and not dati.get("altra_mod"):
+            err.append("Scrivi quale altra modalità garantisce il servizio.")
     return err
 
 
@@ -723,6 +766,8 @@ def mostra(coll, k, d):
     """Valore di un campo come testo da leggere (data gg/mm/aaaa, euro 12,50 €...)."""
     if k == "@vuoti_quanti":
         return vuoti_quanti(d)
+    if k == "@assenza_quando":
+        return assenza_quando(d)
     c = next((x for x in SCHEMA[coll]["campi"] if x["k"] == k), None)
     v = d.get(k)
     if c is None:
@@ -748,6 +793,16 @@ def mostra(coll, k, d):
     if t == "x":
         return "%d %s · %s" % (len(v), "voce" if len(v) == 1 else "voci", euro_testo(spese_cent(v))) if v else ""
     return str(v or "")
+
+
+def assenza_quando(d):
+    """Come si legge una richiesta di ferie o permesso sotto il titolo: ore, ultimo giorno o giornata intera."""
+    if d.get("ora_da") and d.get("ora_a"):
+        return "dalle %s alle %s" % (d["ora_da"], d["ora_a"])
+    al = d.get("al") or ""
+    if al and al != d.get("dal"):
+        return "fino al %s" % data_it(al)
+    return "giornata intera" if d.get("dal") else ""
 
 
 def _unisci(coll, chiavi, d):
@@ -1132,6 +1187,10 @@ def riepilogo(coll, righe, extra=None):
         return t + (" · %d in attesa" % attesa if attesa else "")
     if coll == "errore":
         return "%d %s nel libretto" % (n, "errore" if n == 1 else "errori")
+    if coll == "assenza":
+        da_inviare = sum(1 for r in righe if r["dati"].get("stato") == "Da inviare")
+        t = "%d %s" % (n, "richiesta" if n == 1 else "richieste")
+        return t + (" · %d da inviare" % da_inviare if da_inviare else "")
     if coll == "trasferta":
         return trasferte_riepilogo(righe)
     if coll == "banco":

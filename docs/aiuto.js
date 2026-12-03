@@ -43,6 +43,15 @@
       "La posizione non viene salvata. Se la sede non c'è, scrivi il nome in «Sede» e tocca «Segna qui la sede»: la prossima volta la propone da sola.",
       "Mentre scrivi «Per cosa mi hanno chiamato» compare «💡 Già risolto altre volte» con come hai risolto casi simili (anche i ticket importati da ServiceNow).",
       "«Usa questa soluzione» la copia in «Come ho risolto»: correggila se serve. «Apri» mostra tutto l'intervento." ] },
+    { id: "ferie", icona: "🏖", titolo: "Ferie e permessi: il modulo Word", passi: [
+      "Tocca «💼 Lavoro» in basso. Lì trovi ferie e permessi, trasferte, saldo ore, presenze e il foglio per chi ti sostituisce, tutti insieme.",
+      "Prima volta: in fondo, sotto «I miei dati per i moduli», scrivi cognome, nome, telefono e, se vuoi, chi ti sostituisce di solito. Poi fai la firma col dito («✍ Fai la firma») oppure scegli un'immagine («🖼 Usa un'immagine»). Si fa una volta sola: i dati e la firma valgono per tutti i file che crei, anche per i verbali.",
+      "Tocca «＋ Nuova richiesta di ferie o permesso»: scegli il tipo (ferie, permesso, visita medica, altro), le date dal e al (per un permesso di poche ore scrivi anche da che ora a che ora) e come viene coperta la tua assenza.",
+      "Tocca «📄 Crea il modulo Word»: l'app prepara il file uguale al tuo modulo, con i campi compilati e la tua firma nella casella in fondo, e apre il menu «Condividi». Salvalo in File, mandalo per mail o giralo al PC.",
+      "Il nome del file è «Modulistica Ferie - Permessi_Dicembre_Cognome_Nome_InailFirenze»: il mese è quello del primo giorno di assenza. Se ferie e permesso cadono in mesi diversi fai una richiesta per mese.",
+      "Nella lista, ogni richiesta ha «📄 Modulo Word» e i tasti per segnarla come inviata, approvata o rifiutata.",
+      "La firma si può togliere da «Lavoro» con «Togli la firma»: i moduli già creati la tengono. Dati e firma viaggiano col PC con lo scambio.",
+      "Non l'ho potuto provare su un iPhone vero né aprire il file con il Word del tuo ufficio: controlla il primo modulo prima di mandarlo." ] },
     { id: "presenze", icona: "📅", titolo: "Presenze del mese e promemoria", passi: [
       "Altro › Presenze del mese: scegli mese e anno, tocca un giorno per cambiarlo (8 ordinarie, 8 ferie, 8 malattia, vuoto), poi «Crea il file Excel (.xlsx)».",
       "Sotto trovi l'email già pronta per l'indirizzo aziendale: destinatari, oggetto e testo si copiano con un tocco.",

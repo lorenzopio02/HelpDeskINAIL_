@@ -249,7 +249,6 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
   <label for="fDt">Data e ora</label><input id="fDt" type="datetime-local">
   <div class="row"><div style="flex:2"><label for="fUser">Utente *</label><input id="fUser" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" placeholder="Nome e cognome"></div><div><label for="fMat">Matricola</label><input id="fMat" autocapitalize="characters" autocomplete="off"></div></div>
   <div class="hint" id="userHint"></div>
-  <div class="chips fr" id="lastUsers"></div>
   <label for="fAltri">Altre persone (solo se l'intervento è per più persone)</label>
   <div class="row"><div style="flex:3"><input id="fAltri" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" placeholder="Scrivi un nome"></div><div style="flex:1"><button class="btn sm" type="button" id="btnAltri" style="margin:0;width:100%;min-height:46px">Aggiungi</button></div></div>
   <div class="chips" id="altriChips"></div>
@@ -262,10 +261,8 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
   <div class="hint">Aperto o In attesa = lo ritrovi in «Da seguire» (in alto).</div>
   <div class="row"><div><button class="btn" type="button" id="btnTkOpen">🔗 Apri in ServiceNow</button></div><div><button class="btn" type="button" id="btnTkCopy">📋 Copia per ServiceNow</button></div></div>
   <label for="fReq">Per cosa mi hanno chiamato *</label><textarea id="fReq"></textarea>
-  <div class="chips fr" id="chReq"></div>
   <div id="simBox"></div>
   <label for="fSol">Come ho risolto</label><textarea id="fSol"></textarea>
-  <div class="chips fr" id="chSol"></div>
   <label for="fNote">Note</label><textarea id="fNote" style="min-height:56px"></textarea>
   <div id="fExtra"></div>
   <label>Foto</label>
@@ -388,6 +385,7 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
  </section>
 
  <!-- SCAMBIO -->
+ <section id="p-lav" class="hidden"><div id="lavBody"></div></section>
  <section id="p-oth" class="hidden"><div id="othBody"></div></section>
  <section id="p-ex" class="hidden">
   <h2>Scambio con il PC</h2>
@@ -427,6 +425,7 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
  <button data-p="usr"><b>👤</b>Utenti</button>
  <button data-p="prn"><b>🖨</b>Stampanti</button>
  <button data-p="ver"><b>📝</b>Verbali</button>
+ <button data-p="lav"><b>💼</b>Lavoro</button>
  <button data-p="oth"><b>⋯</b>Altro</button>
  <button data-p="ex"><b>⇄</b>Scambio</button>
 </nav>
@@ -563,8 +562,8 @@ function shrink(file, max = 1800) {
 
 /* ================== Stato ================== */
 let users = [], editUid = null, photos = [], autoFor = null, sediList = [...SEDI], altri = [];
-/* Versione 2: indirizzi dei link rapidi e frasi pronte (si scrivono nell'app; PC e telefono si scambiano l'elenco più recente) */
-let LINKCFG = RAP.puliscLink(null), FRASICFG = RAP.puliscFrasi(null), RAPPC = {};      /* RAPPC: la versione arrivata dal PC (non va rimandata indietro se non la cambi) */
+/* Versione 2: indirizzi dei link rapidi (si scrivono nell'app; PC e telefono si scambiano l'elenco più recente) */
+let LINKCFG = RAP.puliscLink(null), RAPPC = {};      /* RAPPC: la versione arrivata dal PC (non va rimandata indietro se non la cambi) */
 /* persone unite (o rinominate) sul PC: «nome vecchio (chiave)» -> «nome che resta». Serve a non far tornare i doppioni */
 let uniU = {};
 /* dalla chiave di un nome vecchio alla persona che resta (segue anche più unioni di fila); null se non è un nome unito */
@@ -620,8 +619,8 @@ async function loadUsers() {
     $(id).innerHTML = `<option value="">Tutte</option>` + list.map(s => `<option>${esc(s)}</option>`).join("");
     $(id).value = list.includes(cur) ? cur : "";
   }
-  LINKCFG = RAP.puliscLink(await getMeta("rapLink")); FRASICFG = RAP.puliscFrasi(await getMeta("rapFrasi")); RAPPC = (await getMeta("rapPC")) || {};
-  renderLinks(); renderChips(); await renderLast();
+  LINKCFG = RAP.puliscLink(await getMeta("rapLink")); RAPPC = (await getMeta("rapPC")) || {};
+  renderLinks();
   renderSync();
 }
 async function stats() {
@@ -638,13 +637,14 @@ $("sOpenBox").onclick = () => { ["rUser", "rSede", "rTicket", "rTicketNo", "rDal
 /* ================== Navigazione ================== */
 function go(p) {
   const giaQui = !$("p-" + p).classList.contains("hidden");
-  ["new", "reg", "usr", "prn", "ver", "oth", "ex"].forEach(x => $("p-" + x).classList.toggle("hidden", x !== p));
+  ["new", "reg", "usr", "prn", "ver", "lav", "oth", "ex"].forEach(x => $("p-" + x).classList.toggle("hidden", x !== p));
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
   window.scrollTo(0, 0);
   if (p === "reg") { renderReg(); if (window.TOSCANA) TOSCANA.entering(); }
   if (p === "usr") renderUsers();
   if (p === "prn") renderPrn();
   if (p === "ver") VER.render();
+  if (p === "lav" && window.LAV) LAV.render();
   const pronto = (p === "oth" && window.OTH) ? OTH.render(giaQui) : null;           /* promessa: «Altro» è disegnato quando finisce */
   if (p === "ex") renderEx();
   renderSync();
@@ -672,7 +672,6 @@ function userHint() {
     autoFor = null; $("fMat").value = $("fSede").value = $("fTel").value = $("fSn").value = $("fImei").value = "";
   }
   $("userHint").textContent = !t ? "" : m ? "Utente già in lista: dati compilati." : "Nuovo utente: verrà aggiunto alla lista quando salvi.";
-  $("lastUsers").classList.toggle("hidden", !!t);
 }
 $("fUser").addEventListener("input", userHint);
 $("fUser").addEventListener("change", userHint);
@@ -911,24 +910,6 @@ async function copiaSN(r, s, n, el) {
 $("btnTkOpen").onclick = () => openTicket(RAP.ticketPrincipale($("fTicket").value));
 $("btnTkCopy").onclick = () => copiaSN($("fReq").value, $("fSol").value, $("fNote").value, $("newMsg"));
 
-/* pulsanti rapidi e frasi pronte */
-function renderChips() {
-  const fa = (id, voci, campo, kind) => {
-    $(id).innerHTML = voci.map((v, i) => `<button type="button" data-i="${i}">${esc(v.t)}</button>`).join("") + `<button type="button" class="ed" data-ed="1">✎ Modifica</button>`;
-    $(id).querySelectorAll("button[data-i]").forEach(b => b.onclick = () => { const el = $(campo); el.value = RAP.unisciTesti(el.value, voci[+b.dataset.i].x); el.dispatchEvent(new Event("input", { bubbles: true })); });
-    $(id).querySelector("[data-ed]").onclick = () => editFrasi(kind);
-  };
-  fa("chReq", FRASICFG.richieste, "fReq", "richieste"); fa("chSol", FRASICFG.soluzioni, "fSol", "soluzioni");
-}
-/* le ultime persone a cui hai fatto un intervento (in ordine di cognome), per sceglierle con un tocco */
-async function renderLast() {
-  const viste = new Map();
-  for (const i of (await getAll("interventi")).sort((a, b) => b.data_ora.localeCompare(a.data_ora))) { const k = keyOf(i.utente); if (!viste.has(k)) viste.set(k, i.utente); if (viste.size >= 6) break; }
-  const ut = [...viste.entries()].map(([k, nome]) => { const u = users.find(x => x.key === k); return { nome: u ? u.nome : nome, ord: (u && (u.ordine || u.nome)) || nome }; }).sort((a, b) => a.ord.localeCompare(b.ord, "it"));
-  $("lastUsers").innerHTML = ut.length ? `<span class="lbl">Ultimi:</span>` + ut.map((u, i) => `<button type="button" data-i="${i}">${esc(u.nome)}</button>`).join("") : "";
-  $("lastUsers").querySelectorAll("button").forEach(b => b.onclick = () => { $("fUser").value = ut[+b.dataset.i].nome; $("fUser").dispatchEvent(new Event("input", { bubbles: true })); $("fUser").dispatchEvent(new Event("change", { bubbles: true })); });
-}
-
 /* «questo ticket è già registrato»: apri l'intervento che c'è già invece di farne un doppione → "ok" | "torna" | "aperto" */
 async function ticketDoppio(valore, selfUid) {
   const toks = RAP.ticketTokens(valore); if (!toks.length) return "ok";
@@ -956,29 +937,6 @@ async function apriEsistente(x, porta) {
     txt += ` Ci ho aggiunto quello che avevi scritto adesso (stato: ${t.stato}). Controlla e tocca «Salva modifiche».`;
   } else txt += " Controlla e tocca «Salva modifiche».";
   show($("newMsg"), txt); draftSchedule();
-}
-
-/* ---- modifica delle frasi pronte ---- */
-function editFrasi(kind) {
-  const m = $("modal"), tit = kind === "richieste" ? "Pulsanti: per cosa mi hanno chiamato" : "Pulsanti: come ho risolto";
-  let lista = FRASICFG[kind].map(v => ({ ...v }));
-  const leggi = () => { lista = [...m.querySelectorAll(".frRow")].map(r => ({ t: r.querySelector("[data-t]").value, x: r.querySelector("[data-x]").value })); };
-  const disegna = () => {
-    m.innerHTML = `<div class="card full"><h3>${esc(tit)}</h3><div class="hint">Ogni pulsante scrive la sua frase nel campo (se ce n'è già una, la aggiunge sotto). Il nome è quello che vedi sul pulsante. Massimo ${RAP.MAX_FRASI}.</div>` +
-      lista.map((v, i) => `<div class="frRow"><label>Nome del pulsante</label><input data-t maxlength="28" value="${esc(v.t)}"><label>Frase che si scrive</label><textarea data-x maxlength="400" style="min-height:56px">${esc(v.x)}</textarea><button class="btn red sm" type="button" data-del="${i}" style="margin-top:8px">Togli</button></div>`).join("") +
-      `<button class="btn" type="button" id="frAdd"${lista.length >= RAP.MAX_FRASI ? " disabled" : ""}>＋ Aggiungi una frase</button><button class="btn" type="button" id="frDef">Rimetti quelle di partenza</button>
-      <button class="btn green" type="button" id="frOk">Salva</button><button class="btn" type="button" id="frNo">Annulla</button><div id="frMsg"></div></div>`;
-    m.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { leggi(); lista.splice(+b.dataset.del, 1); disegna(); });
-    $("frAdd").onclick = () => { leggi(); lista.push({ t: "", x: "" }); disegna(); m.querySelectorAll("[data-x]")[lista.length - 1].focus(); };
-    $("frDef").onclick = () => { lista = RAP.puliscFrasi(null)[kind]; disegna(); };
-    $("frNo").onclick = () => m.classList.add("hidden");
-    $("frOk").onclick = async () => {
-      leggi();
-      const cfg = RAP.puliscFrasi({ ...FRASICFG, [kind]: lista, modificato: nowIso() });
-      await setMeta("rapFrasi", cfg); FRASICFG = cfg; renderChips(); m.classList.add("hidden");
-    };
-  };
-  disegna(); m.classList.remove("hidden"); m.scrollTop = 0;
 }
 
 /* ---- modifica degli indirizzi (ServiceNow e link rapidi) ---- */
@@ -1805,13 +1763,13 @@ async function buildExport(mode) {
     ...(window.ROOMS ? await ROOMS.exportItems(mode, last) : {}),
     registri: window.REG ? await REG.esporta(mode, last) : [],
     edifici: mode === "all" ? edifici : [], stampanti: mode === "all" ? stampanti : stampanti.filter(stNuova(last)),
-    ...(cfgNuova(LINKCFG, mode, last, RAPPC.link) ? { link_rapidi: LINKCFG } : {}), ...(cfgNuova(FRASICFG, mode, last, RAPPC.frasi) ? { frasi_pronte: FRASICFG } : {}),
+    ...(cfgNuova(LINKCFG, mode, last, RAPPC.link) ? { link_rapidi: LINKCFG } : {}),
     ...(mode === "all" && scortaAll.length ? { scorta: scortaAll.map(r => ({ modello: r.modello, colore: r.colore, quantita: r.quantita, soglia: r.soglia })), scorta_aggiornata: scortaAgg } : {})
   };
 }
 $("btnExport").onclick = async () => {
   const mode = $("exMode").value, data = await buildExport(mode);
-  if (!data.interventi.length && !data.utenti.length && !data.toner.length && !(data.bolle || []).length && !(data.stampanti || []).length && !data.manutenzioni.length && !data.verbali.length && !(data.stanze || []).length && !(data.stanze_foto || []).length && !(data.piante || []).length && !(data.postazioni || []).length && !(data.registri || []).length && !data.link_rapidi && !data.frasi_pronte) return show($("exMsg"), "Non c'è niente di nuovo da inviare.", true);
+  if (!data.interventi.length && !data.utenti.length && !data.toner.length && !(data.bolle || []).length && !(data.stampanti || []).length && !data.manutenzioni.length && !data.verbali.length && !(data.stanze || []).length && !(data.stanze_foto || []).length && !(data.piante || []).length && !(data.postazioni || []).length && !(data.registri || []).length && !data.link_rapidi) return show($("exMsg"), "Non c'è niente di nuovo da inviare.", true);
   const name = `dati_telefono_${localInput().replace(/[-:T]/g, "").slice(0, 12)}.json`;
   let payload = data, protetto = false;
   if (window.SEC) { try { payload = await SEC.proteggi(data); protetto = payload !== data; } catch (e) { return show($("exMsg"), "Non sono riuscito a proteggere il file: " + e.message, true); } }
@@ -1887,11 +1845,10 @@ async function mergeFile(file, restore) {
       fx.innerHTML = campiHtml("intervento", cur);       /* il modulo aperto non perde quello che avevi già scritto */
     }
   }
-  /* link rapidi e frasi pronte: vale l'ultima modifica (fatta sul PC o sul telefono) */
+  /* link rapidi: vale l'ultima modifica (fatta sul PC o sul telefono) */
   let rapMsg = "";
   if (fromPc || restore) {
     if (data.link_rapidi) { const [win, nuovo] = RAP.ilPiuRecente(LINKCFG, RAP.puliscLink(data.link_rapidi)); if (nuovo) { LINKCFG = win; await setMeta("rapLink", win); if (fromPc) { RAPPC.link = win.modificato; await setMeta("rapPC", RAPPC); } renderLinks(); rapMsg += "\nLink rapidi aggiornati (" + (restore ? "dal backup" : "dal PC") + ")."; } }
-    if (data.frasi_pronte) { const [win, nuovo] = RAP.ilPiuRecente(FRASICFG, RAP.puliscFrasi(data.frasi_pronte)); if (nuovo) { FRASICFG = win; await setMeta("rapFrasi", win); if (fromPc) { RAPPC.frasi = win.modificato; await setMeta("rapPC", RAPPC); } renderChips(); rapMsg += "\nFrasi pronte aggiornate (" + (restore ? "dal backup" : "dal PC") + ")."; } }
   }
   let nu = 0, au = 0, ni = 0, ai = 0, sk = 0, ne = 0, ns = 0, nt = 0, pt = 0, skt = 0, nm = 0, am = 0, pm = 0, skm = 0, nsc = 0, nel = 0;
   for (const u of data.utenti || []) {
@@ -2065,6 +2022,8 @@ wire("btnImport", "imFile", false); wire("btnRestore", "rsFile", true);
 <script src="presenze_dati.js"></script>
 <script src="presenze.js"></script>
 <script src="applavoro.js"></script>
+<script src="assenze_modello.js"></script>
+<script src="assenze.js"></script>
 <script src="aiuto.js"></script>
 <script src="verbali.js"></script>
 <script src="stanze.js"></script>

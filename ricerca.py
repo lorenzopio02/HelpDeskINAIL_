@@ -272,7 +272,7 @@ def cerca_tutto(q, dati, limite=40):
     pos = {c: n for n, c in enumerate(R.COLL_ORDINE)}
     for r in dati.get("registri") or []:
         coll, d = r.get("coll"), r.get("dati") or {}
-        if coll not in R.SCHEMA or coll == "modello_cl":
+        if coll not in R.SCHEMA or coll in ("modello_cl", "mio_modulo"):
             continue
         sch = R.SCHEMA[coll]
         c = []

@@ -20,6 +20,7 @@
     "OK": ["#e6f4ea", "#14532d"], "Toner basso": ["#fff1d6", "#8a5200"], "Carta": ["#fff1d6", "#8a5200"], "Errore": ["#fde8ea", "#a91b29"], "Altro": ["#e8edf3", "#33475b"],
     "Spedito": ["#d9e8fb", "#0f3d7a"], "Arrivato": ["#e6f4ea", "#14532d"], "Problema": ["#fde8ea", "#a91b29"],
     "Richiesto": ["#fff1d6", "#8a5200"], "Concesso": ["#e6f4ea", "#14532d"], "Rifiutato": ["#fde8ea", "#a91b29"], "Revocato": ["#e8edf3", "#33475b"],
+    "Da inviare": ["#fff1d6", "#8a5200"], "Inviata": ["#d9e8fb", "#0f3d7a"], "Approvata": ["#e6f4ea", "#14532d"], "Rifiutata": ["#fde8ea", "#a91b29"],
     "Risolto da me": ["#e6f4ea", "#14532d"], "Risolto dal tecnico Konica": ["#d9e8fb", "#0f3d7a"], "Non risolto": ["#fde8ea", "#a91b29"]
   };
   const cambiToner = async () => (await getAll("toner")).map(t => ({ colore: t.colore, data_ora: t.data_ora }));        /* ogni cambio toner lascia un vuoto */
@@ -68,7 +69,7 @@
   async function semina() { if (seminato) return; seminato = true; try { await R.seminaMessaggi(); } catch (e) { seminato = false; } }
   async function hub() {
     await semina();
-    st = { v: "hub" }; F = null;
+    st = { v: "hub" }; F = null; torna = null;
     const cards = [];
     for (const c of R.COLL_ORDINE) {
       const righe = await R.lista(c);
@@ -86,9 +87,11 @@
     st = { v: "tool", tool: id }; F = null;
     body().innerHTML = `<div id="othToolHost"></div>`;
     window.scrollTo(0, 0);
-    t.open($("othToolHost"), () => hub());
+    t.open($("othToolHost"), () => vaiHub());
   }
-  const vaiHub = () => hub();
+  let torna = null;       /* se una lista o uno strumento è stato aperto dalla scheda «Lavoro», la freccia ← riporta là */
+  const vaiHub = () => { if (torna) { const t = torna; torna = null; st = { v: "hub" }; F = null; return t(); } return hub(); };
+  const setTorna = f => { torna = typeof f === "function" ? f : null; };
 
   /* ---------------- elenco ---------------- */
   const mesiOpzioni = () => { const d = new Date(), out = []; for (let i = 0; i < 18; i++) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); out.push([`${x.getFullYear()}-${pad(x.getMonth() + 1)}`, `${R.MESI[x.getMonth()]} ${x.getFullYear()}`]); } return out; };
@@ -218,6 +221,14 @@
       righe.push([d.data && "richiesta il " + R.dataIt(d.data), d.chiusa && "chiusa il " + R.dataIt(d.chiusa), d.ticket && "ticket " + d.ticket].filter(Boolean).join(" · "));
       if (d.stato === "Richiesto") bottoni = `<button class="btn sm green" type="button" data-a="accessostato" data-s="Concesso" data-u="${r.uid}">✔ Concessa</button> <button class="btn sm" type="button" data-a="accessostato" data-s="Rifiutato" data-u="${r.uid}">✖ Rifiutata</button>`;
       else if (d.stato === "Concesso") bottoni = `<button class="btn sm" type="button" data-a="accessostato" data-s="Revocato" data-u="${r.uid}">Revoca</button>`;
+    } else if (coll === "assenza") {
+      testa = tagStato(d.stato);
+      righe.push([d.tipo === "Altro" && d.altro ? "Altro: " + d.altro : "", d.copertura && "servizio: " + d.copertura].filter(Boolean).join(" · "));
+      if (d.note) righe.push(String(d.note).split("\n").join(" ").slice(0, 110));
+      const pross = { "Da inviare": ["Inviata", "✔ Inviata"], "Inviata": ["Approvata", "✔ Approvata"] }[d.stato];
+      bottoni = `<button class="btn sm green" type="button" data-a="modword" data-u="${r.uid}">📄 Modulo Word</button>` +
+        (pross ? ` <button class="btn sm" type="button" data-a="assstato" data-s="${pross[0]}" data-u="${r.uid}">${pross[1]}</button>` : "") +
+        (d.stato === "Inviata" ? ` <button class="btn sm" type="button" data-a="assstato" data-s="Rifiutata" data-u="${r.uid}">✖ Rifiutata</button>` : "");
     } else if (coll === "materiale") {
       const bassa = R.scortaBassa(d);
       testa = `<span class="tag" style="background:${bassa ? "#fde8ea" : "#e6f4ea"};color:${bassa ? "#a91b29" : "#14532d"};font-size:15px">${esc(d.quantita || "0")} ${String(d.quantita || "0").trim() === "1" ? "pezzo" : "pezzi"}</span>${bassa ? `<span class="tag" style="background:var(--redbg);color:var(--redt)">sotto soglia (${esc(d.soglia || "0")})</span>` : ""}`;
@@ -263,13 +274,14 @@
     const cs = sc.campi;
     while (i < cs.length) {
       const c = cs[i], n = cs[i + 1];
-      if (n && c.t === n.t && ["o", "n", "e", "i", "d"].includes(c.t) && !(coll === "banco")) { html += `<div class="row"><div>${campoHtml(c, d)}</div><div>${campoHtml(n, d)}</div></div>`; i += 2; }
+      if (n && c.t === n.t && ["o", "n", "e", "i", "d"].includes(c.t) && !(coll === "banco")) { html += `<div class="row" style="align-items:flex-end"><div>${campoHtml(c, d)}</div><div>${campoHtml(n, d)}</div></div>`; i += 2; }
       else { html += campoHtml(c, d); i++; }
     }
     body().innerHTML = `<div class="row" style="align-items:center;gap:8px"><div style="flex:0 0 auto"><button class="btn sm" type="button" data-a="indietro" style="margin:0">←</button></div><h2 style="margin:0;flex:1">${sc.icona} ${rec ? "Modifica " + esc(sc.una) : esc(nuovo(sc))}</h2></div>
       <div id="oForm">${html}</div><div id="oErr"></div>
       <button class="btn green" type="button" data-a="salva">Salva</button>
       ${rec && coll === "trasferta" ? `<button class="btn" type="button" data-a="cal" data-u="${rec.uid}">📅 Aggiungi al calendario</button>` : ""}
+      ${coll === "assenza" ? `<button class="btn navy" type="button" data-a="modwordform">📄 Crea il modulo Word</button><div class="hint" style="margin-top:0">Il modulo si crea con quello che c'è scritto qui sopra, anche senza salvare. Esce con il nome «Modulistica Ferie - Permessi_Mese_Cognome_Nome_Inail…».</div>` : ""}
       ${rec && HOOKS.extra ? HOOKS.extra(coll, rec) : ""}
       ${rec ? `<button class="btn red" type="button" data-a="elimina">Elimina</button>` : ""}
       <button class="btn" type="button" data-a="indietro">Annulla</button>`;
@@ -543,6 +555,21 @@
       if (ok) show($("oMsg") || $("oErr"), "Calendario pronto: aprilo e scegli «Aggiungi al calendario».");
       return;
     }
+    if (act === "modword") { const r = await trovaRec(a.dataset.u); if (r && window.LAV) LAV.creaWord(r.dati, $("oMsg") || $("oErr")); return; }
+    if (act === "modwordform") {
+      const grezzo = raccogli(), pulito = R.puliscRecord("assenza", grezzo, "");
+      const errori = []; for (const c of S.assenza.campi) if (["d", "o"].includes(c.t) && R.unaRiga(grezzo[c.k]) && !pulito[c.k]) errori.push(MSG_ERR[c.t].replace("%", c.l.split(" (")[0]));
+      errori.push(...R.valida("assenza", pulito));
+      if (errori.length) { $("oErr").innerHTML = `<div class="msg err">${errori.map(esc).join("<br>")}</div>`; $("oErr").scrollIntoView({ block: "center" }); return; }
+      if (window.LAV) LAV.creaWord(pulito, $("oErr")); return;
+    }
+    if (act === "assstato") {
+      const r = await trovaRec(a.dataset.u); if (!r) return;
+      const nuovo = ["Da inviare", "Inviata", "Approvata", "Rifiutata"].includes(a.dataset.s) ? a.dataset.s : "Da inviare";
+      await salvaRec("assenza", Object.assign({}, r.dati, { stato: nuovo }), r.uid);
+      await risultati(); if (window.renderSync) renderSync();
+      return;
+    }
     if (act === "accessostato") {
       const r = await trovaRec(a.dataset.u); if (!r) return;
       const nuovo = ["Concesso", "Rifiutato", "Revocato"].includes(a.dataset.s) ? a.dataset.s : "Richiesto";
@@ -634,6 +661,6 @@
   HOOKS.extra = (coll, rec) => coll === "banco" ? `<button class="btn" type="button" data-a="verbale" data-u="${esc(rec.uid)}">📝 Crea il verbale di consegna</button>`
     : coll === "checklist" ? `<div class="hint">📄 Il Word di restituzione apparati si crea dal programma sul PC (Altro › Checklist › «Word di restituzione…»): dal telefono il Word non si può creare.</div>` : "";
 
-  window.OTH = { lista_: coll => R.lista(coll), salva_: (coll, dati, uid) => salvaRec(coll, dati, uid), render, hub, lista, modulo, addTool, apriTool, hooks: HOOKS, ridimensiona, fotoRidotta, salvaRec, oggi, adesso, tagStato, pdfMese, pdfGuida, init, _st: () => st, _F: () => F };
+  window.OTH = { setTorna, lista_: coll => R.lista(coll), salva_: (coll, dati, uid) => salvaRec(coll, dati, uid), render, hub, lista, modulo, addTool, apriTool, hooks: HOOKS, ridimensiona, fotoRidotta, salvaRec, oggi, adesso, tagStato, pdfMese, pdfGuida, init, _st: () => st, _F: () => F };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

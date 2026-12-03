@@ -179,6 +179,9 @@
     myFirma = (await getMeta("firmaTecnico")) || "";
   }
   const saveSettings = () => setMeta("verbSet", settings);
+  /* la firma del tecnico è una sola: se cambia da qui, lo sa anche la scheda «Lavoro» (che la porta sul PC e nel modulo Word) */
+  async function salvaFirma(v) { await setMeta("firmaTecnico", v); if (v) await setMeta("firmaTolta", ""); if (window.LAV && LAV.firmaCambiata) { try { await LAV.firmaCambiata(v); } catch (e) { /* la firma resta salvata qui */ } } }
+  async function impostaFirma(v, notifica) { myFirma = v || ""; if (notifica) await salvaFirma(myFirma); else await setMeta("firmaTecnico", myFirma); try { renderSet(); } catch (e) { /* scheda non ancora disegnata */ } }
 
   /* ---------- quello che hai già scritto nei verbali precedenti (stessa logica del programma del PC) ---------- */
   const CAMPI_STORICO = ["tipologia", "marca_modello", "provenienza", "destinazione", "contatti", "titolo", "oggetto", "descrizione", "sede_citta", "indirizzo", "cap", "tecnico", "collega", "materiale", "accessori", "dot_modello", "ap_marca", "ap_modello"];
@@ -619,13 +622,13 @@
   SET_KEYS.forEach(k => $("vs_" + k).addEventListener("change", async () => { settings[k] = $("vs_" + k).value.trim(); await saveSettings(); }));
   $("vsSign").onclick = async () => {
     const r = await signPad("tecnico", "La mia firma (tecnico)");
-    if (r) { myFirma = r.data; await setMeta("firmaTecnico", myFirma); renderSet(); }
+    if (r) { myFirma = r.data; await salvaFirma(myFirma); renderSet(); }
   };
   $("vsUp").onclick = async () => {
     const r = await sigUpload("tecnico", { forceKeep: true });
-    if (r) { myFirma = r.data; await setMeta("firmaTecnico", myFirma); renderSet(); }
+    if (r) { myFirma = r.data; await salvaFirma(myFirma); renderSet(); }
   };
-  $("vsDel").onclick = async () => { if (confirm("Togliere la firma salvata dal telefono?")) { myFirma = ""; await setMeta("firmaTecnico", ""); renderSet(); } };
+  $("vsDel").onclick = async () => { if (confirm("Togliere la firma salvata dal telefono?")) { myFirma = ""; await setMeta("firmaTecnico", ""); await setMeta("firmaTolta", "1"); renderSet(); } };
 
   /* ---------- scelta del tipo (dalla scheda utente) ---------- */
   function chooseTipo(u) {
@@ -1078,7 +1081,7 @@
     m.querySelectorAll("[data-sign]").forEach(b => b.onclick = async () => {
       const k = b.dataset.sign, r = await signPad(k, slotLabel(k));
       if (!r) return;
-      if (r.keep) { myFirma = r.data; await setMeta("firmaTecnico", myFirma); }
+      if (r.keep) { myFirma = r.data; await salvaFirma(myFirma); }
       store(cur => setFirma(cur, k, r.data));
     });
     m.querySelectorAll("[data-mine]").forEach(b => b.onclick = () => store(cur => setFirma(cur, "tecnico", myFirma)));
@@ -1087,7 +1090,7 @@
       if (k !== "tecnico") return;                      // l'immagine della firma è solo del tecnico
       const r = await sigUpload(k);
       if (!r) return;
-      if (r.keep) { myFirma = r.data; await setMeta("firmaTecnico", myFirma); }
+      if (r.keep) { myFirma = r.data; await salvaFirma(myFirma); }
       store(cur => setFirma(cur, k, r.data));
     });
     m.querySelectorAll("[data-paper]").forEach(b => b.onchange = () => {
@@ -1153,6 +1156,6 @@
   const apriNuovo = (tipo, ini, utente) => openForm(tipo, null, utente || null, ini || null);
   const apriModifica = uid => showVer(uid);
 
-  window.VER = { render, chooseTipo, exportItems, countNew, merge, tipi: TIPI, cleanDati, imeiProblem, controllaApparati, parseApparati, docOf, sigUpload, imgToSignature,
+  window.VER = { render, chooseTipo, exportItems, countNew, merge, tipi: TIPI, cleanDati, imeiProblem, controllaApparati, parseApparati, docOf, sigUpload, imgToSignature, signPad, impostaFirma, firma: () => myFirma, impostazioni: () => settings,
     chiaveTicket, ticketDi, conTicket, chiaveDoppio, trovaDoppio, cercaDoppio, riassunto, daIntervento, apriNuovo, apriModifica, fileDaDataUrl, ask3, mostra: showVer };
 })();

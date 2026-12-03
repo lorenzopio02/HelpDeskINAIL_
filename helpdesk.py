@@ -119,6 +119,11 @@ except ImportError:
     sostituto_ui = None
 
 try:
+    import assenze_ui             # scheda «Lavoro»: ferie e permessi con il modulo Word, dati per i moduli e firma
+except ImportError:
+    assenze_ui = None
+
+try:
     import backup_ui              # copia di sicurezza automatica (una al giorno, in OneDrive di lavoro) e ripristino
 except ImportError:
     backup_ui = None
@@ -705,7 +710,8 @@ SETTINGS_DEFAULT = {"tecnico": "", "sede_citta": "Firenze", "indirizzo": "Via De
                     "oggi_avvio": "", "oggi_ultimo": "",
                     "scambio_attivo": "", "scambio_cartella": "", "scambio_export": "", "scambio_auto_import": "",
                     "scambio_foto": "", "scambio_intervallo": "", "scambio_ultimo": "", "scambio_impronta": "",
-                    "scambio_import": "", "scambio_note": "", "scambio_avviso": "", "scambio_chiedi": ""}
+                    "scambio_import": "", "scambio_note": "", "scambio_avviso": "", "scambio_chiedi": "",
+                    "firma_ts": "", "firma_tolta": "", "assenze_cartella": ""}
 
 
 def settings_path():
@@ -758,21 +764,14 @@ def link_cfg_from(settings):
     return _cfg_load(settings, "link_rapidi", RP.pulisci_link)
 
 
-def frasi_cfg_from(settings):
-    if RP is None:
-        return {"richieste": [], "soluzioni": [], "modificato": ""}
-    return _cfg_load(settings, "frasi_pronte", RP.pulisci_frasi)
-
-
 def merge_rapidi(settings, data):
-    """Da un file del telefono: collegamenti rapidi e frasi pronte, se quelli del telefono sono stati
+    """Da un file del telefono: i collegamenti rapidi, se quelli del telefono sono stati
     modificati dopo i tuoi. Cambia `settings` (poi vanno salvate) e ritorna le righe da mostrare."""
     righe = []
     if RP is None or not isinstance(data, dict):
         return righe
     for chiave, pulisci, mio, msg in (
-            ("link_rapidi", RP.pulisci_link, link_cfg_from, "Collegamenti rapidi aggiornati (dal telefono)."),
-            ("frasi_pronte", RP.pulisci_frasi, frasi_cfg_from, "Frasi pronte aggiornate (dal telefono).")):
+            ("link_rapidi", RP.pulisci_link, link_cfg_from, "Collegamenti rapidi aggiornati (dal telefono)."),):
         if not isinstance(data.get(chiave), dict):
             continue
         nuovo, dal_telefono = RP.il_piu_recente(mio(settings), pulisci(data[chiave]))
@@ -1163,6 +1162,17 @@ def saved_signature():
     return p if os.path.isfile(p) else None
 
 
+FIRMA_HOOK = None      # la imposta assenze_ui: la firma è una sola, anche per il modulo Word delle ferie e per il telefono
+
+
+def _firma_cambiata(evento, app=None):
+    if FIRMA_HOOK is not None:
+        try:
+            FIRMA_HOOK(evento, app)
+        except Exception:
+            pass
+
+
 def save_signature_image(src):
     """Prepara l'immagine scelta (ritaglia i margini, toglie il fondo bianco) e la salva come
     «la mia firma». Solleva VB.VerbaleError se l'immagine non va bene."""
@@ -1177,6 +1187,7 @@ def save_signature_image(src):
             os.remove(tmp)
         except OSError:
             pass
+    _firma_cambiata("salvata")
     return saved_signature_path()
 
 
@@ -5040,9 +5051,8 @@ def build_phone_export(db, with_photos=False, settings=None):
     out.update(piani)
     if RG is not None:                    # liste della versione 3: per ogni voce vince la modifica più recente
         out["registri"] = RG.esporta(db.conn)
-    if RP is not None:                    # collegamenti rapidi e frasi pronte: vince la modifica più recente
+    if RP is not None:                    # collegamenti rapidi: vince la modifica più recente
         out["link_rapidi"] = link_cfg_from(settings or {})
-        out["frasi_pronte"] = frasi_cfg_from(settings or {})
     return out, n_foto + n_foto_v + n_foto_s + n_foto_b
 
 
@@ -9424,6 +9434,7 @@ class VerbaliSettingsDialog(ModalDialog):
                 os.remove(saved_signature_path())
             except OSError:
                 pass
+            _firma_cambiata("tolta")
         self._show_signature()
 
     def save(self):
@@ -10735,170 +10746,6 @@ class LinkDialog(ModalDialog):
         self.destroy()
 
 
-class FraseDialog(ModalDialog):
-    """Una frase pronta: la scritta del pulsante e il testo che scrive."""
-
-    def __init__(self, parent, titolo, t, x, on_ok):
-        super().__init__(parent, titolo)
-        self.on_ok = on_ok
-        self.geometry("580x300")
-        body = ttk.Frame(self, padding=16)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text="Scritta sul pulsante (breve)").pack(anchor="w")
-        self.var_t = tk.StringVar(value=t)
-        e = ttk.Entry(body, textvariable=self.var_t)
-        e.pack(fill="x", pady=(2, 10))
-        e.focus_set()
-        ttk.Label(body, text="Testo che viene scritto").pack(anchor="w")
-        self.txt = make_text(body, 4)
-        self.txt.pack(fill="x", pady=(2, 0))
-        self.txt.insert("1.0", x)
-        bar = ttk.Frame(body)
-        bar.pack(side="bottom", fill="x", pady=(12, 0))
-        ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
-        ttk.Button(bar, text="OK", style="Save.TButton", command=self.ok).pack(side="right", padx=(0, 8))
-
-    def ok(self):
-        testo = " ".join(self.txt.get("1.0", "end").split())
-        if not testo:
-            messagebox.showwarning(APP_NAME, "Scrivi il testo della frase.", parent=self)
-            return
-        if self.on_ok(" ".join(self.var_t.get().split()), testo) is not False:
-            self.destroy()
-
-
-class FrasiDialog(ModalDialog):
-    """Frasi pronte: i pulsanti sotto «Per cosa mi hanno chiamato» e «Come ho risolto». Le cambi come vuoi
-    (fino a 20 per elenco); PC e telefono si scambiano l'elenco modificato per ultimo."""
-    TITOLI = (("richieste", "Per cosa mi hanno chiamato"), ("soluzioni", "Come ho risolto"))
-
-    def __init__(self, app, cfg, on_save):
-        super().__init__(app, "Frasi pronte")
-        self.app = app
-        self.on_save = on_save
-        self.geometry("840x580")
-        self.liste = {k: [dict(v) for v in cfg.get(k, [])] for k, _ in self.TITOLI}
-        self.trees = {}
-        outer = ttk.Frame(self, padding=14)
-        outer.pack(fill="both", expand=True)
-        ttk.Label(outer, style="Hint.TLabel", wraplength=800, justify="left",
-                  text="Sono i pulsanti che trovi sotto le caselle del nuovo intervento: un tocco e la frase "
-                       "viene scritta (senza ripetere quello che c'è già). Cambiale come vuoi.").pack(
-            anchor="w", pady=(0, 8))
-        bar = ttk.Frame(outer)
-        bar.pack(side="bottom", fill="x", pady=(10, 0))
-        ttk.Button(bar, text="Annulla", command=self.destroy).pack(side="right")
-        ttk.Button(bar, text="Salva", style="Save.TButton", command=self.save).pack(side="right", padx=(0, 8))
-        nb = ttk.Notebook(outer)
-        nb.pack(fill="both", expand=True)
-        for chiave, titolo in self.TITOLI:
-            page = ttk.Frame(nb, padding=10)
-            nb.add(page, text=titolo)
-            btns = ttk.Frame(page)
-            btns.pack(side="bottom", fill="x", pady=(8, 0))
-            ttk.Button(btns, text="Aggiungi…", style="Save.TButton",
-                       command=lambda k=chiave: self.aggiungi(k)).pack(side="left")
-            ttk.Button(btns, text="Modifica…", command=lambda k=chiave: self.modifica(k)).pack(
-                side="left", padx=6)
-            ttk.Button(btns, text="Su", command=lambda k=chiave: self.sposta(k, -1)).pack(side="left")
-            ttk.Button(btns, text="Giù", command=lambda k=chiave: self.sposta(k, 1)).pack(
-                side="left", padx=6)
-            ttk.Button(btns, text="Togli", command=lambda k=chiave: self.togli(k)).pack(side="left")
-            ttk.Button(btns, text="Rimetti quelle di partenza",
-                       command=lambda k=chiave: self.rimetti(k)).pack(side="right")
-            tree = ttk.Treeview(page, columns=("x",), show="tree headings", selectmode="browse")
-            tree.heading("#0", text="Pulsante")
-            tree.heading("x", text="Testo che scrive")
-            tree.column("#0", width=210, stretch=False)
-            tree.column("x", width=540)
-            tree.pack(fill="both", expand=True)
-            tree.bind("<Double-1>", lambda e, k=chiave: self.modifica(k))
-            self.trees[chiave] = tree
-        self.riempi()
-
-    def riempi(self, chiave=None, scelto=None):
-        for k, tree in self.trees.items():
-            if chiave and k != chiave:
-                continue
-            tree.delete(*tree.get_children())
-            for n, v in enumerate(self.liste[k]):
-                tree.insert("", "end", iid=str(n), text=v["t"], values=(v["x"],))
-            if scelto is not None and 0 <= scelto < len(self.liste[k]):
-                tree.selection_set(str(scelto))
-
-    @staticmethod
-    def _pulita(t, x):
-        """La frase pulita (titolo di una riga, testo di una riga, lunghezze massime) o None se è vuota."""
-        d = RP.pulisci_frasi({"richieste": [{"t": t, "x": x}], "soluzioni": []})["richieste"]
-        return d[0] if d else None
-
-    def _indice(self, chiave):
-        sel = self.trees[chiave].selection()
-        if not sel:
-            messagebox.showinfo(APP_NAME, "Seleziona prima una frase.", parent=self)
-            return None
-        return int(sel[0])
-
-    def aggiungi(self, chiave):
-        if len(self.liste[chiave]) >= RP.MAX_FRASI:
-            messagebox.showinfo(APP_NAME, "Puoi tenere al massimo %d frasi per elenco: togline una."
-                                % RP.MAX_FRASI, parent=self)
-            return
-        FraseDialog(self, "Nuova frase", "", "", lambda t, x: self.aggiungi_voce(chiave, t, x))
-
-    def aggiungi_voce(self, chiave, t, x):
-        v = self._pulita(t, x)
-        if not v or len(self.liste[chiave]) >= RP.MAX_FRASI:
-            return False
-        self.liste[chiave].append(v)
-        self.riempi(chiave, len(self.liste[chiave]) - 1)
-        return True
-
-    def modifica(self, chiave):
-        i = self._indice(chiave)
-        if i is None:
-            return
-        v = self.liste[chiave][i]
-        FraseDialog(self, "Modifica frase", v["t"], v["x"], lambda t, x: self.cambia_voce(chiave, i, t, x))
-
-    def cambia_voce(self, chiave, i, t, x):
-        v = self._pulita(t, x)
-        if not v:
-            return False
-        self.liste[chiave][i] = v
-        self.riempi(chiave, i)
-        return True
-
-    def togli(self, chiave):
-        i = self._indice(chiave)
-        if i is None:
-            return
-        del self.liste[chiave][i]
-        self.riempi(chiave, min(i, len(self.liste[chiave]) - 1))
-
-    def sposta(self, chiave, verso):
-        i = self._indice(chiave)
-        if i is None:
-            return
-        j = i + verso
-        if 0 <= j < len(self.liste[chiave]):
-            lst = self.liste[chiave]
-            lst[i], lst[j] = lst[j], lst[i]
-            self.riempi(chiave, j)
-
-    def rimetti(self, chiave):
-        if messagebox.askyesno(APP_NAME, "Rimettere le frasi di partenza in questo elenco?\n\nQuelle che hai "
-                                         "scritto tu in questo elenco si perdono.", parent=self):
-            self.liste[chiave] = [dict(v) for v in RP.pulisci_frasi(None)[chiave]]
-            self.riempi(chiave)
-
-    def save(self):
-        cfg = {"richieste": self.liste["richieste"], "soluzioni": self.liste["soluzioni"],
-               "modificato": now_utc_iso()}
-        self.on_save(RP.pulisci_frasi(cfg))
-        self.destroy()
-
-
 class ControlloDatiDialog(ModalDialog):
     """Cosa manca o non torna negli archivi: persone senza seriale/IMEI/stanza, seriali doppi,
     interventi senza ticket. Solo un elenco per sistemare con calma: non cambia niente da solo.
@@ -11105,6 +10952,8 @@ if RG is not None and registri_ui is not None:
         RUI.update(cartellini_ui.install(sys.modules[__name__]))
     if sostituto_ui is not None:
         RUI.update(sostituto_ui.install(sys.modules[__name__]))
+    if assenze_ui is not None:
+        RUI.update(assenze_ui.install(sys.modules[__name__]))
     if backup_ui is not None:
         RUI.update(backup_ui.install(sys.modules[__name__]))
     if scambio_ui is not None:
@@ -11147,9 +10996,6 @@ class App(tk.Tk):
         self.sedi_cache = []
         self.settings = load_settings()
         self.link_cfg = link_cfg_from(self.settings)
-        self.frasi_cfg = frasi_cfg_from(self.settings)
-        self.last_users = []
-        self.last_users_visible = False
         self.verb_rows = {}
         self.sort_col = "data"
         self.sort_rev = True
@@ -11563,7 +11409,6 @@ class App(tk.Tk):
         m.add_command(label="Sedi e piani…", command=self.open_sedi)
         m.add_command(label="Campi tuoi (campi in più)…", command=self.open_campi)
         m.add_command(label="Collegamenti rapidi (ServiceNow, SharePoint…)…", command=self.open_link_dialog)
-        m.add_command(label="Frasi pronte per gli interventi…", command=self.open_frasi_dialog)
         m.add_command(label="Unisci persone doppie…", command=self.merge_duplicates_dialog)
         m.add_command(label="Unisci doppioni stampanti…", command=self.merge_printers_dialog)
         m.add_separator()
@@ -11640,16 +11485,37 @@ class App(tk.Tk):
         self.tab_users = ttk.Frame(self.nb, padding=18)
         self.tab_print = ttk.Frame(self.nb, padding=10)
         self.tab_verb = ttk.Frame(self.nb, padding=14)
+        self.tab_work = ttk.Frame(self.nb, padding=14)
         self.nb.add(self.tab_new, text="Nuovo intervento")
         self.nb.add(self.tab_reg, text="Registro e filtri")
         self.nb.add(self.tab_users, text="Utenti")
         self.nb.add(self.tab_print, text="Stampanti")
         self.nb.add(self.tab_verb, text="Verbali")
+        self.nb.add(self.tab_work, text="Lavoro")
         self._build_form()
         self._build_registry()
         self._build_users()
         self._build_printers()
         self._build_verbali()
+        self._build_lavoro()
+
+    def _build_lavoro(self):
+        """Scheda «Lavoro»: ferie e permessi, trasferte, saldo ore, presenze, i miei dati per i moduli e la firma."""
+        self.panel_lavoro = None
+        if not RUI or "LavoroPanel" not in RUI:
+            ttk.Label(self.tab_work, foreground=RED, wraplength=900, justify="left",
+                      text="Mancano i file assenze.py, assenze_modello.py e assenze_ui.py accanto a helpdesk.py.\n"
+                           "Caricali su GitHub insieme a helpdesk.py e ricostruisci il programma.").pack(anchor="w")
+            return
+        self.panel_lavoro = RUI["LavoroPanel"](self.tab_work, self)
+        self.nb.bind("<<NotebookTabChanged>>", self._tab_cambiata, add="+")
+
+    def _tab_cambiata(self, event=None):
+        try:
+            if self.panel_lavoro is not None and self.nb.select() == str(self.tab_work):
+                self.panel_lavoro.aggiorna()
+        except tk.TclError:
+            pass
 
     # ---------------- scheda: nuovo intervento ----------------
     def _build_form(self):
@@ -11702,8 +11568,6 @@ class App(tk.Tk):
         bind_autocomplete(self.cb_sede, self.var_sede, lambda: self.sedi_cache)
         self.lbl_hint = ttk.Label(uf, text="", style="Hint.TLabel", wraplength=760, justify="left")
         self.lbl_hint.grid(row=1, column=0, columnspan=5, sticky="w", pady=(3, 0))
-        self.last_users_frame = ttk.Frame(uf)             # «Ultimi:» le ultime persone, un tocco e le scegli
-        self.last_users_frame.grid(row=2, column=0, columnspan=5, sticky="w", pady=(4, 0))
         self.var_user.trace_add("write", self.update_user_hint)
         # «Altre persone»: lo stesso intervento fatto per più persone (la principale resta quella sopra)
         self.altri = []
@@ -11766,8 +11630,6 @@ class App(tk.Tk):
         rf.columnconfigure(0, weight=1)
         self.t_richiesta = make_text(rf, 3)
         self.t_richiesta.grid(row=0, column=0, sticky="ew")
-        self.chips_req = ttk.Frame(rf)                    # frasi pronte sotto la casella
-        self.chips_req.grid(row=1, column=0, sticky="w", pady=(4, 0))
         self.pannello_simili = RUI["PannelloSimili"](rf, self, 2) if "PannelloSimili" in RUI else None
         if self.pannello_simili is not None:                # «Già risolto altre volte»
             self.t_richiesta.bind("<KeyRelease>", lambda e: self.pannello_simili.programma(), add="+")
@@ -11779,8 +11641,6 @@ class App(tk.Tk):
         sf.columnconfigure(0, weight=1)
         self.t_soluzione = make_text(sf, 4)
         self.t_soluzione.grid(row=0, column=0, sticky="ew")
-        self.chips_sol = ttk.Frame(sf)
-        self.chips_sol.grid(row=1, column=0, sticky="w", pady=(4, 0))
 
         ttk.Label(f, text="Note").grid(row=7, column=0, sticky="nw", pady=6, padx=(0, 14))
         self.t_note = make_text(f, 2)
@@ -11819,7 +11679,6 @@ class App(tk.Tk):
                   style="Hint.TLabel").pack(side="right")
         for cb in (self.cb_user, self.cb_sede, self.cb_stato):     # la rotellina sopra una tendina
             cb.bind("<MouseWheel>", self._wheel_su_tendina)        # scorre il modulo, non cambia la voce
-        self.refresh_chips()
 
     def _form_visibile(self):
         try:
@@ -11902,7 +11761,6 @@ class App(tk.Tk):
         typed = self.var_user.get().strip()
         key = key_name(typed)
         match = self.users_by_key.get(key) if typed else None
-        self.show_last_users(not typed)
         if not self._loading_form:
             if match and self._autofilled_for != key:
                 self._autofilled_for = key
@@ -12307,83 +12165,12 @@ class App(tk.Tk):
             self.refresh_linkbar()
         LinkDialog(self, self.link_cfg, salva)
 
-    def open_frasi_dialog(self):
-        if RP is None:
-            messagebox.showinfo(APP_NAME, "In questa copia del programma manca il modulo delle "
-                                          "frasi pronte (rapidi.py).")
-            return
-
-        def salva(cfg):
-            self.frasi_cfg = cfg
-            self.settings["frasi_pronte"] = json.dumps(cfg, ensure_ascii=False)
-            self._salva_impostazioni()
-            self.refresh_chips()
-        FrasiDialog(self, self.frasi_cfg, salva)
-
-    CHIPS_VISIBILI = 6          # i pulsanti delle frasi pronte che si vedono; gli altri stanno nel menu «Altre»
-
-    def refresh_chips(self):
-        """Pulsanti con le frasi pronte sotto «Per cosa mi hanno chiamato» e «Come ho risolto»: una sola
-        riga (le prime 6), le altre nel menu «Altre», così il modulo non diventa più alto."""
-        for box, chiave, testo in ((getattr(self, "chips_req", None), "richieste", getattr(self, "t_richiesta", None)),
-                                   (getattr(self, "chips_sol", None), "soluzioni", getattr(self, "t_soluzione", None))):
-            if box is None:
-                continue
-            for w in box.winfo_children():
-                w.destroy()
-            voci = self.frasi_cfg.get(chiave, [])
-            if not voci:
-                continue
-            ttk.Label(box, text="Frasi pronte:", style="Hint.TLabel").pack(side="left", padx=(0, 6))
-            for v in voci[:self.CHIPS_VISIBILI]:
-                ttk.Button(box, text=v["t"], style="Chip.TButton",
-                           command=lambda w=testo, x=v["x"]: self.add_phrase(w, x)).pack(
-                    side="left", padx=(0, 4))
-            resto = voci[self.CHIPS_VISIBILI:]
-            if resto:
-                mb = ttk.Menubutton(box, text="Altre (%d) ▾" % len(resto), style="Chip.TMenubutton")
-                menu = tk.Menu(mb, tearoff=0)
-                for v in resto:
-                    menu.add_command(label="%s - %s" % (v["t"], one_line(v["x"], 60)),
-                                     command=lambda w=testo, x=v["x"]: self.add_phrase(w, x))
-                mb["menu"] = menu
-                mb.pack(side="left")
-
     def add_phrase(self, widget, frase):
-        """Aggiunge una frase pronta alla casella, senza perdere quello che c'è e senza ripeterla."""
+        """Aggiunge un testo alla casella, senza perdere quello che c'è e senza ripeterlo (lo usa «Usa questa soluzione»)."""
         nuovo = RP.unisci_testi(widget.get("1.0", "end").strip(), frase) if RP else frase
         widget.delete("1.0", "end")
         widget.insert("1.0", nuovo)
         widget.focus_set()
-
-    def refresh_last_users(self):
-        box = getattr(self, "last_users_frame", None)
-        if box is None:
-            return
-        for w in box.winfo_children():
-            w.destroy()
-        self.last_users = self.db.ultimi_utenti(6)
-        if self.last_users:
-            ttk.Label(box, text="Ultimi:", style="Hint.TLabel").pack(side="left", padx=(0, 6))
-            for nome in self.last_users:
-                ttk.Button(box, text=nome, style="Chip.TButton",
-                           command=lambda n=nome: self.pick_last_user(n)).pack(side="left", padx=(0, 4))
-        self.show_last_users(not self.var_user.get().strip())
-
-    def show_last_users(self, show):
-        """«Ultimi:» si vede solo finché non hai scritto il nome di una persona."""
-        box = getattr(self, "last_users_frame", None)
-        if box is None:
-            return
-        self.last_users_visible = bool(show and self.last_users)
-        if self.last_users_visible:
-            box.grid()
-        else:
-            box.grid_remove()
-
-    def pick_last_user(self, nome):
-        self.var_user.set(nome)
-        self.t_richiesta.focus_set()
 
     def set_reg_status(self, text, color=GREEN):
         self.lbl_reg_status.configure(text=text, foreground=color)
@@ -13079,7 +12866,6 @@ class App(tk.Tk):
         self.cb_filter_sede.configure(values=["(Tutte)"] + self.sedi_cache)
         self.cb_u_sede.configure(values=["(Tutte)"] + self.sedi_cache)
         self.fill_users_tree()
-        self.refresh_last_users()
         self.update_user_hint()
         self.refresh_rooms()
 
@@ -16293,15 +16079,14 @@ class App(tk.Tk):
         if rap_righe:
             self._salva_impostazioni()
             self.link_cfg = link_cfg_from(self.settings)
-            self.frasi_cfg = frasi_cfg_from(self.settings)
             self.refresh_linkbar()
-            self.refresh_chips()
         self.refresh_users()
         self.refresh_stats()
         self.apply_filters()
         self.refresh_verbali()
         if hasattr(self, "refresh_rooms"):
             self.refresh_rooms()
+        _firma_cambiata("allinea", self)          # se dal telefono è arrivata la firma, si copia anche qui
         lines = ["Interventi nuovi: %d" % res["interventi_nuovi"],
                  "Interventi aggiornati: %d" % res["interventi_aggiornati"],
                  "Già presenti (saltati): %d" % res["interventi_gia_presenti"],

@@ -172,7 +172,7 @@
     const pos = {}; R.COLL_ORDINE.forEach((c, n) => { pos[c] = n; });
     for (const r of dati.registri || []) {
       const coll = r.coll, d = r.dati || {};
-      if (!R.SCHEMA[coll] || coll === "modello_cl") continue;
+      if (!R.SCHEMA[coll] || coll === "modello_cl" || coll === "mio_modulo") continue;
       const sch = R.SCHEMA[coll], c = [], titolo = R.titolo(coll, d);
       for (const campo of sch.campi) {
         const k = campo.k, t = campo.t, v = d[k];

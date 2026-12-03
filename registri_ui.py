@@ -232,6 +232,13 @@ GUIDE_PC = [
         "«Stampa…» stampa dal PC: scegli la stampante dall'elenco. «Apri la cartella» apre la cartella della persona.",
         "Dopo la firma su carta premi «Scansione firmata…»: scegli la foto o la scansione, il programma la raddrizza, la rende in bianco e nero e la mette in PDF nella cartella della persona, collegata al verbale. «Apri la scansione» la mostra.",
         "Un tuo modello Word si aggiunge con «Da un mio modello Word…» (solo dal PC: dal telefono non si possono creare modelli)."]),
+    ("Ferie e permessi: il modulo Word", [
+        "Apri la scheda «Lavoro»: ferie e permessi, trasferte, saldo ore, presenze e il foglio per chi ti sostituisce sono tutti lì.",
+        "Prima volta: in «I miei dati per i moduli» scrivi cognome, nome, telefono e, se vuoi, chi ti sostituisce di solito. Poi premi «Scegli l'immagine della firma…» (una foto o una scansione della firma su foglio bianco: il programma ritaglia i margini e toglie il fondo). Si fa una volta sola: dati e firma valgono per tutti i file che crei, anche per i verbali, e arrivano da soli sul telefono con lo scambio.",
+        "Premi «＋ Nuova richiesta di ferie o permesso…»: scegli il tipo, le date dal e al (per un permesso di poche ore anche l'ora di inizio e di fine) e come viene coperta la tua assenza.",
+        "Nella lista «Ferie e permessi» seleziona la richiesta e premi «📄 Crea il modulo Word…»: scegli dove salvarlo. Il nome è già scritto: «Modulistica Ferie - Permessi_Dicembre_Cognome_Nome_InailFirenze», con il mese del primo giorno di assenza.",
+        "Il file è uguale al tuo modulo: cambiano solo i campi compilati e, in fondo, la casella con la tua firma. Se la firma non c'è il file si crea lo stesso e la casella resta vuota.",
+        "«✔ Segna come inviata», «✔ Approvata» e «✖ Rifiutata» tengono il conto di come sta andando la richiesta."]),
     ("Giro delle stampanti", [
         "Il giro si fa con il telefono: Altro › Giro delle stampanti. Per ogni stampante tocchi com'è: tutto a posto, toner, carta, errore.",
         "Se c'è un errore scrivi quale e, se vuoi, allega una foto. Se non lo risolvi apri tu il ticket su ServiceNow e nel telefono registri solo il numero INC: data e ora si mettono da sole e la stampante prende il bollino rosso.",
@@ -794,6 +801,8 @@ def install(H):
             self.destroy()
 
     AZIONI = {
+        "assenza": [("📄 Crea il modulo Word…", "modulo_word"), ("✔ Segna come inviata", "segna_inviata"), ("✔ Approvata", "segna_approvata"),
+                    ("✖ Rifiutata", "segna_rifiutata_ass")],
         "trasferta": [("PDF del mese…", "pdf_mese"), ("Aggiungi al calendario (.ics)…", "calendario")],
         "banco": [("Passa allo stato dopo", "avanza"), ("Verbale di consegna…", "verbale_banco")],
         "checklist": [("Modello delle checklist…", "modello"), ("Word di restituzione…", "word_restituzione")],
@@ -809,7 +818,8 @@ def install(H):
     COLORI_STATO = {"Da configurare": "#b36b00", "In corso": "#1f6fb2", "Pronto": "#2c954b", "Consegnato": "#7a8794",
                     "Funziona": "#2c954b", "Da controllare": "#b36b00", "Guasto": "#d12233",
                     "Spedito": "#1f6fb2", "Arrivato": "#2c954b", "Problema": "#d12233",
-                    "Richiesto": "#b36b00", "Concesso": "#2c954b", "Rifiutato": "#d12233", "Revocato": "#7a8794"}
+                    "Richiesto": "#b36b00", "Concesso": "#2c954b", "Rifiutato": "#d12233", "Revocato": "#7a8794",
+                    "Da inviare": "#b36b00", "Inviata": "#1f6fb2", "Approvata": "#2c954b", "Rifiutata": "#d12233"}
 
     def _pagina_immagini(story, width, foto):
         """Pagine in fondo al PDF con le immagini (screenshot) di una guida."""
@@ -1268,6 +1278,33 @@ def install(H):
             messagebox.showinfo(APP_NAME, "Calendario salvato.\n\nApri il file con doppio clic: Outlook (o il calendario del "
                                           "telefono, se lo mandi via email) aggiunge le voci.", parent=self)
             return path
+
+        # ---- ferie e permessi ----
+        def modulo_word(self):
+            """Crea il modulo Word della richiesta scelta: identico al tuo modello, con i campi compilati e la firma in fondo."""
+            r = self.selezionata()
+            if r and "assenza_crea_word" in H.RUI:
+                return H.RUI["assenza_crea_word"](self, self.app, r["dati"])
+            if r:
+                messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file assenze.py, assenze_modello.py e assenze_ui.py.", parent=self)
+
+        def _assenza_stato(self, stato):
+            r = self.selezionata()
+            if not r:
+                return
+            d = dict(r["dati"])
+            d["stato"] = stato
+            RG.salva(self.app.db.conn, "assenza", d, uid=r["uid"], modificato=H.now_utc_iso(), oggi=oggi())
+            self.aggiorna()
+
+        def segna_inviata(self):
+            self._assenza_stato("Inviata")
+
+        def segna_approvata(self):
+            self._assenza_stato("Approvata")
+
+        def segna_rifiutata_ass(self):
+            self._assenza_stato("Rifiutata")
 
         # ---- banco di lavoro ----
         def segna_arrivata(self):

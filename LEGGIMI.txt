@@ -10,6 +10,54 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 49, PC + telefono): NUOVA SEZIONE "LAVORO" CON IL MODULO WORD DI FERIE E PERMESSI E LA FIRMA UNA VOLTA SOLA.
+   Cosa c'e' di nuovo:
+   1) SEZIONE "LAVORO" (PC: nuova scheda "Lavoro" in alto, vicino a Stampanti e Verbali; telefono: nuovo pulsante "Lavoro" in basso).
+      Raccoglie tutto cio' che riguarda il tuo lavoro: Ferie e permessi (nuova lista), Trasferte e appuntamenti, Saldo ore,
+      Presenze del mese, Foglio per chi ti sostituisce. Le liste e gli strumenti che c'erano gia' funzionano come prima: qui sono
+      solo piu' a portata di mano. Sul telefono il tasto "indietro" di una lista aperta da "Lavoro" riporta a "Lavoro".
+   2) FERIE E PERMESSI (lista nuova, nel menu Strumenti del PC e dentro "Lavoro"). Per ogni richiesta scrivi: tipo (Ferie, Permesso,
+      Visita medica, Altro), data dal / al (per un permesso di poche ore anche "dalle ore / alle ore"), come viene garantito il
+      servizio (Service Desk, Risorsa sostitutiva, Altra modalita'), chi ti sostituisce e le note. Ogni richiesta ha uno stato:
+      Da inviare, Inviata, Approvata, Rifiutata, con i tasti per cambiarlo. Viaggia fra PC e telefono con lo scambio, come le altre liste.
+   3) "CREA IL MODULO WORD" (PC: tasto nella lista Ferie e permessi; telefono: "Crea il modulo Word" nel modulo e "Modulo Word" nella lista).
+      Il file e' il TUO Modulo_Assenza_1.docx: e' stato copiato dentro il programma e si cambia soltanto il testo dei campi (nome e
+      cognome, telefono, la casella del tipo che diventa spuntata, le date, le ore, le note, la modalita' di copertura, il sostituto).
+      Stili, margini, carattere, colori e il resto del file restano uguali. L'unica cosa AGGIUNTA e' la casella "Firma" in fondo, sotto a tutto.
+      Il nome del file e' quello della foto che hai mandato: "Modulistica Ferie - Permessi_Dicembre_Cognome_Nome_InailFirenze.docx".
+      Il mese e' quello del primo giorno di assenza ("dal"), scritto in italiano (Gennaio, Febbraio, ...); "Lorenzo Pio" diventa Lorenzo_Pio;
+      la citta' e' quella scritta in Impostazioni (Sede (citta')), "Firenze" se non c'e'.
+   4) FIRMA UNA VOLTA SOLA. In "Lavoro", sotto "I miei dati per i moduli", scrivi cognome, nome, telefono, chi ti sostituisce di solito e
+      metti la firma (PC: "Scegli l'immagine della firma..." con una foto o una scansione su foglio bianco: il programma ritaglia i margini e
+      toglie il fondo; telefono: "Fai la firma" col dito oppure "Usa un'immagine"). E' la STESSA firma dei verbali: se la cambi in un posto
+      vale anche nell'altro, sul PC e sul telefono (arriva con lo scambio; se e' stata cambiata in due posti vince la piu' recente).
+      Se la togli di proposito ("Togli la firma") resta tolta: il programma non te la rimette da solo. I file gia' creati tengono la loro copia.
+      Senza firma il modulo si crea lo stesso e la casella in fondo resta vuota (il programma te lo dice).
+   5) TOLTI su tua richiesta, PC e telefono: gli "Ultimi:" (i nomi suggeriti sotto "Utente") e le "Frasi pronte" (i pulsanti sotto
+      "Per cosa mi hanno chiamato" e "Come ho risolto"). Nel modulo "Nuovo intervento" ora c'e' solo quello che scrivi tu. Sul PC
+      e' sparita anche la voce di menu "Frasi pronte per gli interventi...". Le frasi che avevi scritto non viaggiano piu' fra PC e
+      telefono (se un file vecchio le porta, vengono ignorate). Il resto non cambia: "Collegamenti rapidi", "Altre persone" e
+      "Gia' risolto altre volte" ci sono ancora.
+   Come si usa (la prima volta): 1) apri "Lavoro" e scrivi i tuoi dati e la firma; 2) "Nuova richiesta di ferie o permesso"; 3) "Crea il modulo
+   Word" e salva (PC: scegli la cartella, il nome e' gia' scritto e il programma si ricorda l'ultima cartella; telefono: si apre "Condividi",
+   salvalo in File o mandalo per mail); 4) a richiesta inviata, tocca "Segna come inviata".
+   COSA E' CAMBIATO (file): PC = assenze.py, assenze_modello.py, assenze_ui.py (NUOVI: caricali su GitHub), helpdesk.py, registri.py,
+   registri_ui.py, ricerca.py, .github/workflows/build.yml (nuove righe per i tre file nuovi: senza, nel .exe mancano). Telefono = cartella
+   "docs" (index.html, assenze.js, assenze_modello.js, registri.js, registri_ui.js, verbali.js, ricerca.js, aiuto.js, sw.js; versione "helpdesk-v49").
+   PER AGGIORNARE: 1) su GitHub sostituisci i file del PC elencati sopra (compresi i tre nuovi assenze*.py), .github/workflows/build.yml e la
+   cartella "docs"; 2) aspetta che la costruzione (Actions) finisca con la spunta verde e scarica il nuovo HelpDeskINAIL.exe (il PC cambia
+   solo con il .exe nuovo); 3) sul telefono chiudi e riapri l'app due volte (se vedi ancora la versione vecchia); 4) apri Altro > Aiuto >
+   "Ferie e permessi: il modulo Word" (sul PC: menu Aiuto > Come si usa) per la guida passo-passo.
+   PROVATO (con dati inventati): il file Word creato e' uguale al tuo modello salvo i campi compilati e la casella della firma (controllo
+   riga per riga del file); il file passa il controllo di struttura Word e si apre e si disegna con LibreOffice per tutte e quattro le forme
+   del modulo (ferie dal-al, permesso di poche ore, visita medica, altro); il PC e il telefono creano lo stesso identico file (centinaia di
+   casi, anche con nomi strani, accenti, note lunghe e firme di forme diverse); firma scritta una volta sola e vista su verbali e moduli;
+   lista, stato, scheda "Lavoro", ricerca (i dati personali non compaiono fra i risultati) e menu.
+   NON PROVATO: Word vero (solo LibreOffice), iPhone vero (menu "Condividi", firma col dito), Windows con il .exe nuovo, OneDrive di lavoro.
+   Prima di mandare il primo modulo aprilo e controllalo.
+   LIMITI: se un'assenza va a cavallo di due mesi il nome del file usa il mese di inizio. Se "chi ti sostituisce" e' vuoto, nel modulo il
+   campo "Risorsa sostitutiva" resta vuoto (la scritta tra parentesi quadre del modello sparisce). Il programma non conta i giorni di ferie ne' li toglie da un saldo. Il modulo non viene mandato da solo: lo invii tu.
+
  - NOVITA' (versione 48, PC + telefono): DUE QR PER OGNI STAMPANTE, DA STAMPARE UNA VOLTA SOLA.
    PERCHE': prima il cartellino riportava l'elenco dei toner, quindi ogni volta che arrivava un toner il foglio era vecchio e
    andava ristampato. Ora sul foglio non ci sono piu' i toner: i toner si vedono nell'app, sempre aggiornati.
