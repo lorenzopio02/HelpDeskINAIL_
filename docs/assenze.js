@@ -23,7 +23,8 @@
   }
 
   /* ---------- dove va il file: «Modulo Permessi» / Ferie, Permessi o Malattia / «2026-12 DICEMBRE» ---------- */
-  const NOME_CARTELLA = "Modulo Permessi", SOTTOCARTELLE = ["Ferie", "Permessi", "Malattia"];
+  const COP_ENTRAMBI = "Service Desk e risorsa sostitutiva";      /* tutte e due le caselle segnate (è la scelta di partenza) */
+  const NOME_CARTELLA = "Modulo Permessi", CARTELLA_RIEPILOGO = "Riepilogo annuale", SOTTOCARTELLE = ["Ferie", "Permessi", "Malattia"];
   const SOTTO_DI_TIPO = { "Ferie": "Ferie", "Permesso": "Permessi", "Malattia": "Malattia", "Visita medica": "Permessi", "Altro": "Permessi" };
   const sottocartellaTipo = tipo => SOTTO_DI_TIPO[tipo || ""] || "Permessi";
   function sottocartellaMese(dal) {
@@ -33,6 +34,29 @@
   }
   /* le cartelle una dentro l'altra, per esempio ["Modulo Permessi", "Ferie", "2026-12 DICEMBRE"] */
   const cartellaModulo = (tipo, dal) => [NOME_CARTELLA, sottocartellaTipo(tipo), sottocartellaMese(dal)];
+
+  /* ---------- la crocetta ☒ con un carattere sicuro (come sul PC: «Segoe UI Symbol», c'è in ogni Windows) ---------- */
+  const FONT_SIMBOLI = "Segoe UI Symbol";
+  const RUN_CROCE = /<w:r((?: [^>]*)?)>(<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?(<w:br\/>)?<w:t((?: [^>]*)?)>([^<]*\u2612[^<]*)<\/w:t><\/w:r>/g;
+  function rprSimboli(rpr) {
+    const f = '<w:rFonts w:ascii="' + FONT_SIMBOLI + '" w:eastAsia="' + FONT_SIMBOLI + '" w:hAnsi="' + FONT_SIMBOLI + '" w:cs="' + FONT_SIMBOLI + '"/>';
+    if (!rpr) return "<w:rPr>" + f + "</w:rPr>";
+    rpr = rpr.replace(/<w:rFonts [^>]*\/>/g, "");
+    const m = /^<w:rPr>(<w:rStyle [^>]*\/>)?/.exec(rpr);
+    return rpr.slice(0, m[0].length) + f + rpr.slice(m[0].length);
+  }
+  function crociSicure(xml) {
+    return xml.replace(RUN_CROCE, (_m, attrs, rpr, br, _tattrs, testo) => {
+      rpr = rpr || "";
+      const out = [];
+      if (br) out.push("<w:r" + attrs + ">" + rpr + "<w:br/></w:r>");
+      testo.split("\u2612").forEach((pezzo, i) => {
+        if (i) out.push("<w:r" + attrs + ">" + rprSimboli(rpr) + "<w:t>\u2612</w:t></w:r>");
+        if (pezzo) out.push("<w:r" + attrs + ">" + rpr + '<w:t xml:space="preserve">' + pezzo + "</w:t></w:r>");
+      });
+      return out.join("");
+    });
+  }
 
   /* ---------- il testo dei campi dentro il file Word ---------- */
   const xesc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -57,10 +81,34 @@
     if (w * FIRMA_MAX_H >= h * FIRMA_MAX_W) return [FIRMA_MAX_W, Math.floor(h * FIRMA_MAX_W / w)];
     return [Math.floor(w * FIRMA_MAX_H / h), FIRMA_MAX_H];
   }
-  const bordi = (sx, dx) => {
-    const b = (lato, v) => v === null ? `<w:${lato} w:val="nil"/>` : `<w:${lato} w:val="single" w:sz="8" w:space="0" w:color="auto"/>`;
-    return `<w:tcBorders>${b("top", 1)}${b("left", sx)}${b("bottom", 1)}${b("right", dx)}</w:tcBorders>`;
-  };
+  /* ---------- le tabelle del modulo: tutte della stessa larghezza, stesse due colonne, bordi tutti neri ---------- */
+  const LARG_TAB = 9638, COL_ETICHETTA = 3600, COL_VALORE = LARG_TAB - COL_ETICHETTA;
+  const LATI = ["top", "left", "bottom", "right"];
+  const bordo = lato => `<w:${lato} w:val="single" w:sz="8" w:space="0" w:color="000000"/>`;
+  const BORDI_CELLA = "<w:tcBorders>" + LATI.map(bordo).join("") + "</w:tcBorders>";
+  const PROPRIETA_TABELLA = '<w:tblPr><w:tblW w:w="' + LARG_TAB + '" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblBorders>' +
+    LATI.concat(["insideH", "insideV"]).map(bordo).join("") + '</w:tblBorders>' +
+    '<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/><w:tblLayout w:type="fixed"/><w:tblCellMar>' +
+    '<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/>' +
+    '<w:right w:w="108" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" ' +
+    'w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>';
+  const GRIGLIA_TABELLA = '<w:tblGrid><w:gridCol w:w="' + COL_ETICHETTA + '"/><w:gridCol w:w="' + COL_VALORE + '"/></w:tblGrid>';
+  const SPAZIO_CELLA = '<w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>';
+  const SPAZIO_TITOLO = '<w:pPr><w:spacing w:before="200" w:after="80"/></w:pPr>';
+  function larghezzeRiga(riga) {
+    let n = 0;
+    return riga.replace(/<w:tcW [^>]*\/>/g, () => '<w:tcW w:w="' + (n++ === 0 ? COL_ETICHETTA : COL_VALORE) + '" w:type="dxa"/>');
+  }
+  function allineaUna(t) {
+    t = t.replace(/<w:tblPr>[\s\S]*?<\/w:tblPr>/, () => PROPRIETA_TABELLA);
+    t = t.replace(/<w:tblGrid>[\s\S]*?<\/w:tblGrid>/, () => GRIGLIA_TABELLA);
+    t = t.replace(/<w:tr[ >][\s\S]*?<\/w:tr>/g, larghezzeRiga);
+    t = t.replace(/<w:tcBorders>[\s\S]*?<\/w:tcBorders>/g, () => BORDI_CELLA);
+    return t.replace(/(<w:p(?: [^>]*)?>)(?!<w:pPr>)/g, (_m, apri) => apri + SPAZIO_CELLA);
+  }
+  function allineaTabelle(xml) {
+    return xml.replace(/<w:tbl>[\s\S]*?<\/w:tbl>/g, allineaUna);
+  }
   function immagine(cx, cy) {
     const a = "http://schemas.openxmlformats.org/drawingml/2006/main";
     return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="' + cx + '" cy="' + cy + '"/>' +
@@ -77,10 +125,10 @@
     const i = xml.lastIndexOf("<w:tbl>"), j = i < 0 ? -1 : xml.indexOf("</w:tblGrid>", i);
     if (i < 0 || j < 0) throw new AssenzaError("Il modello del modulo Word non è quello previsto (non trovo le tabelle).");
     const testa = xml.slice(i, j + "</w:tblGrid>".length);
-    const sx = '<w:tc><w:tcPr><w:tcW w:w="5205" w:type="dxa"/>' + bordi(1, 1) + '<w:shd w:val="clear" w:color="auto" w:fill="D9EAF7"/>' +
+    const sx = '<w:tc><w:tcPr><w:tcW w:w="' + COL_ETICHETTA + '" w:type="dxa"/>' + BORDI_CELLA + '<w:shd w:val="clear" w:color="auto" w:fill="D9EAF7"/>' +
       '<w:vAlign w:val="center"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>Firma</w:t></w:r></w:p></w:tc>';
     const cont = misure ? "<w:p>" + immagine(misure[0], misure[1]) + "</w:p>" : "<w:p/>";
-    const dx = '<w:tc><w:tcPr><w:tcW w:w="5205" w:type="dxa"/>' + bordi(null, 1) + '<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>' +
+    const dx = '<w:tc><w:tcPr><w:tcW w:w="' + COL_VALORE + '" w:type="dxa"/>' + BORDI_CELLA + '<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>' +
       '<w:vAlign w:val="center"/></w:tcPr>' + cont + "</w:tc>";
     return testa + '<w:tr><w:trPr><w:trHeight w:val="1000"/></w:trPr>' + sx + dx + "</w:tr></w:tbl>";
   }
@@ -118,13 +166,21 @@
       xml = par(xml, "065FE615", p => una(p, "<w:t>" + "_".repeat(72) + "</w:t>", '<w:t xml:space="preserve">' + righe + "</w:t>"));
     }
     const cop = d.copertura;
-    xml = par(xml, "224B90B2", p => cop === "Service Desk" ? una(p, "☐ Servizio garantito dal Service Desk", "☒ Servizio garantito dal Service Desk")
-      : cop === "Risorsa sostitutiva" ? una(p, "☐ Servizio garantito da risorsa sostitutiva", "☒ Servizio garantito da risorsa sostitutiva")
-        : una(p, "☐ Altra modalità: " + "_".repeat(42), "☒ Altra modalità: " + (d.altra_mod ? xesc(d.altra_mod) : "_".repeat(42))));
+    xml = par(xml, "224B90B2", p => {
+      const sd = cop === "Service Desk" || cop === COP_ENTRAMBI, rs = cop === "Risorsa sostitutiva" || cop === COP_ENTRAMBI;
+      if (sd || rs) {                                  /* si possono segnare tutte e due le caselle */
+        if (sd) p = una(p, "☐ Servizio garantito dal Service Desk", "☒ Servizio garantito dal Service Desk");
+        if (rs) p = una(p, "☐ Servizio garantito da risorsa sostitutiva", "☒ Servizio garantito da risorsa sostitutiva");
+        return p;
+      }
+      return una(p, "☐ Altra modalità: " + "_".repeat(42), "☒ Altra modalità: " + (d.altra_mod ? xesc(d.altra_mod) : "_".repeat(42)));
+    });
     xml = par(xml, "2D41E98C", p => una(p, "[Nome e cognome - recapito telefonico - e-mail]", xesc(d.sostituto)));
     const fine = '<w:p w14:paraId="52A33340"';
     if (conta(xml, fine) !== 1) throw new AssenzaError("Il modello del modulo Word non è quello previsto (non trovo la fine del documento).");
-    return xml.split(fine).join(tabellaFirma(xml, d.misure) + fine);
+    xml = allineaTabelle(xml.split(fine).join(tabellaFirma(xml, d.misure) + fine));
+    for (const pid of ["619EF045", "346F8DF8"]) xml = par(xml, pid, p => p.replace(">", () => ">" + SPAZIO_TITOLO));
+    return crociSicure(xml);
   }
 
   /* ---------- dal record al file ---------- */
@@ -138,9 +194,35 @@
     const misure = png ? misureFirma(...pngDim(png)) : null;
     const d = {};
     for (const k of ["tipo", "altro", "dal", "al", "ora_da", "ora_a", "copertura", "altra_mod", "note"]) d[k] = a[k];
-    const sost = a.sostituto || (a.copertura === "Risorsa sostitutiva" ? R.unaRiga(an.sostituto, 120) : "");
+    const sost = a.sostituto || (a.copertura === "Risorsa sostitutiva" || a.copertura === COP_ENTRAMBI ? R.unaRiga(an.sostituto, 120) : "");
     if (d.tipo === "Malattia") { d.tipo = "Altro"; d.altro = "Malattia"; }     /* sul foglio non c'è la casella «Malattia»: si segna «Altro: Malattia» */
     return Object.assign(d, { nome_completo: nome + " " + cognome, telefono: R.unaRiga(an.telefono, 30), sostituto: sost, misure, cognome, nome });
+  }
+  /* ---------- la mail da mandare insieme al modulo (oggetto e testo già scritti) ---------- */
+  function periodo(a, breve) {
+    const dal = R.dataIt(a.dal), al = R.dataIt(a.al);
+    if (a.ora_da && a.ora_a) return breve ? `il ${dal} dalle ${a.ora_da} alle ${a.ora_a}` : `il giorno ${dal}, dalle ore ${a.ora_da} alle ore ${a.ora_a}`;
+    if (a.al && a.al !== a.dal) return `dal ${dal} al ${al}`;
+    return breve ? `il ${dal}` : `il giorno ${dal}`;
+  }
+  function testoMail(assenza, anagrafica) {
+    const d = datiModulo(assenza, anagrafica, null), a = R.puliscRecord("assenza", assenza || {}, "");
+    const an = anagrafica && typeof anagrafica === "object" ? anagrafica : {};
+    let oggetto, frase;
+    if (a.tipo === "Ferie") { oggetto = "Richiesta ferie"; frase = "Chiedo di poter usufruire di ferie"; }
+    else if (a.tipo === "Permesso") { oggetto = "Richiesta permesso"; frase = "Chiedo di poter usufruire di un permesso"; }
+    else if (a.tipo === "Visita medica") { oggetto = "Richiesta permesso per visita medica"; frase = "Chiedo di poter usufruire di un permesso per visita medica"; }
+    else if (a.tipo === "Malattia") { oggetto = "Comunicazione assenza per malattia"; frase = "Comunico la mia assenza per malattia"; }
+    else { oggetto = `Richiesta assenza (${a.altro})`; frase = `Chiedo di poter usufruire di un'assenza (${a.altro})`; }
+    const sost = d.sostituto, cop = a.copertura;
+    let servizio;
+    if (cop === "Service Desk") servizio = "Il servizio sarà garantito dal Service Desk.";
+    else if (cop === "Risorsa sostitutiva") servizio = "Il servizio sarà garantito dalla risorsa sostitutiva" + (sost ? ` (${sost}).` : ".");
+    else if (cop === COP_ENTRAMBI) servizio = "Il servizio sarà garantito dal Service Desk e dalla risorsa sostitutiva" + (sost ? ` (${sost}).` : ".");
+    else servizio = `Per la continuità del servizio: ${a.altra_mod}.`;
+    const firma = [d.nome_completo].concat(d.telefono ? [d.telefono] : []);
+    const testo = ["Buongiorno,", "", `${frase} ${periodo(a, false)}.`, servizio, "", "In allegato il modulo compilato.", "Resto a disposizione per qualsiasi chiarimento.", "", "Cordiali saluti"].concat(firma).join("\n");
+    return { a: R.puliscMail(an.mail_a), oggetto: `${oggetto} ${periodo(a, true)} - ${d.nome_completo}`, testo };
   }
   const utf8 = s => new TextEncoder().encode(s);
   const deco = u => new TextDecoder("utf-8").decode(u);
@@ -190,7 +272,7 @@
   }
   function firmaDaDati(dati) { const f = dati && dati.firma && dati.firma[0]; return f && f.data ? f.data : ""; }
 
-  window.ASSENZE = { MESI_IT, AssenzaError, nomeFile, NOME_CARTELLA, SOTTOCARTELLE, sottocartellaTipo, sottocartellaMese, cartellaModulo, compilaXml, datiModulo, creaDocx, scriviZip, misureFirma, pngDim, firmaBytes, firmaDaDati, crc32, parti, UID_ANAGRAFICA };
+  window.ASSENZE = { MESI_IT, AssenzaError, testoMail, CARTELLA_RIEPILOGO, nomeFile, NOME_CARTELLA, SOTTOCARTELLE, sottocartellaTipo, sottocartellaMese, cartellaModulo, compilaXml, datiModulo, creaDocx, scriviZip, misureFirma, pngDim, firmaBytes, firmaDaDati, crc32, parti, UID_ANAGRAFICA };
   if (typeof document === "undefined") return;     /* niente schermo (prove automatiche): qui finisce la parte del file Word */
 
   /* ====================================================================================================
@@ -255,15 +337,79 @@
     const cards = [];
     for (const [c, titolo] of RIQ) {
       const righe = await R.lista(c);
-      cards.push(`<button type="button" data-coll="${c}">${R.SCHEMA[c].icona} ${esc(titolo)}<small>${esc(R.riepilogo(c, righe))}</small></button>`);
+      cards.push(`<button type="button" data-coll="${c}">${R.SCHEMA[c].icona} ${esc(titolo)}<small>${esc(R.riepilogo(c, righe, c === "assenza" ? { rimaste: await rimasteTesto() } : undefined))}</small></button>`);
     }
     for (const [id, ic, t, so] of STRUMENTI) cards.push(`<button type="button" data-tool="${id}">${ic} ${esc(t)}<small>${esc(so)}</small></button>`);
     b.innerHTML = `<h2>Lavoro</h2><div class="hint">Tutto quello che riguarda il tuo lavoro: ferie e permessi, trasferte, saldo ore, presenze.</div>
       <button class="btn green" type="button" data-a="nuova">＋ Nuova richiesta di ferie o permesso</button>
       <div class="vgrid" id="lavGrid">${cards.join("")}</div>
+      <h2 style="margin-top:18px">Ferie e permessi di quest'anno</h2>
+      <div class="card vbox" id="lavFerie"></div>
       <h2 style="margin-top:18px">I miei dati per i moduli</h2>
       <div class="card vbox" id="lavDati"></div>`;
+    await disegnaFerie();
     await disegnaDati();
+  }
+  /* ---------- ferie e permessi dell'anno: quanti ne restano, riepilogo in PDF ---------- */
+  let annoSel = 0;
+  const annoCorrente = () => +oggi().slice(0, 4);
+  async function rimasteTesto(anno) {
+    try { return FERIE.rigaRimaste(FERIE.rimaste(await R.lista("assenza"), await anagrafica(), anno || annoCorrente())); } catch (e) { return ""; }
+  }
+  async function disegnaFerie() {
+    const box = $("lavFerie"); if (!box) return;
+    const an = await anagrafica(), y0 = annoCorrente(), anno = annoSel || y0;
+    const righe = FERIE.righeRimaste(FERIE.rimaste(await R.lista("assenza"), an, anno));
+    const attivo = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : "";
+    box.innerHTML = `<label for="lf_anno" style="margin-top:0">Anno</label><select id="lf_anno">${[-1, 0, 1].map(k => `<option${y0 + k === anno ? " selected" : ""}>${y0 + k}</option>`).join("")}</select>
+      <div id="lf_testo" style="margin:8px 0">${righe.map(t => `<div>${esc(t)}</div>`).join("")}</div>
+      <div class="row"><div><label for="lv_ferie_annue">Giorni di ferie all'anno</label><input id="lv_ferie_annue" inputmode="decimal" value="${esc(an.ferie_annue || "")}"></div>
+      <div><label for="lv_permessi_ore">Ore di permesso all'anno</label><input id="lv_permessi_ore" inputmode="decimal" value="${esc(an.permessi_ore || "")}"></div></div>
+      <label for="lv_patrono">Festa del patrono della sede (giorno/mese, per esempio 24/06)</label><input id="lv_patrono" inputmode="numeric" value="${esc(an.patrono === undefined ? "24/06" : an.patrono || "")}">
+      <button class="btn navy" type="button" data-a="pdfanno">📄 Riepilogo dell'anno in PDF</button>
+      <div class="hint">Ogni richiesta toglie i suoi giorni di lavoro: sabati, domeniche e festivi non contano, e un giorno di lavoro vale 8 ore. «Ferie» toglie dalle ferie, «Permesso» dalle ore di permesso; malattia, visita medica e altro si vedono solo nel riepilogo. Le richieste rifiutate non contano. Se hai già preso ferie quest'anno prima di usare l'app, scrivile come richieste con lo stato «Approvata».</div>
+      <div id="lfMsg"></div>`;
+    if (attivo && $(attivo)) $(attivo).focus();
+  }
+  async function pdfAnno(anno, msgEl) {
+    try {
+      const an = await anagrafica(), x = FERIE.riepilogoAnno(await R.lista("assenza"), an, anno);
+      show(msgEl, "Creo il PDF…");
+      const blocks = [{ t: "title", s: x.titolo }];
+      blocks.push(x.righe1.length ? { t: "table", head: x.intest1, weights: x.pesi1, rows: x.righe1 } : { t: "p", s: "Nessuna richiesta in quest'anno." });
+      blocks.push({ t: "gap", h: 6 }, { t: "h", s: "Totali per mese" }, { t: "table", head: x.intest2, weights: x.pesi2, rows: x.righe2 }, { t: "gap", h: 2 });
+      for (const f of x.frasi) blocks.push({ t: "p", bold: true, s: f });
+      blocks.push({ t: "p", s: x.nota });
+      const bytes = HDExport.makeDocPdf({ logo: await HDExport.loadLogo(), blocks, footer: "Copia generata dal telefono il " + fmtDt(localInput().replace("T", " ")) });
+      const file = new File([bytes], FERIE.nomePdf(an, anno), { type: "application/pdf" });
+      if (await deliver(file, msgEl)) show(msgEl, `Riepilogo pronto: «${file.name}». Salvalo in File › ${A.NOME_CARTELLA} › ${A.CARTELLA_RIEPILOGO}.`);
+    } catch (e) {
+      show(msgEl, "Non sono riuscito a creare il PDF: " + e.message, true);
+    }
+  }
+  /* ---------- la mail con il modulo: testo scritto, modulo Word allegato dal foglio di condivisione ---------- */
+  async function preparaMail(dati, msgEl) {
+    try {
+      const an = await anagrafica(), png = A.firmaBytes(await firmaCorrente());
+      const sede = ((await getMeta("verbSet")) || {}).sede_citta || "Firenze";
+      const mail = A.testoMail(dati, an), r = A.creaDocx(dati, an, png, sede);
+      const file = new File([r.bytes], r.nome, { type: DOCX });
+      const dove = mail.a ? `In «A» scrivi: ${mail.a}.` : "Scrivi tu l'indirizzo (per averlo già pronto: Lavoro › I miei dati › A chi mando i moduli).";
+      show(msgEl, "Preparo la mail…");
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: mail.oggetto, text: mail.testo });
+          return show(msgEl, `Scegli la tua app di posta: il modulo è allegato e il testo è scritto. ${dove} Se l'oggetto non compare, è: «${mail.oggetto}».`);
+        }
+      } catch (e) { if (e && e.name === "AbortError") return show(msgEl, "Invio annullato.", true); }
+      let copiato = false;
+      try { await navigator.clipboard.writeText(mail.testo); copiato = true; } catch (e) { /* senza appunti resta il testo qui sotto */ }
+      const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      show(msgEl, `Questo telefono non può girare file e testo insieme: ho scaricato il modulo${copiato ? " e copiato il testo" : ""}. Apri la posta, ${copiato ? "incolla il testo" : "scrivi il testo"} e allega il file. ${dove} Oggetto: «${mail.oggetto}».`);
+    } catch (e) {
+      show(msgEl, e instanceof A.AssenzaError ? e.message : "Non sono riuscito a preparare la mail: " + e.message, true);
+    }
   }
   async function disegnaDati() {
     const box = $("lavDati"); if (!box) return;
@@ -274,6 +420,7 @@
       <div><label for="lv_nome">Nome</label><input id="lv_nome" autocomplete="given-name" value="${esc(an.nome || "")}"></div></div>
       <label for="lv_telefono">Telefono</label><input id="lv_telefono" type="tel" inputmode="tel" autocomplete="tel" value="${esc(an.telefono || "")}">
       <label for="lv_sostituto">Chi ti sostituisce di solito (nome, telefono, email)</label><input id="lv_sostituto" value="${esc(an.sostituto || "")}">
+      <label for="lv_mail_a">A chi mando i moduli (indirizzo email)</label><input id="lv_mail_a" type="email" inputmode="email" autocomplete="off" value="${esc(an.mail_a || "")}">
       <label>La mia firma</label>
       <div id="lv_firma">${firma ? `<img src="${esc(firma)}" alt="la mia firma" style="max-height:70px;max-width:100%;background:#fff;border:1px solid var(--border);border-radius:8px;padding:4px">` : `<div class="hint" style="margin-top:0">Non c'è ancora una firma salvata.</div>`}</div>
       <div class="row"><div><button class="btn navy" type="button" data-a="firma">${firma ? "Cambia la firma" : "✍ Fai la firma"}</button></div><div><button class="btn" type="button" data-a="immagine">🖼 Usa un'immagine</button></div></div>
@@ -297,6 +444,7 @@
     const a = e.target.closest("[data-a]"); if (!a) return;
     const act = a.dataset.a, msg = $("lavMsg");
     if (act === "nuova") return vaiA("assenza", true);
+    if (act === "pdfanno") return pdfAnno(annoSel || annoCorrente(), $("lfMsg"));
     if (!window.VER) return show(msg, "La parte della firma non è ancora pronta: riprova tra un attimo.", true);
     if (act === "firma") { const r = await VER.signPad("tecnico", "La mia firma"); if (r) { await VER.impostaFirma(r.data, true); await disegnaDati(); } return; }
     if (act === "immagine") { const r = await VER.sigUpload("tecnico", { forceKeep: true }); if (r) { await VER.impostaFirma(r.data, true); await disegnaDati(); } return; }
@@ -306,11 +454,23 @@
     }
   }
   async function cambio(e) {
-    const k = ({ lv_cognome: "cognome", lv_nome: "nome", lv_telefono: "telefono", lv_sostituto: "sostituto" })[e.target.id]; if (!k) return;
+    if (e.target.id === "lf_anno") { annoSel = +e.target.value; return disegnaFerie(); }
+    const k = ({ lv_cognome: "cognome", lv_nome: "nome", lv_telefono: "telefono", lv_sostituto: "sostituto", lv_mail_a: "mail_a",
+      lv_ferie_annue: "ferie_annue", lv_permessi_ore: "permessi_ore", lv_patrono: "patrono" })[e.target.id]; if (!k) return;
+    const scritto = e.target.value.trim();
     await salvaAn({ [k]: e.target.value });
-    show($("lavMsg"), "Salvato.");
+    if (k === "ferie_annue" || k === "permessi_ore" || k === "patrono") {
+      await disegnaFerie(); await render_rimaste_tessera();
+      const male = k === "patrono" && scritto && !R.puliscGm(scritto);
+      show($("lfMsg"), male ? "Salvato, ma la festa del patrono non l'ho capita: scrivi giorno e mese, per esempio 24/06." : "Salvato.", male);
+    } else show($("lavMsg"), "Salvato.");
+  }
+  /* aggiorna sotto la tessera «Ferie e permessi» le ferie rimaste, senza ridisegnare la pagina */
+  async function render_rimaste_tessera() {
+    const b = document.querySelector('#lavGrid button[data-coll="assenza"] small'); if (!b) return;
+    b.textContent = R.riepilogo("assenza", await R.lista("assenza"), { rimaste: await rimasteTesto() });
   }
   function init() { const b = body(); if (!b) return; b.addEventListener("click", clic); b.addEventListener("change", cambio); }
-  window.LAV = { render, creaWord, firmaCambiata, allinea, anagrafica };
+  window.LAV = { render, creaWord, preparaMail, pdfAnno, rimasteTesto, firmaCambiata, allinea, anagrafica };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

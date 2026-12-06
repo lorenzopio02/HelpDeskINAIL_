@@ -235,11 +235,20 @@ GUIDE_PC = [
     ("Ferie e permessi: il modulo Word", [
         "Apri la scheda «Lavoro»: ferie e permessi, trasferte, saldo ore, presenze e il foglio per chi ti sostituisce sono tutti lì.",
         "Prima volta: in «I miei dati per i moduli» scrivi cognome, nome, telefono e, se vuoi, chi ti sostituisce di solito. Poi premi «Scegli l'immagine della firma…» (una foto o una scansione della firma su foglio bianco: il programma ritaglia i margini e toglie il fondo). Si fa una volta sola: dati e firma valgono per tutti i file che crei, anche per i verbali, e arrivano da soli sul telefono con lo scambio.",
-        "Premi «＋ Nuova richiesta di ferie o permesso…»: scegli il tipo (ferie, permesso, malattia, visita medica, altro), le date dal e al (per un permesso di poche ore anche l'ora di inizio e di fine) e come viene coperta la tua assenza.",
+        "Premi «＋ Nuova richiesta di ferie o permesso…»: scegli il tipo (ferie, permesso, malattia, visita medica, altro), le date dal e al (per un permesso di poche ore anche l'ora di inizio e di fine) e chi garantisce il servizio mentre manchi. La scelta di partenza segna TUTTE E DUE le caselle del foglio («Servizio garantito dal Service Desk» e «da risorsa sostitutiva») e scrive anche il nome del tuo sostituto; se ti serve una sola casella, o «Altra modalità», cambia la scelta.",
         "Nella lista «Ferie e permessi» seleziona la richiesta e premi «📄 Crea il modulo Word…». La prima volta scegli una cartella (per esempio in OneDrive): dentro il programma crea «Modulo Permessi» con Ferie, Permessi e Malattia. Da quel momento il modulo va da solo nella cartella giusta: il tipo sceglie Ferie, Permessi o Malattia (visita medica e altro vanno in Permessi) e, sotto, c'è una cartella per mese, per esempio «2026-12 DICEMBRE». Il nome è già scritto: «Modulistica Ferie - Permessi_Dicembre_Cognome_Nome_InailFirenze», con il mese del primo giorno di assenza. Se nella cartella c'è già un file con lo stesso nome, ti chiede se sostituirlo.",
         "La cartella si cambia dalla scheda «Lavoro», in «Dove salvo i moduli di ferie e permessi» (c'è anche «Apri la cartella»). La malattia sul foglio si segna «Altro: Malattia»: il tuo modulo non ha la casella Malattia e non lo cambio.",
-        "Il file è uguale al tuo modulo: cambiano solo i campi compilati e, in fondo, la casella con la tua firma. Se la firma non c'è il file si crea lo stesso e la casella resta vuota.",
+        "Il file è il tuo modulo con i campi compilati e, in fondo, la casella con la tua firma. Le tabelle sono tutte della stessa larghezza, con le colonne allineate e i bordi neri. Se la firma non c'è il file si crea lo stesso e la casella resta vuota.",
         "«✔ Segna come inviata», «✔ Approvata» e «✖ Rifiutata» tengono il conto di come sta andando la richiesta."]),
+    ("Ferie rimaste, riepilogo dell'anno e mail", [
+        "Nella scheda «Lavoro», nel riquadro «Ferie e permessi di quest'anno», scrivi una volta sola quanti giorni di ferie e quante ore di permesso hai all'anno e la festa del patrono della sede (a Firenze è il 24 giugno, già scritto). Premi «Salva e ricalcola».",
+        "Ogni richiesta toglie i suoi giorni di lavoro: sabati, domeniche e festivi non contano e un giorno di lavoro vale 8 ore. «Ferie» toglie dalle ferie, «Permesso» dalle ore di permesso. Malattia, visita medica e altro non tolgono niente, ma si vedono nel riepilogo. Le richieste rifiutate non contano.",
+        "Se hai già preso ferie quest'anno prima di usare il programma, scrivile come richieste con lo stato «Approvata»: così il conto torna.",
+        "Quanto resta lo vedi nel riquadro, sotto la tessera «Ferie e permessi» e sotto la lista (per esempio «ferie rimaste 12 su 28»). Con «Anno» guardi anche l'anno prima o quello dopo.",
+        "«📄 Riepilogo dell'anno in PDF…» crea il PDF con tutte le richieste mese per mese, i totali di giorni e ore e quello che resta. Va da solo nella cartella «Modulo Permessi › Riepilogo annuale».",
+        "Mail: nella lista «Ferie e permessi» scegli la richiesta e premi «✉ Mail con il modulo…». Il programma crea il modulo Word, scrive oggetto e testo e prepara una bozza di mail con il modulo già allegato (un file .eml, che Outlook apre pronto da inviare). L'indirizzo a cui mandarla si scrive una volta sola, in «I miei dati per i moduli › A chi mando i moduli».",
+        "Se la bozza non si apre già con l'allegato (dipende da come è impostata la posta sul tuo PC), usa «Apri la mail senza allegato» e trascina il file: «Mostra il file» lo evidenzia. Il testo si può correggere prima di mandare.",
+        "Non ho potuto provare l'apertura della bozza con il tuo Outlook né il conteggio con le regole del tuo contratto: controlla il primo conto e la prima mail."]),
     ("Giro delle stampanti", [
         "Il giro si fa con il telefono: Altro › Giro delle stampanti. Per ogni stampante tocchi com'è: tutto a posto, toner, carta, errore.",
         "Se c'è un errore scrivi quale e, se vuoi, allega una foto. Se non lo risolvi apri tu il ticket su ServiceNow e nel telefono registri solo il numero INC: data e ora si mettono da sole e la stampante prende il bollino rosso.",
@@ -302,6 +311,13 @@ GUIDE_PC = [
         "Nella casella «Istruzioni per chi mi sostituisce» scrivi le cose che sai solo tu (dove sono le chiavi, chi chiamare…) e premi «Salva le istruzioni»: restano nella guida «Istruzioni per chi mi sostituisce» (Strumenti › Guide da girare ai colleghi) e arrivano anche sul telefono.",
         "«Crea il PDF» fa un foglio A4 di una pagina, da mandare al collega. Niente parte da solo: il PDF lo mandi tu.",
         "Sul telefono: Altro › «Foglio per chi mi sostituisce» fa la stessa pagina con lo stesso PDF."]),
+    ("Auguri di Natale: busta e biglietto (solo PC)", [
+        "Scheda «Lavoro» › «🎄 Auguri di Natale (busta e biglietto)». Prima di tutto premi «⚙ Foto, logo e auguri di partenza…» e scegli la foto della palla per il davanti (si può cambiare quando vuoi), e scrivi gli auguri di partenza.",
+        "«＋ Nuovo destinatario»: intestazione (Gent.mi…), cognome, nome, via, CAP, comune e provincia o regione. Se vuoi, scrivi auguri solo per quella persona; se lasci vuoto vanno quelli di partenza. L'elenco è in ordine alfabetico per cognome.",
+        "«🎄 Crea busta e biglietto» fa due file Word: la busta (foglio 18 x 12 cm, logo INAIL e riquadro con l'indirizzo) e il biglietto (foglio 11,4 x 16,2 cm, come il tuo Word: la foto della palla piccola in basso a destra e, a sinistra, la striscia con gli auguri girati di 90°). Stampi e giri il foglio: la palla sta in alto a destra e gli auguri, in orizzontale, sotto la palla. «Crea per tutti» li fa per tutto l'elenco.",
+        "I file vanno da soli in «Auguri» › «Auguri - Cognome Nome» (una cartella per ogni persona). La cartella «Auguri» la scegli la prima volta. Se i file ci sono già, il programma ti chiede se sostituirli.",
+        "Le misure sono quelle del tuo Word. Se dopo una prova di stampa qualcosa va spostato, cambia i numeri (in centimetri) nelle impostazioni; lì puoi anche togliere il bordo nero, scegliere la grandezza del carattere e dove stanno gli auguri nella striscia. Il testo si ferma sempre un po' prima della fine del bordo.",
+        "Questa funzione c'è solo sul PC: i destinatari non vanno sul telefono e non entrano nel file di scambio né nella copia di sicurezza."]),
     ("Lettore di codici a barre USB", [
         "Collega il lettore al PC: per il programma è come una tastiera che scrive il codice e preme Invio.",
         "Nelle schede delle persone, delle stampanti e delle liste, Invio porta alla casella dopo (non salva): spara il codice nella casella giusta e il cursore passa alla successiva.",
@@ -802,7 +818,7 @@ def install(H):
             self.destroy()
 
     AZIONI = {
-        "assenza": [("📄 Crea il modulo Word…", "modulo_word"), ("✔ Segna come inviata", "segna_inviata"), ("✔ Approvata", "segna_approvata"),
+        "assenza": [("📄 Crea il modulo Word…", "modulo_word"), ("✉ Mail con il modulo…", "mail_modulo"), ("✔ Segna come inviata", "segna_inviata"), ("✔ Approvata", "segna_approvata"),
                     ("✖ Rifiutata", "segna_rifiutata_ass")],
         "trasferta": [("PDF del mese…", "pdf_mese"), ("Aggiungi al calendario (.ics)…", "calendario")],
         "banco": [("Passa allo stato dopo", "avanza"), ("Verbale di consegna…", "verbale_banco")],
@@ -1116,6 +1132,8 @@ def install(H):
                     tags.append("bassa")
                 self.tree.insert("", "end", iid=r["uid"], values=[RG.cella(self.coll, k, d) for k in self.sch["colonne"]], tags=tags)
             extra = {"cambi": self.cambi_toner()} if self.coll == "vuoti" else None
+            if self.coll == "assenza" and "assenza_rimaste" in H.RUI:
+                extra = {"rimaste": H.RUI["assenza_rimaste"](self.app)}
             self.lbl.configure(text=RG.riepilogo(self.coll, self.righe, extra) + ("  ·  Doppio clic per modificare." if self.righe else "  ·  Premi «Nuovo» per aggiungere."))
             if self.lbl_saldo is not None:
                 m = RG.ore_saldo(self.tutte())      # il saldo conta tutte le voci, anche quelle nascoste dai filtri
@@ -1282,12 +1300,20 @@ def install(H):
 
         # ---- ferie e permessi ----
         def modulo_word(self):
-            """Crea il modulo Word della richiesta scelta: identico al tuo modello, con i campi compilati e la firma in fondo."""
+            """Crea il modulo Word della richiesta scelta: il tuo modello con i campi compilati e la firma in fondo (tabelle allineate, bordi neri)."""
             r = self.selezionata()
             if r and "assenza_crea_word" in H.RUI:
                 return H.RUI["assenza_crea_word"](self, self.app, r["dati"])
             if r:
                 messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file assenze.py, assenze_modello.py e assenze_ui.py.", parent=self)
+
+        def mail_modulo(self):
+            """Crea il modulo Word della richiesta scelta e apre la mail già scritta, con il modulo da allegare."""
+            r = self.selezionata()
+            if r and "assenza_mail" in H.RUI:
+                return H.RUI["assenza_mail"](self, self.app, r["dati"])
+            if r:
+                messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file assenze.py, ferie.py e assenze_ui.py.", parent=self)
 
         def _assenza_stato(self, stato):
             r = self.selezionata()

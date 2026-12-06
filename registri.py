@@ -30,7 +30,7 @@ STATI_ACCESSO = ["Richiesto", "Concesso", "Rifiutato", "Revocato"]
 TIPI_ACCESSO = ["Cartella condivisa", "SharePoint", "VPN", "Programma", "Posta condivisa", "Altro"]
 TIPI_VUOTI = ["Ritiro", "Già in ufficio (partenza)"]
 TIPI_ASSENZA = ["Ferie", "Permesso", "Malattia", "Visita medica", "Altro"]
-COPERTURE = ["Service Desk", "Risorsa sostitutiva", "Altra modalità"]
+COPERTURE = ["Service Desk e risorsa sostitutiva", "Service Desk", "Risorsa sostitutiva", "Altra modalità"]
 STATI_ASSENZA = ["Da inviare", "Inviata", "Approvata", "Rifiutata"]
 SOGLIA_VUOTI = 6                # toner vuoti in ufficio: da qui «Da fare oggi» ti avvisa
 GIORNI_SPEDIZIONE = 5           # giorni dopo i quali una spedizione non arrivata compare in «Da fare oggi»
@@ -275,7 +275,7 @@ SCHEMA = {
                   _c("al", "Al giorno (lascia vuoto se è un giorno solo)", "d", ab="Al"),
                   _c("ora_da", "Dalle ore (solo se esci per poche ore)", "o", ab="Dalle"),
                   _c("ora_a", "Alle ore (solo se esci per poche ore)", "o", ab="Alle"),
-                  _c("copertura", "Chi garantisce il servizio", "s", opz=COPERTURE, default="Service Desk", ab="Servizio"),
+                  _c("copertura", "Chi garantisce il servizio", "s", opz=COPERTURE, default="Service Desk e risorsa sostitutiva", ab="Servizio"),
                   _c("sostituto", "Risorsa sostitutiva (nome, telefono, email)", "t"),
                   _c("altra_mod", "Se hai scelto «Altra modalità», scrivi quale", "t"),
                   _c("note", "Note", "a", max=400),
@@ -289,6 +289,10 @@ SCHEMA = {
                   _c("nome", "Nome", "t"),
                   _c("telefono", "Telefono", "tel"),
                   _c("sostituto", "Chi ti sostituisce di solito (nome, telefono, email)", "t"),
+                  _c("mail_a", "A chi mando i moduli (indirizzo email)", "mail"),
+                  _c("ferie_annue", "Giorni di ferie all'anno", "n"),
+                  _c("permessi_ore", "Ore di permesso all'anno", "n"),
+                  _c("patrono", "Festa del santo patrono della sede (giorno/mese)", "gm", default="24/06"),
                   _c("firma", "Firma", "f", max=1)],
         "titolo_voce": ["cognome", "nome"], "sotto_voce": [], "colonne": ["cognome", "nome"],
         "ordina": [("cognome", "asc")], "filtri": [], "persone": False},
@@ -446,6 +450,17 @@ MAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 def pulisci_mail(t):
     s = una_riga(t, 120).lower()
     return s if MAIL_RE.match(s) else ""
+
+
+def pulisci_gm(t):
+    """Giorno e mese di una festa che torna ogni anno: «24/6», «24-06», «24.06.» -> «24/06»; altrimenti vuoto."""
+    m = re.match(r"^(\d{1,2})[/.\-](\d{1,2})[.]?$", una_riga(t, 20))
+    if not m:
+        return ""
+    g, me = int(m.group(1)), int(m.group(2))
+    if not (1 <= me <= 12 and 1 <= g <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][me - 1]):
+        return ""
+    return "%02d/%02d" % (g, me)
 
 
 def pulisci_checks(v):
@@ -700,6 +715,8 @@ def pulisci_campo(c, v, oggi=""):
         return pulisci_tel(v)
     if t == "mail":
         return pulisci_mail(v)
+    if t == "gm":
+        return pulisci_gm(v)
     if t == "b":
         return 1 if v in (1, True, "1", "true", "Sì", "si") else 0
     if t == "c":
@@ -1190,7 +1207,8 @@ def riepilogo(coll, righe, extra=None):
     if coll == "assenza":
         da_inviare = sum(1 for r in righe if r["dati"].get("stato") == "Da inviare")
         t = "%d %s" % (n, "richiesta" if n == 1 else "richieste")
-        return t + (" · %d da inviare" % da_inviare if da_inviare else "")
+        t += " · %d da inviare" % da_inviare if da_inviare else ""
+        return t + (" · " + extra["rimaste"] if extra and extra.get("rimaste") else "")
     if coll == "trasferta":
         return trasferte_riepilogo(righe)
     if coll == "banco":

@@ -10,6 +10,90 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 53, SOLO PC): AUGURI DI NATALE, BUSTA E BIGLIETTO IN WORD.
+   Nella scheda "Lavoro" c'e' la nuova tessera "Auguri di Natale (busta e biglietto)". Sul telefono NON c'e' (come hai chiesto) e i
+   destinatari NON entrano nel file di scambio col telefono, nel database ne' nella copia di sicurezza: stanno solo in un file
+   a parte su questo PC (cartella dei dati del programma > auguri).
+   * DESTINATARI: per ognuno scrivi intestazione (di partenza "Gent.mi"), cognome, nome, via, CAP, comune e provincia o regione;
+     in piu', se vuoi, auguri solo per lui/lei. L'elenco e' in ordine alfabetico per cognome.
+   * BUSTA (foglio 18 x 12 cm): logo INAIL in alto a sinistra (quello nuovo con "Direzione territoriale Firenze", piu' nitido e a
+     colori; puoi sceglierne un altro) e, in basso a destra, il riquadro con il bordo nero: "Gent.mi Nome Cognome / via / comune
+     CAP - regione", in Times New Roman 12, scritto in mezzo al riquadro.
+   * BIGLIETTO (foglio 11,4 x 16,2 cm), COME NEL TUO ULTIMO SCREENSHOT: la foto della palla (piccola, 4,49 x 6,74 cm, in basso a destra,
+     girata di 90 gradi; la scegli tu e la cambi quando vuoi) e, a sinistra, una lunga striscia con il bordo nero e gli auguri scritti
+     anch'essi girati di 90 gradi (Calibri 12). Si stampa e si gira il foglio: cosi' la palla sta in alto a destra e gli auguri, in
+     orizzontale, sotto la palla. Il testo si ferma un po' prima della fine del bordo (0,6 cm da una parte e dall'altra) e va a capo da
+     solo. La foto e' tagliata senza deformarla per riempire la sua cornice; se e' orizzontale viene girata di 90 gradi in senso
+     orario, come nel tuo Word. Nelle impostazioni puoi: togliere il bordo, scegliere la grandezza del carattere (si riduce da sola se
+     il testo e' lungo) e dove stanno gli auguri nella striscia ("Come nella tua prova", cioe' contro il lato della palla, oppure "Al
+     centro"). La prima volta, negli auguri di partenza il programma scrive "BUON NATALE" e il tuo nome e cognome dei "Dati per i moduli".
+   * CARTELLE: la prima volta scegli dove tenere la cartella "Auguri" (ti propongo quella accanto a "Modulo Permessi"). Per ogni
+     persona il programma crea "Auguri" > "Auguri - Cognome Nome", con dentro "Busta - Cognome Nome.docx" e "Biglietto - Cognome
+     Nome.docx". "Crea per tutti" li fa per tutto l'elenco. Se i file ci sono gia', ti chiede se sostituirli (se rispondi No tiene i
+     vecchi e salva i nuovi come "... (2)").
+   * MISURE: sono quelle lette dalle tue finestre di Word e dai tuoi screenshot (foglio busta 18 x 12, biglietto 11,4 x 16,2; foto 4,49 x 6,74
+     a 5,22 cm dal bordo sinistro e 8,15 dall'alto; striscia degli auguri 4,30 x 13,07 a 0,51 / 1,56 cm; riquadro indirizzo 8,57 x 2,97
+     a 7,37 / 6,98 cm; logo largo 3,6 cm a 2,47 / 2,76 cm). Le ho ricavate dalle schermate, quindi possono sbagliare di un paio di
+     millimetri: nelle impostazioni c'e' l'elenco di tutte le misure in centimetri, e "Rimetti le misure del mio Word" le riporta com'erano.
+   * COSA NON HO POTUTO PROVARE: i file li ho controllati con lo strumento di verifica dei file Word e disegnati con LibreOffice,
+     NON con il tuo Word ne' con la tua stampante. Fai una prova di stampa su carta normale prima di usare buste e carta buona:
+     le stampanti hanno margini non stampabili che io non conosco. La striscia degli auguri ha l'altezza fissa: se il testo e' molto lungo il
+     carattere si rimpicciolisce, ma conviene accorciarlo. In Word il testo girato di 90 gradi va a capo dove finisce la striscia: controlla la prima prova.
+   COSA E' CAMBIATO (file): PC = auguri.py, auguri_ui.py, auguri_logo.py (NUOVI), assenze_ui.py, registri_ui.py, helpdesk.py, LEGGIMI.txt e
+   .github/workflows/build.yml (aggiunge i tre file nuovi al .exe). Telefono = niente (la cartella "docs" non cambia).
+   PER AGGIORNARE: sostituisci i file su GitHub (i tre nuovi vanno accanto a helpdesk.py), aspetta che Actions diventi verde, scarica il
+   nuovo .exe.
+ - NOVITA' (versione 52, PC + telefono): WORD CON LE TABELLE A POSTO, FERIE RIMASTE, RIEPILOGO DELL'ANNO E MAIL PRONTA.
+   * MODULO WORD ORDINATO (CORREZIONE): nel modulo del modello originale le quattro tabelle avevano larghezze diverse (una
+     piu' larga della pagina) e bordi misti (azzurri attorno alle etichette, neri altrove): in Word le colonne non erano
+     allineate. Ora il programma le rimette tutte uguali: stessa larghezza (tutto lo spazio tra i margini), stesse due colonne
+     (etichette a sinistra, dati a destra), bordo nero su ogni lato, testo in mezzo alla casella e un po' d'aria sotto le tabelle.
+     Vale anche per la casella della firma. I testi, i colori delle etichette e i titoli sono quelli di prima. PC e telefono
+     creano lo stesso identico file (controllato su quasi trecento moduli di prova). Sul PC ho controllato l'aspetto con
+     LibreOffice, NON con il tuo Word: se in Word vedi ancora una riga fuori posto, mandami lo screenshot. Le larghezze sono
+     due numeri (COL_ETICHETTA in assenze.py e in docs/assenze.js): se vuoi la colonna delle etichette piu' larga o stretta
+     si cambia in un attimo.
+   * FERIE RIMASTE: nella scheda "Lavoro" (PC) e nel pulsante "Lavoro" (telefono) c'e' il riquadro "Ferie e permessi di
+     quest'anno": scrivi una volta sola quanti giorni di ferie e quante ore di permesso hai all'anno e la festa del patrono
+     (a Firenze il 24 giugno). Ogni richiesta toglie i suoi giorni di lavoro (un giorno = 8 ore; sabati, domeniche, festivi,
+     Pasquetta e San Francesco dal 2026 non contano). "Ferie" toglie dalle ferie, "Permesso" dalle ore di permesso;
+     malattia, visita medica e altro si vedono nel riepilogo ma non tolgono niente; le richieste rifiutate non contano. Se
+     hai gia' preso ferie prima di usare l'app, scrivile come richieste "Approvata": cosi' il conto torna. NON ho
+     controllato le regole del tuo contratto (per esempio come si contano i permessi): se il conto non torna, dimmelo.
+   * RIEPILOGO DELL'ANNO IN PDF: tutte le richieste mese per mese, i totali di giorni e ore e quello che resta. Sul PC va da
+     solo in "Modulo Permessi" > "Riepilogo annuale"; sul telefono lo salvi tu nella stessa cartella dal menu "Salva su File".
+   * MAIL PRONTA CON IL MODULO: nella lista delle richieste "Mail con il modulo..." (PC) e "Mail" (telefono). PC: crea il
+     Word, scrive oggetto e testo e prepara una bozza di mail (file .eml) con il Word gia' allegato, che si apre nel
+     programma di posta; in piu' ci sono "Mail senza allegato", "Copia il testo" e "Apri la cartella". Telefono: apre il foglio di condivisione con
+     il Word e il testo. L'indirizzo a cui mandare si scrive una volta sola nei dati per i moduli. NON ho potuto provare la
+     bozza con il tuo Outlook, ne' la condivisione su un iPhone vero ne' con Aruba Mail: controlla la prima mail prima di
+     mandarla; l'app non manda mai niente da sola.
+   COSA E' CAMBIATO (file): PC = ferie.py (NUOVO), assenze.py, assenze_ui.py, registri.py, registri_ui.py, helpdesk.py, LEGGIMI.txt
+   e .github/workflows/build.yml. Telefono = cartella "docs" (ferie.js NUOVO, assenze.js, registri.js, registri_ui.js, aiuto.js,
+   index.html, sw.js; versione "helpdesk-v52"). PER AGGIORNARE: sostituisci i file su GitHub (anche tutta la cartella "docs"),
+   aspetta che Actions diventi verde, scarica il nuovo .exe; sul telefono chiudi e riapri l'app due volte.
+ - NOVITA' (versione 51, PC + telefono): NEL MODULO SI SEGNANO TUTTE E DUE LE CASELLE, SERVICE DESK E RISORSA SOSTITUTIVA.
+   Nella richiesta di ferie o permesso la voce "Chi garantisce il servizio" ha ora 4 scelte:
+      - "Service Desk e risorsa sostitutiva"  (NUOVA, ed e' la scelta di partenza): sul foglio si segnano ☒ "Servizio garantito dal Service Desk"
+        e ☒ "Servizio garantito da risorsa sostitutiva" e sotto, in "Risorsa sostitutiva", si scrive il tuo sostituto (nome - telefono - e-mail,
+        preso dai "Dati per i moduli"; se vuoi un altro nome per una sola richiesta, scrivilo nel campo del sostituto della richiesta);
+      - "Service Desk": solo la prima casella;
+      - "Risorsa sostitutiva": solo la seconda casella (e il sostituto);
+      - "Altra modalita'": la terza casella, con quello che scrivi.
+   LA CROCETTA ☒ NON SI VEDE PIU' COME "?": nel modulo originale la casella ☐ non ha un carattere suo, lo sceglie Word da solo, e su alcuni
+   Word al posto della ☒ compariva un punto interrogativo. Ora ogni crocetta che il programma segna e' scritta con il carattere "Segoe UI
+   Symbol" (c'e' in ogni Windows) e non dipende piu' da quella scelta. Il resto del modulo resta identico (controllato paragrafo per
+   paragrafo: cambiano solo i campi compilati). Non sono riuscito a vedere il "?" sul mio schermo di prova: se ricompare, mandami una
+   foto del punto esatto e del programma con cui lo apri.
+   Le richieste che avevi gia' fatto con la versione 49 o 50 NON cambiano da sole: se vuoi tutte e due le caselle, aprile e cambia la scelta
+   in "Service Desk e risorsa sostitutiva". Il modulo Word resta identico all'originale: cambiano solo le crocette.
+   COSA E' CAMBIATO (file): PC = assenze.py, registri.py, registri_ui.py, LEGGIMI.txt. Telefono = cartella "docs" (assenze.js, registri.js, aiuto.js,
+   sw.js; versione "helpdesk-v51"). PER AGGIORNARE: come la versione 49 (file su GitHub, Actions verde, nuovo .exe; sul telefono chiudi e riapri
+   l'app due volte).
+   PROVATO (con dati inventati): le 4 scelte segnano le caselle giuste (una, l'altra, tutte e due, la terza) e scrivono il sostituto solo quando
+   serve; ogni ☒ ha il carattere sicuro; PC e telefono danno lo stesso file Word (298 file confrontati parte per parte); validazione del file
+   e disegno con LibreOffice (non Word).
+   NON PROVATO: Word vero, iPhone vero, il .exe di Windows.
  - NOVITA' (versione 50, PC + telefono): I MODULI DI FERIE, PERMESSI E MALATTIA VANNO DA SOLI NELLA CARTELLA GIUSTA.
    1) TIPO "MALATTIA" nella lista Ferie e permessi (PC e telefono): ora i tipi sono Ferie, Permesso, Malattia, Visita medica, Altro.
       Il tuo modulo Word non ha la casella "Malattia": per non toccarlo, sul foglio la malattia si segna "Altro: Malattia" (il resto

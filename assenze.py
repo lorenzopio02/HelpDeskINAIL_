@@ -56,7 +56,9 @@ def nome_file(dal, cognome, nome, sede):
 # Dove va il file: «Modulo Permessi» / Ferie, Permessi o Malattia / «2026-12 DICEMBRE» / il file Word
 # (la cartella di partenza la scegli la prima volta; poi il programma ci mette ogni modulo da solo)
 # ------------------------------------------------------------------------------------------------
+COP_ENTRAMBI = "Service Desk e risorsa sostitutiva"      # tutte e due le caselle segnate (è la scelta di partenza)
 NOME_CARTELLA = "Modulo Permessi"
+CARTELLA_RIEPILOGO = "Riepilogo annuale"                 # dentro «Modulo Permessi»: i PDF dell'anno (si crea quando serve)
 SOTTOCARTELLE = ("Ferie", "Permessi", "Malattia")
 # «Visita medica» e «Altro» sono permessi; «Malattia» ha la sua cartella
 SOTTO_DI_TIPO = {"Ferie": "Ferie", "Permesso": "Permessi", "Malattia": "Malattia", "Visita medica": "Permessi", "Altro": "Permessi"}
@@ -112,6 +114,43 @@ def percorso_libero(cartella, nome, esiste=os.path.exists):
     return os.path.join(cartella, "%s (%d)%s" % (rad, n, est))
 
 
+
+# ------------------------------------------------------------------------------------------------
+# La crocetta ☒ con un carattere sicuro: nel modello la casella ☐ non ha un carattere suo (lo sceglie Word),
+# e in alcuni Word al posto della ☒ compariva un «?». Alle crocette che segna il programma si dà il carattere
+# «Segoe UI Symbol» (c'è in ogni Windows): si vede uguale, ma non dipende più dalla scelta di Word.
+# ------------------------------------------------------------------------------------------------
+FONT_SIMBOLI = "Segoe UI Symbol"
+_RUN_CROCE = re.compile(r'<w:r((?: [^>]*)?)>(<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?(<w:br/>)?<w:t((?: [^>]*)?)>([^<]*\u2612[^<]*)</w:t></w:r>', re.S)
+
+
+def _rpr_simboli(rpr):
+    f = '<w:rFonts w:ascii="{0}" w:eastAsia="{0}" w:hAnsi="{0}" w:cs="{0}"/>'.format(FONT_SIMBOLI)
+    if not rpr:
+        return "<w:rPr>" + f + "</w:rPr>"
+    rpr = re.sub(r"<w:rFonts [^>]*/>", "", rpr)
+    m = re.match(r"<w:rPr>(<w:rStyle [^>]*/>)?", rpr)
+    return rpr[:m.end()] + f + rpr[m.end():]
+
+
+def _spezza_croci(m):
+    attrs, rpr, br, _tattrs, testo = m.groups()
+    rpr = rpr or ""
+    out = []
+    if br:                                              # l'«a capo» resta com'era, in un pezzo suo
+        out.append("<w:r%s>%s<w:br/></w:r>" % (attrs, rpr))
+    for i, pezzo in enumerate(testo.split("\u2612")):
+        if i:
+            out.append("<w:r%s>%s<w:t>\u2612</w:t></w:r>" % (attrs, _rpr_simboli(rpr)))
+        if pezzo:
+            out.append('<w:r%s>%s<w:t xml:space="preserve">%s</w:t></w:r>' % (attrs, rpr, pezzo))
+    return "".join(out)
+
+
+def croci_sicure(xml):
+    """Ogni ☒ in un pezzo di testo suo, con il carattere «Segoe UI Symbol»; il resto del testo e dell'aspetto non cambia."""
+    return _RUN_CROCE.sub(_spezza_croci, xml)
+
 # ------------------------------------------------------------------------------------------------
 # Il testo dei campi dentro il file Word
 # ------------------------------------------------------------------------------------------------
@@ -150,10 +189,55 @@ def misure_firma(w, h):
     return w * FIRMA_MAX_H // h, FIRMA_MAX_H
 
 
-def _bordi(sx, dx):
-    def b(lato, v):
-        return '<w:%s w:val="nil"/>' % lato if v is None else '<w:%s w:val="single" w:sz="8" w:space="0" w:color="auto"/>' % lato
-    return "<w:tcBorders>%s%s%s%s</w:tcBorders>" % (b("top", 1), b("left", sx), b("bottom", 1), b("right", dx))
+# ------------------------------------------------------------------------------------------------
+# Le tabelle del modulo: tutte della stessa larghezza, con le stesse due colonne e i bordi tutti neri.
+# Nel modello originale le quattro tabelle avevano misure diverse tra loro (una più larga della pagina) e bordi
+# misti (azzurri attorno alle etichette, neri altrove): in Word le colonne non erano allineate.
+# ------------------------------------------------------------------------------------------------
+LARG_TAB = 9638                        # larghezza utile del foglio A4 con i margini del modulo (in ventesimi di punto)
+COL_ETICHETTA = 3600                   # colonna di sinistra (le etichette)
+COL_VALORE = LARG_TAB - COL_ETICHETTA  # colonna di destra (i dati)
+_LATI = ("top", "left", "bottom", "right")
+
+
+def _bordo(lato):
+    return '<w:%s w:val="single" w:sz="8" w:space="0" w:color="000000"/>' % lato
+
+
+BORDI_CELLA = "<w:tcBorders>" + "".join(_bordo(l) for l in _LATI) + "</w:tcBorders>"
+PROPRIETA_TABELLA = ('<w:tblPr><w:tblW w:w="%d" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblBorders>%s</w:tblBorders>'
+                     '<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/><w:tblLayout w:type="fixed"/><w:tblCellMar>'
+                     '<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/>'
+                     '<w:right w:w="108" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" '
+                     'w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>'
+                     % (LARG_TAB, "".join(_bordo(l) for l in _LATI + ("insideH", "insideV"))))
+GRIGLIA_TABELLA = '<w:tblGrid><w:gridCol w:w="%d"/><w:gridCol w:w="%d"/></w:tblGrid>' % (COL_ETICHETTA, COL_VALORE)
+SPAZIO_CELLA = '<w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>'      # il testo sta in mezzo alla casella
+SPAZIO_TITOLO = '<w:pPr><w:spacing w:before="200" w:after="80"/></w:pPr>'    # un po' d'aria tra la tabella e il titolo dopo
+
+
+def _larghezze_riga(m):
+    n = [0]
+
+    def larg(_m):
+        w = COL_ETICHETTA if n[0] == 0 else COL_VALORE
+        n[0] += 1
+        return '<w:tcW w:w="%d" w:type="dxa"/>' % w
+    return re.sub(r"<w:tcW [^>]*/>", larg, m.group(0))
+
+
+def _allinea_una(m):
+    t = m.group(0)
+    t = re.sub(r"<w:tblPr>.*?</w:tblPr>", lambda _m: PROPRIETA_TABELLA, t, count=1, flags=re.S)
+    t = re.sub(r"<w:tblGrid>.*?</w:tblGrid>", lambda _m: GRIGLIA_TABELLA, t, count=1, flags=re.S)
+    t = re.sub(r"<w:tr[ >].*?</w:tr>", _larghezze_riga, t, flags=re.S)
+    t = re.sub(r"<w:tcBorders>.*?</w:tcBorders>", lambda _m: BORDI_CELLA, t, flags=re.S)
+    return re.sub(r"(<w:p(?: [^>]*)?>)(?!<w:pPr>)", lambda _m: _m.group(1) + SPAZIO_CELLA, t)
+
+
+def allinea_tabelle(xml):
+    """Tutte le tabelle del documento (anche quella della firma) con la stessa larghezza, le stesse colonne e i bordi neri."""
+    return re.sub(r"<w:tbl>.*?</w:tbl>", _allinea_una, xml, flags=re.S)
 
 
 def _immagine(cx, cy):
@@ -171,19 +255,19 @@ def _immagine(cx, cy):
 
 
 def tabella_firma(xml, misure):
-    """La casella della firma: stessa tabella (stesso bordo, stessi colori) dell'ultima del modulo, con «Firma» a
-    sinistra e la tua firma a destra."""
+    """La casella della firma: una tabella come le altre del modulo (stesse colonne, stessi bordi e colori), con «Firma»
+    a sinistra e la tua firma a destra."""
     i = xml.rfind("<w:tbl>")
     j = xml.find("</w:tblGrid>", i)
     if i < 0 or j < 0:
         raise AssenzaError("Il modello del modulo Word non è quello previsto (non trovo le tabelle).")
     testa = xml[i:j + len("</w:tblGrid>")]
-    sx = ('<w:tc><w:tcPr><w:tcW w:w="5205" w:type="dxa"/>%s<w:shd w:val="clear" w:color="auto" w:fill="D9EAF7"/>'
+    sx = ('<w:tc><w:tcPr><w:tcW w:w="%d" w:type="dxa"/>%s<w:shd w:val="clear" w:color="auto" w:fill="D9EAF7"/>'
           '<w:vAlign w:val="center"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>Firma</w:t></w:r></w:p></w:tc>'
-          % _bordi(1, 1))
+          % (COL_ETICHETTA, BORDI_CELLA))
     cont = ("<w:p>" + _immagine(*misure) + "</w:p>") if misure else "<w:p/>"
-    dx = ('<w:tc><w:tcPr><w:tcW w:w="5205" w:type="dxa"/>%s<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>'
-          '<w:vAlign w:val="center"/></w:tcPr>%s</w:tc>' % (_bordi(None, 1), cont))
+    dx = ('<w:tc><w:tcPr><w:tcW w:w="%d" w:type="dxa"/>%s<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>'
+          '<w:vAlign w:val="center"/></w:tcPr>%s</w:tc>' % (COL_VALORE, BORDI_CELLA, cont))
     return testa + '<w:tr><w:trPr><w:trHeight w:val="1000"/></w:trPr>' + sx + dx + "</w:tr></w:tbl>"
 
 
@@ -233,10 +317,13 @@ def compila_xml(xml, d):
     cop = d["copertura"]
 
     def f_cop(p):
-        if cop == "Service Desk":
-            return _una(p, "☐ Servizio garantito dal Service Desk", "☒ Servizio garantito dal Service Desk")
-        if cop == "Risorsa sostitutiva":
-            return _una(p, "☐ Servizio garantito da risorsa sostitutiva", "☒ Servizio garantito da risorsa sostitutiva")
+        sd, rs = cop in ("Service Desk", COP_ENTRAMBI), cop in ("Risorsa sostitutiva", COP_ENTRAMBI)
+        if sd or rs:                                   # si possono segnare tutte e due le caselle
+            if sd:
+                p = _una(p, "☐ Servizio garantito dal Service Desk", "☒ Servizio garantito dal Service Desk")
+            if rs:
+                p = _una(p, "☐ Servizio garantito da risorsa sostitutiva", "☒ Servizio garantito da risorsa sostitutiva")
+            return p
         return _una(p, "☐ Altra modalità: " + "_" * 42, "☒ Altra modalità: " + (_x(d["altra_mod"]) if d["altra_mod"] else "_" * 42))
     xml = _par(xml, "224B90B2", f_cop)
     xml = _par(xml, "2D41E98C", lambda p: _una(p, "[Nome e cognome - recapito telefonico - e-mail]", _x(d["sostituto"])))
@@ -245,7 +332,11 @@ def compila_xml(xml, d):
     fine = '<w:p w14:paraId="52A33340"'
     if xml.count(fine) != 1:
         raise AssenzaError("Il modello del modulo Word non è quello previsto (non trovo la fine del documento).")
-    return xml.replace(fine, tabella_firma(xml, d["misure"]) + fine)
+    xml = xml.replace(fine, tabella_firma(xml, d["misure"]) + fine)
+    xml = allinea_tabelle(xml)
+    for pid in ("619EF045", "346F8DF8"):               # i titoli «2.» e «4.» stanno subito sotto una tabella: un po' d'aria
+        xml = _par(xml, pid, lambda p: p.replace(">", ">" + SPAZIO_TITOLO, 1))
+    return croci_sicure(xml)
 
 
 # ------------------------------------------------------------------------------------------------
@@ -263,12 +354,56 @@ def dati_modulo(assenza, anagrafica, png=None):
         raise AssenzaError("Prima scrivi il tuo nome e cognome nei «Dati per i moduli» (scheda Lavoro): una volta sola.")
     misure = misure_firma(*_sigla_png(png)) if png else None
     d = {k: a[k] for k in ("tipo", "altro", "dal", "al", "ora_da", "ora_a", "copertura", "altra_mod", "note")}
-    sost = a["sostituto"] or (R.una_riga(an.get("sostituto"), 120) if a["copertura"] == "Risorsa sostitutiva" else "")
+    sost = a["sostituto"] or (R.una_riga(an.get("sostituto"), 120) if a["copertura"] in ("Risorsa sostitutiva", COP_ENTRAMBI) else "")
     if d["tipo"] == "Malattia":                        # sul foglio non c'è la casella «Malattia»: si segna «Altro: Malattia»
         d["tipo"], d["altro"] = "Altro", "Malattia"
     d.update(nome_completo=nome + " " + cognome, telefono=R.una_riga(an.get("telefono"), 30),
              sostituto=sost, misure=misure, cognome=cognome, nome=nome)
     return d
+
+
+# ------------------------------------------------------------------------------------------------
+# La mail da mandare insieme al modulo (oggetto e testo già scritti, in italiano corretto)
+# ------------------------------------------------------------------------------------------------
+def _periodo(a, breve=False):
+    """«il giorno 27/12/2026, dalle ore 09:00 alle ore 11:00», «il giorno 27/12/2026» o «dal 23/12/2026 al 31/12/2026»."""
+    dal, al = R.data_it(a["dal"]), R.data_it(a["al"])
+    if a["ora_da"] and a["ora_a"]:
+        return ("il %s dalle %s alle %s" if breve else "il giorno %s, dalle ore %s alle ore %s") % (dal, a["ora_da"], a["ora_a"])
+    if a["al"] and a["al"] != a["dal"]:
+        return "dal %s al %s" % (dal, al)
+    return ("il %s" if breve else "il giorno %s") % dal
+
+
+def testo_mail(assenza, anagrafica):
+    """-> {"a": indirizzo (può essere vuoto), "oggetto": …, "testo": …}. Solleva AssenzaError se manca qualcosa."""
+    d = dati_modulo(assenza, anagrafica, None)
+    a = R.pulisci_record("assenza", assenza or {})
+    an = anagrafica if isinstance(anagrafica, dict) else {}
+    tipo = a["tipo"]
+    if tipo == "Ferie":
+        oggetto, frase = "Richiesta ferie", "Chiedo di poter usufruire di ferie"
+    elif tipo == "Permesso":
+        oggetto, frase = "Richiesta permesso", "Chiedo di poter usufruire di un permesso"
+    elif tipo == "Visita medica":
+        oggetto, frase = "Richiesta permesso per visita medica", "Chiedo di poter usufruire di un permesso per visita medica"
+    elif tipo == "Malattia":
+        oggetto, frase = "Comunicazione assenza per malattia", "Comunico la mia assenza per malattia"
+    else:
+        oggetto, frase = "Richiesta assenza (%s)" % a["altro"], "Chiedo di poter usufruire di un'assenza (%s)" % a["altro"]
+    cop, sost = a["copertura"], d["sostituto"]
+    if cop == "Service Desk":
+        servizio = "Il servizio sarà garantito dal Service Desk."
+    elif cop == "Risorsa sostitutiva":
+        servizio = "Il servizio sarà garantito dalla risorsa sostitutiva" + (" (%s)." % sost if sost else ".")
+    elif cop == COP_ENTRAMBI:
+        servizio = "Il servizio sarà garantito dal Service Desk e dalla risorsa sostitutiva" + (" (%s)." % sost if sost else ".")
+    else:
+        servizio = "Per la continuità del servizio: %s." % a["altra_mod"]
+    firma = [d["nome_completo"]] + ([d["telefono"]] if d["telefono"] else [])
+    testo = "\n".join(["Buongiorno,", "", "%s %s." % (frase, _periodo(a)), servizio, "", "In allegato il modulo compilato.",
+                       "Resto a disposizione per qualsiasi chiarimento.", "", "Cordiali saluti"] + firma)
+    return {"a": R.pulisci_mail(an.get("mail_a")), "oggetto": "%s %s - %s" % (oggetto, _periodo(a, True), d["nome_completo"]), "testo": testo}
 
 
 def crea_docx(assenza, anagrafica, png=None, sede=""):

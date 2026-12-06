@@ -124,6 +124,11 @@ except ImportError:
     assenze_ui = None
 
 try:
+    import auguri_ui              # auguri di Natale (solo PC): busta e biglietto in Word, una cartella per ogni persona
+except ImportError:
+    auguri_ui = None
+
+try:
     import backup_ui              # copia di sicurezza automatica (una al giorno, in OneDrive di lavoro) e ripristino
 except ImportError:
     backup_ui = None
@@ -10954,6 +10959,8 @@ if RG is not None and registri_ui is not None:
         RUI.update(sostituto_ui.install(sys.modules[__name__]))
     if assenze_ui is not None:
         RUI.update(assenze_ui.install(sys.modules[__name__]))
+    if auguri_ui is not None:
+        RUI.update(auguri_ui.install(sys.modules[__name__]))
     if backup_ui is not None:
         RUI.update(backup_ui.install(sys.modules[__name__]))
     if scambio_ui is not None:
@@ -11386,6 +11393,13 @@ class App(tk.Tk):
             return None
         return RUI["oggi_avvio"](self)
 
+    def open_auguri(self):
+        """Auguri di Natale (solo PC): busta e biglietto in Word per ogni destinatario."""
+        if not RUI or "AuguriDialog" not in RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file degli auguri (auguri.py, auguri_ui.py e auguri_logo.py).")
+            return None
+        return RUI["AuguriDialog"](self)
+
     def open_registro(self, coll):
         if RG is None or not RUI:
             messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file delle liste "
@@ -11504,7 +11518,7 @@ class App(tk.Tk):
         self.panel_lavoro = None
         if not RUI or "LavoroPanel" not in RUI:
             ttk.Label(self.tab_work, foreground=RED, wraplength=900, justify="left",
-                      text="Mancano i file assenze.py, assenze_modello.py e assenze_ui.py accanto a helpdesk.py.\n"
+                      text="Mancano i file assenze.py, assenze_modello.py, assenze_ui.py e ferie.py accanto a helpdesk.py.\n"
                            "Caricali su GitHub insieme a helpdesk.py e ricostruisci il programma.").pack(anchor="w")
             return
         self.panel_lavoro = RUI["LavoroPanel"](self.tab_work, self)

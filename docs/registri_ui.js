@@ -143,7 +143,8 @@
     righe = coll === "errore" && String(st.cerca || "").trim() ? R.erroriTrovati(filtrate, st.cerca) : R.ordina(coll, filtrate.filter(r => R.corrisponde(coll, r.dati, st.cerca)));
     let cambi = null;
     if (coll === "vuoti") { cambi = await cambiToner(); vuotiBox(tutteLe, cambi); }
-    $("oSum").textContent = righe.length ? R.riepilogo(coll, righe, cambi ? { cambi } : undefined) : "";
+    const extra = cambi ? { cambi } : coll === "assenza" && window.LAV ? { rimaste: await LAV.rimasteTesto() } : undefined;
+    $("oSum").textContent = righe.length ? R.riepilogo(coll, righe, extra) : "";
     $("oRes").innerHTML = righe.length ? righe.map(r => scheda(coll, r)).join("") : `<div class="hint">Niente da mostrare${st.cerca || Object.values(st.filtri).some(Boolean) ? " con questi filtri" : " per ora"}.</div>`;
   }
   /* saldo ore: verde se hai ore a credito, rosso se sei in debito */
@@ -226,7 +227,7 @@
       righe.push([d.tipo === "Altro" && d.altro ? "Altro: " + d.altro : "", d.copertura && "servizio: " + d.copertura].filter(Boolean).join(" · "));
       if (d.note) righe.push(String(d.note).split("\n").join(" ").slice(0, 110));
       const pross = { "Da inviare": ["Inviata", "✔ Inviata"], "Inviata": ["Approvata", "✔ Approvata"] }[d.stato];
-      bottoni = `<button class="btn sm green" type="button" data-a="modword" data-u="${r.uid}">📄 Modulo Word</button>` +
+      bottoni = `<button class="btn sm green" type="button" data-a="modword" data-u="${r.uid}">📄 Modulo Word</button> <button class="btn sm" type="button" data-a="modmail" data-u="${r.uid}">✉ Mail</button>` +
         (pross ? ` <button class="btn sm" type="button" data-a="assstato" data-s="${pross[0]}" data-u="${r.uid}">${pross[1]}</button>` : "") +
         (d.stato === "Inviata" ? ` <button class="btn sm" type="button" data-a="assstato" data-s="Rifiutata" data-u="${r.uid}">✖ Rifiutata</button>` : "");
     } else if (coll === "materiale") {
@@ -555,6 +556,7 @@
       if (ok) show($("oMsg") || $("oErr"), "Calendario pronto: aprilo e scegli «Aggiungi al calendario».");
       return;
     }
+    if (act === "modmail") { const r = await trovaRec(a.dataset.u); if (r && window.LAV) LAV.preparaMail(r.dati, $("oMsg") || $("oErr")); return; }
     if (act === "modword") { const r = await trovaRec(a.dataset.u); if (r && window.LAV) LAV.creaWord(r.dati, $("oMsg") || $("oErr")); return; }
     if (act === "modwordform") {
       const grezzo = raccogli(), pulito = R.puliscRecord("assenza", grezzo, "");
