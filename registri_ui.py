@@ -225,7 +225,7 @@ def prepara_foto_servicenow(foto, inc, cartella, massimo=1400000):
 # Menu Aiuto › «Come si usa»: ogni guida ha un titolo e pochi passi, scritti per chi non è un tecnico del programma.
 GUIDE_PC = [
     ("Verbali Word", [
-        "Apri la scheda «Verbali» e premi il tipo di verbale che ti serve (trasferimento apparato, consegna e presa in carico, assegnazione materiale, censimento materiale).",
+        "Apri la scheda «Verbali» e premi il tipo di verbale che ti serve (trasferimento apparato, consegna e presa in carico, assegnazione materiale, censimento materiale, smarrimento o furto).",
         "Compila i dati. Se c'è un ticket scrivi il numero INC: resta collegato al verbale e al relativo intervento.",
         "Premi «Crea il Word…». Se hai già fatto lo stesso verbale (stesso tipo, persona, dettaglio e giorno) il programma te lo dice prima di crearne un altro.",
         "Il file si salva da solo nella cartella «Verbali Help Desk INAIL», in una cartella per tipo e dentro una per persona («Cognome Nome - matricola»).",
@@ -269,11 +269,12 @@ GUIDE_PC = [
         "Scrivi un cognome, il seriale di un PC, un IMEI (anche le ultime cifre), un telefono, un INC o il codice di una stanza.",
         "La tabella mostra persone, interventi, voci delle liste e stanze, con la colonna «Trovato in» (per esempio «seriale del PC»).",
         "Doppio clic (o Invio) apre la scheda giusta. Se nel modulo stai scrivendo un intervento nuovo, il programma te lo chiede prima di aprirne un altro."]),
-    ("Telefono perso o rubato", [
-        "Apri la scheda della persona (Utenti › doppio clic) e premi «📵 Telefono perso o rubato…».",
-        "Scegli smarrimento o furto e la data: il testo si scrive da solo con modello, IMEI, numero, SIM e operatore, presi dalla scheda e da Strumenti › Linee e SIM.",
-        "Sotto il testo il programma dice cosa manca; lo completi a mano. Il numero per bloccare la SIM lo scrivi tu una volta per operatore: viene ricordato.",
-        "«Mail» apre la posta; «Copia il testo», «Copia l'IMEI» e «Copia il numero di blocco» servono per il portale dell'operatore."]),
+    ("Smarrimento o furto", [
+        "Apri la scheda della persona (Utenti › doppio clic) e premi «📵 Smarrimento o furto…».",
+        "Scegli smarrimento o furto, la data e il dispositivo: «Cellulare con SIM» oppure «Computer (PC)».",
+        "«📝 Crea verbale» apre il verbale già compilato (dichiarante, matricola, sede, IMEI o seriale, numero, SIM, operatore): aggiungi luogo e circostanze, i dati della denuncia e la foto o la scansione della denuncia. Il Word e il PDF vanno nella cartella «Smarrimento o furto» › «Cognome Nome - matricola».",
+        "«Mail» invece prepara il testo per chi gestisce le SIM, con modello, IMEI, numero, SIM e operatore. Il numero per bloccare la SIM lo scrivi una volta per operatore: viene ricordato.",
+        "«Copia il testo», «Copia l'IMEI» (o «Copia il seriale» per il PC) e «Copia il numero di blocco» servono per il portale dell'operatore."]),
     ("Interventi simili", [
         "Nel modulo «Nuovo intervento», mentre scrivi «Per cosa mi hanno chiamato», sotto la casella compare «💡 Già risolto altre volte».",
         "Vedi fino a 3 casi con data, persona, ticket, quanto somigliano e come sono stati risolti (anche i ticket importati da ServiceNow).",

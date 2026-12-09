@@ -365,6 +365,7 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
    <button type="button" data-t="presa_in_carico">Consegna e presa in carico<small>l'utente ci consegna un dispositivo</small></button>
    <button type="button" data-t="assegnazione">Assegnazione materiale<small>notebook, smartphone, SIM…</small></button>
    <button type="button" data-t="censimento">Censimento materiale<small>elenco IMEI, foto obbligatoria</small></button>
+   <button type="button" data-t="smarrimento_furto">Smarrimento o furto<small>dichiarazione con denuncia allegata</small></button>
   </div>
   <div class="row"><div><label for="vTipo">Mostra</label><select id="vTipo"></select></div><div><label for="vSearch">Cerca</label><input id="vSearch" type="search" placeholder="Nome, apparato…"></div></div>
   <div class="hint" id="vCount"></div>
@@ -1168,7 +1169,7 @@ function editUser(k) {
     <button class="btn" id="eDotAdd" type="button">+ Aggiungi un apparecchio</button>
     ${isNew ? "" : `<label>Dove si siede</label><div id="eDove"></div>`}
     <button class="btn green" id="eSave" type="button">Salva</button>
-    ${isNew ? "" : `<button class="btn" id="eCopy" type="button">📋 Copia dati utente</button><button class="btn navy" id="eSee" type="button">Vedi i suoi interventi</button><button class="btn" id="eLost" type="button">📵 Telefono perso o rubato</button><button class="btn" id="eVer" type="button">📝 Nuovo verbale per questo utente</button><button class="btn red" id="eDel" type="button">Elimina utente</button>`}
+    ${isNew ? "" : `<button class="btn" id="eCopy" type="button">📋 Copia dati utente</button><button class="btn navy" id="eSee" type="button">Vedi i suoi interventi</button><button class="btn" id="eLost" type="button">📵 Smarrimento o furto</button><button class="btn" id="eVer" type="button">📝 Nuovo verbale per questo utente</button><button class="btn red" id="eDel" type="button">Elimina utente</button>`}
     <button class="btn" id="eClose" type="button">Chiudi</button><div id="eMsg"></div></div>`;
   m.classList.remove("hidden");
   autoComplete($("eSede"), sedeItems);

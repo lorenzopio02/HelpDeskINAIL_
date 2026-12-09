@@ -12,6 +12,7 @@
     presa_in_carico: ["Consegna e presa in carico", [["utente", "firma utente consegnatario"], ["tecnico", "firma tecnico CED/IT"]]],
     assegnazione: ["Assegnazione materiale", [["tecnico", "firma tecnico CED/IT"]]],
     censimento: ["Censimento materiale", [["tecnico", "firma tecnico di presidio"]]],
+    smarrimento_furto: ["Smarrimento o furto", [["utente", "firma del dichiarante"], ["tecnico", "firma tecnico CED/IT"]]],
   };
   const GRUPPI = [["presenze", "Presenze del mese"], ["interventi", "Interventi aperti"], ["verbali", "Verbali da firmare"], ["tecnico", "Tecnico Konica da far venire"],
     ["toner", "Toner quasi finito"], ["scorte", "Scorta toner"], ["vuoti", "Toner vuoti da smaltire"], ["spedizioni", "Spedizioni da controllare"], ["fuori_servizio", "Stampanti fuori servizio"]];

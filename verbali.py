@@ -27,6 +27,7 @@ import uuid
 
 MARKER_RE = re.compile(r"\{\{([?-])?([A-Z0-9_]+)\}\}")
 BLANK = "_" * 30
+BLANK_BREVE = "_" * 12
 CHECK_ON = "☒"    # ☒
 CHECK_OFF = "☐"   # ☐
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -42,8 +43,15 @@ TIPI = {
     "presa_in_carico": ("Consegna e presa in carico", "Modello verbale consegna e presa in carico.docx", False),
     "assegnazione": ("Assegnazione materiale", "Modello verbale assegnazione materiale.docx", False),
     "censimento": ("Censimento materiale", "Modello verbale censimento materiale.docx", True),
+    "smarrimento_furto": ("Smarrimento o furto", "Modello verbale smarrimento o furto.docx", False),
 }
-TIPI_ORDINE = ["trasferimento", "presa_in_carico", "assegnazione", "censimento"]
+TIPI_ORDINE = ["trasferimento", "presa_in_carico", "assegnazione", "censimento", "smarrimento_furto"]
+
+# smarrimento o furto: che cosa è successo e che cosa è stato fatto con la denuncia
+EVENTI = ["Smarrimento", "Furto"]
+DENUNCE = ["Allegata al verbale", "Da consegnare appena disponibile", "Non presentata"]
+TITOLI_FEMMINILI = ("dott.ssa", "sig.ra", "prof.ssa", "dr.ssa")
+PAROLE_MOBILE = ("smartphone", "cellulare", "telefono", "tablet")
 
 MOTIVI_TRASFERIMENTO = ["Apparato non utilizzato", "Riallocazione risorse", "Sostituzione apparato",
                         "Riparazione/Manutenzione", "Pensionamento Utente"]
@@ -310,7 +318,8 @@ def parse_apparati_text(text, marca="", modello=""):
 # --------------------------------------------------------------------------
 CAMPI_STORICO = ("tipologia", "marca_modello", "provenienza", "destinazione", "contatti", "titolo",
                  "oggetto", "descrizione", "sede_citta", "indirizzo", "cap", "tecnico", "collega",
-                 "materiale", "accessori", "dot_modello", "ap_marca", "ap_modello")
+                 "materiale", "accessori", "dot_modello", "ap_marca", "ap_modello",
+                 "luogo", "den_autorita", "operatore")
 
 
 def nome_pulito(text):
@@ -394,6 +403,12 @@ def storico(rows):
                     dispositivo(tip, it.get("modello"), it.get("codice"), nome)
             for x in d.get("accessori") or []:
                 valore("accessori", x)
+        elif tipo == "smarrimento_furto":
+            nome = nome_pulito(g("utente"))
+            if g("titolo") and nome and nome.casefold() not in out["titoli"]:
+                out["titoli"][nome.casefold()] = g("titolo")
+            for k in ("luogo", "den_autorita", "operatore"):
+                valore(k, g(k))
         elif tipo == "censimento":
             citta = g("sede_citta")
             if citta and citta.casefold() not in out["sedi"] and (g("indirizzo") or g("cap")):
@@ -548,6 +563,55 @@ def righe_dotazione(item):
     return ["S/N: " + codice]
 
 
+def e_mobile(tipologia):
+    """True per cellulare, smartphone, telefono e tablet (hanno IMEI e di solito una SIM)."""
+    t = (tipologia or "").casefold()
+    return any(w in t for w in PAROLE_MOBILE)
+
+
+def etichetta_codice(tipologia):
+    """Come si chiama il codice dell'apparato: IMEI per il cellulare, numero di serie per il resto."""
+    t = (tipologia or "").casefold()
+    if "tablet" in t:
+        return "IMEI / Numero di serie"
+    return "IMEI" if e_mobile(t) else "Numero di serie"
+
+
+def _valori_smarrimento(d, s):
+    furto = s("evento").casefold().startswith("furto")
+    mobile = e_mobile(s("tipologia"))
+    titolo = s("titolo")
+    sott = ("La sottoscritta" if titolo.casefold() in TITOLI_FEMMINILI
+            else "Il sottoscritto" if titolo else "Il/La sottoscritto/a")
+    nome = " ".join(x for x in (titolo, re.sub(r"\s*\(.*?\)", "", s("utente")).strip()) if x)
+    den = s("denuncia") or DENUNCE[0]
+    senza = den == DENUNCE[2]
+    if senza:
+        frase = "%s dichiara di non aver presentato denuncia." % sott
+    elif den == DENUNCE[1]:
+        frase = "%s si impegna a consegnare copia della denuncia appena disponibile." % sott
+    else:
+        frase = "Copia della denuncia è allegata al presente verbale."
+    if mobile:
+        richiesta = ("%s chiede il blocco immediato della SIM e dell'apparato e si impegna a riconsegnare il "
+                     "dispositivo al Servizio CED/IT qualora venga ritrovato." % sott)
+    else:
+        richiesta = ("%s chiede la disattivazione del dispositivo e delle relative credenziali di accesso e si "
+                     "impegna a riconsegnarlo al Servizio CED/IT qualora venga ritrovato." % sott)
+    v = {"DATA": s("data"), "NOME_TITOLO": nome, "MATRICOLA": s("matricola"), "SEDE": s("sede"),
+         "C1": CHECK_OFF if furto else CHECK_ON, "C2": CHECK_ON if furto else CHECK_OFF,
+         "DATA_EVENTO": s("data_evento"), "LUOGO": s("luogo"), "CIRCOSTANZE": s("circostanze"),
+         "TIPOLOGIA": s("tipologia"), "MARCA_MODELLO": s("marca_modello"), "SERIALE": s("seriale"),
+         "ETICHETTA_CODICE": etichetta_codice(s("tipologia")),
+         "NUMERO": (s("numero") or BLANK) if mobile else "", "SIM": (s("sim") or BLANK) if mobile else "",
+         "OPERATORE": (s("operatore") or BLANK) if mobile else "",
+         "DEN_RIGA": "" if senza else "%s, in data %s, n. %s" % (
+             s("den_autorita") or BLANK_BREVE, s("den_data") or BLANK_BREVE, s("den_numero") or BLANK_BREVE),
+         "DENUNCIA_FRASE": frase, "SOTTOSCRITTO": sott,
+         "EVENTO_FRASE": "il furto" if furto else "lo smarrimento", "RICHIESTA": richiesta}
+    return v
+
+
 def _checks(selected, options, altro):
     vals = {}
     for i, label in enumerate(options, 1):
@@ -603,6 +667,8 @@ def valori_verbale(tipo, d, imp=None):
              "CITTA": citta, "TECNICO": s("tecnico") or imp.get("tecnico", ""),
              "COLLEGA": s("collega"), "TOTALE": str(len(righe)), "COL_CODICE": col}
         return v, {"N": righe}
+    if tipo == "smarrimento_furto":
+        return _valori_smarrimento(d, s), {}
     raise VerbaleError("Tipo di verbale sconosciuto: %s" % tipo)
 
 
@@ -629,14 +695,14 @@ def prepara_foto(src, dest_dir, stem):
     return target
 
 
-def _aggiungi_foto(doc, photos):
+def _aggiungi_foto(doc, photos, titolo="ALLEGATO FOTOGRAFICO", didascalia="Foto"):
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm, Pt
     from PIL import Image
     p = doc.add_paragraph()
     p.paragraph_format.page_break_before = True
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r = p.add_run("ALLEGATO FOTOGRAFICO")
+    r = p.add_run(titolo)
     r.bold = True
     n = len(photos)
     for i, path in enumerate(photos, 1):
@@ -649,7 +715,7 @@ def _aggiungi_foto(doc, photos):
         pic.add_run().add_picture(path, width=Cm(width))
         cap = doc.add_paragraph()
         cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        rc = cap.add_run("Foto %d di %d" % (i, n))
+        rc = cap.add_run("%s %d di %d" % (didascalia, i, n))
         rc.italic = True
         rc.font.size = Pt(9)
 
@@ -804,6 +870,8 @@ FIRME_POSTI = {
     "assegnazione": [("tecnico", "Firma tecnico CED/IT", True),
                      ("utente", "Firma utente per ricevuta (facoltativa)", False)],
     "censimento": [("tecnico", "Firma Tecnico di PRESIDIO", True)],
+    "smarrimento_furto": [("utente", "Firma del dichiarante", True),
+                          ("tecnico", "Firma tecnico CED/IT", True)],
 }
 # Modi di firma di un posto:
 #   nessuna  = niente (la riga resta da firmare)
@@ -934,7 +1002,10 @@ def crea_verbale(tipo, d, out_path, templates_dir, photos=None, imp=None, firme=
                 p.getparent().remove(p)
 
         if photos:
-            _aggiungi_foto(doc, photos)
+            if tipo == "smarrimento_furto":
+                _aggiungi_foto(doc, photos, "ALLEGATO: COPIA DELLA DENUNCIA", "Allegato")
+            else:
+                _aggiungi_foto(doc, photos)
         out_dir = os.path.dirname(out_path)
         if out_dir:
             os.makedirs(out_dir, exist_ok=True)

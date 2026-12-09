@@ -8,6 +8,7 @@
   const SEDI_COORD = {"Arezzo": [43.4631, 11.8798], "Carrara": [44.0793, 10.0976], "DR Toscana": [43.7846, 11.2379], "Firenze": [43.7696, 11.2558], "Grosseto": [42.7635, 11.1124], "Livorno": [43.5485, 10.3106], "Lucca": [43.843, 10.5027], "Massa": [44.0354, 10.1394], "Pisa": [43.716, 10.4017], "Pistoia": [43.9335, 10.9174], "Prato": [43.8777, 11.1022], "Siena": [43.3188, 11.3308]};
   const STOP = new Set(["altra", "altre", "altri", "altro", "anche", "ancora", "avere", "chiamato", "chiede", "chiesto", "circa", "come", "cosa", "cose", "dagli", "dalla", "dalle", "dallo", "degli", "dell", "della", "delle", "dello", "dopo", "dove", "essere", "fanno", "fare", "fatto", "gia", "hanno", "ieri", "intervento", "invece", "loro", "mai", "mediante", "molto", "negli", "nella", "nelle", "nello", "nostra", "nostro", "oggi", "ogni", "pare", "perche", "pero", "prima", "problema", "quale", "quali", "quando", "questa", "queste", "questi", "questo", "quindi", "richiesta", "risolta", "risolto", "segnala", "segnalata", "segnalato", "sempre", "senza", "serve", "sono", "stata", "state", "stati", "stato", "sugli", "sulla", "sulle", "sullo", "suoi", "ticket", "tramite", "tutte", "tutti", "tutto", "utente", "verso", "volta", "volte", "vorrebbe", "vostro", "vuole"]);
   const PAROLE_TELEFONO = ["smartphone", "cellulare", "telefono", "iphone", "tablet", "sim"];
+  const PAROLE_PC = ["notebook", "portatile", "laptop", "computer", "desktop", "pc"];
   const CHIAVI_CODICE = ["seriale", "imei", "sim", "ip", "switch", "porta", "presa", "stanza", "matricola", "codice"];
   /*COSTANTI_FINE*/
 
@@ -251,6 +252,17 @@
     }
     return out;
   }
+  function apparatiPc(u) {
+    const out = [];
+    for (const d of (u || {}).dotazione || []) {
+      if (d && typeof d === "object" && !Array.isArray(d) && PAROLE_PC.some(p => fold(d.tipo).includes(p))) out.push({ tipo: str(d.tipo || ""), modello: str(d.modello || ""), seriale: str(d.seriale || "") });
+    }
+    return out;
+  }
+  function seriali_pc(u, app) {
+    const s0 = [str((u || {}).seriale_pc || "").trim()].concat(app.map(x => str(x.seriale).trim())).filter(Boolean);
+    return s0.filter((x, k) => !s0.slice(0, k).includes(x));
+  }
   function numeroBlocco(operatore, blocco) {
     const f = fold(operatore);
     if (!f || !blocco || typeof blocco !== "object" || Array.isArray(blocco)) return "";
@@ -260,8 +272,23 @@
     }
     return "";
   }
-  function testoPerso(u, linee, tipo, data, blocco, tecnico) {
+  function testoPersoPc(u, tipo, data, tecnico) {
+    const nc = R.nomeCognome(u.ordine || u.nome || ""), evento = tipo === "furto" ? "furto" : "smarrimento";
+    const app = apparatiPc(u), seriali = seriali_pc(u, app), modello = app.slice(0, 1).map(x => x.modello).join(" ");
+    const righe = (modello ? ["- Modello: " + modello] : []).concat(seriali.map(x => "- Numero di serie: " + x));
+    const chi = nc.persona || "il collega";
+    const extra = (u.matricola ? ` (matricola ${u.matricola})` : "") + (u.sede ? `, sede di ${u.sede}` : "");
+    const corpo = ["Buongiorno,", `il giorno ${R.dataIt(R.puliscData(data)) || "…"} ${chi}${extra} ci ha segnalato ${evento === "furto" ? "il" : "lo"} ${evento} del PC aziendale.`, ""];
+    corpo.push("Dati del PC:", ...(righe.length ? righe : ["- (da completare)"]));
+    corpo.push("", "Si chiede la disattivazione del dispositivo e delle relative credenziali di accesso e di ricevere indicazioni su come procedere per la sostituzione.");
+    if (evento === "furto") corpo.push("In caso di furto, la denuncia presentata verrà consegnata appena disponibile.");
+    const firma = str(tecnico || "").split(/\s+/).filter(Boolean).join(" ");
+    corpo.push("", "Cordiali saluti,", firma || "Help Desk", firma ? "Help Desk" : "");
+    return { oggetto: `Segnalazione di ${evento} del PC aziendale – ${chi}`, testo: corpo.join("\n").replace(/\n+$/, ""), mancanti: seriali.length ? [] : ["numero di serie del PC"], blocchi: [], evento };
+  }
+  function testoPerso(u, linee, tipo, data, blocco, tecnico, dispositivo) {
     u = u || {};
+    if (dispositivo === "pc") return testoPersoPc(u, tipo, data, tecnico);
     const nc = R.nomeCognome(u.ordine || u.nome || ""), evento = tipo === "furto" ? "furto" : "smarrimento";
     const app = apparatiTelefono(u), ls = (linee || []).filter(x => x && typeof x === "object" && !Array.isArray(x));
     let imei = [str(u.imei || "").trim()].concat(ls.map(x => str(x.imei || "").trim())).filter(Boolean);
@@ -297,5 +324,21 @@
     return { oggetto: `Segnalazione di ${evento} del telefono aziendale – ${chi}`, testo: corpo.join("\n").replace(/\n+$/, ""), mancanti, blocchi, evento };
   }
 
-  window.RIC = { fold, compatto, cifre, ticketTokens, kmTra, coordValide, sediVicine, tipoQuery, cercaTutto, radici, interventiSimili, apparatiTelefono, numeroBlocco, testoPerso, SEDI_COORD };
+  /* i dati già pronti per il verbale di smarrimento o furto (stessi nomi dei campi del modulo) */
+  function datiVerbalePerso(u, linee, tipo, data, dispositivo) {
+    u = u || {};
+    const ls = (linee || []).filter(x => x && typeof x === "object" && !Array.isArray(x));
+    const pul = x => str(x == null ? "" : x).split(/\s+/).filter(Boolean).join(" ");
+    const out = { utente: pul(u.nome || u.ordine), matricola: pul(u.matricola), sede: pul(u.sede), evento: tipo === "furto" ? "Furto" : "Smarrimento", data_evento: R.dataIt(R.puliscData(data)) || "" };
+    if (dispositivo === "pc") {
+      const app = apparatiPc(u), seriali = seriali_pc(u, app);
+      return Object.assign(out, { tipologia: "Notebook", marca_modello: app.length ? pul(app[0].modello) : "", seriale: seriali.length ? seriali[0] : "" });
+    }
+    const app = apparatiTelefono(u), imei = [pul(u.imei)].concat(ls.map(x => pul(x.imei))).filter(Boolean);
+    const modello = pul(app.slice(0, 1).map(x => x.modello).join(" ") || (ls.length && ls[0].apparecchio ? ls[0].apparecchio : ""));
+    const linea = ls.find(x => x.numero) || ls[0] || {};
+    return Object.assign(out, { tipologia: "Smartphone", marca_modello: modello, seriale: imei.length ? imei[0] : "", numero: pul(linea.numero), sim: pul(linea.sim), operatore: pul(linea.operatore) });
+  }
+
+  window.RIC = { fold, compatto, cifre, ticketTokens, kmTra, coordValide, sediVicine, tipoQuery, cercaTutto, radici, interventiSimili, apparatiTelefono, apparatiPc, numeroBlocco, testoPerso, datiVerbalePerso, SEDI_COORD };
 })();

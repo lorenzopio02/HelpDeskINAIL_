@@ -103,7 +103,7 @@ def persona_di(tipo, d):
     if tipo == "presa_in_carico":
         u = (d.get("utente") or "").strip()
         return re.sub(r"\s*\(.*?\)", "", u).strip(), matricola_da_utente(u)
-    if tipo == "assegnazione":
+    if tipo in ("assegnazione", "smarrimento_furto"):
         return (d.get("utente") or "").strip(), (d.get("matricola") or "").strip()
     return "", ""
 

@@ -30,6 +30,8 @@ TIPI_VERBALE = {
                                                        ("tecnico", "firma tecnico CED/IT")]),
     "assegnazione": ("Assegnazione materiale", [("tecnico", "firma tecnico CED/IT")]),
     "censimento": ("Censimento materiale", [("tecnico", "firma tecnico di presidio")]),
+    "smarrimento_furto": ("Smarrimento o furto", [("utente", "firma del dichiarante"),
+                                                  ("tecnico", "firma tecnico CED/IT")]),
 }
 GRUPPI = [("presenze", "Presenze del mese"), ("interventi", "Interventi aperti"),
           ("verbali", "Verbali da firmare"), ("tecnico", "Tecnico Konica da far venire"),

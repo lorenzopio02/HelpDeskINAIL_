@@ -2,7 +2,7 @@
 /* Verbali sul telefono: modulo, firma col dito, anteprima, PDF e scambio con il PC.
    Si appoggia alle funzioni di index.html (database, menu a tendina, finestre). */
 (function () {
-  /* ---------- i quattro verbali (stessi dati e stesse chiavi del programma del PC) ---------- */
+  /* ---------- i verbali (stessi dati e stesse chiavi del programma del PC) ---------- */
   const TIPI = {
     trasferimento: { titolo: "Trasferimento apparato", breve: "Trasferimento", foto: false,
       firme: [["tecnico", "Firma Tecnico di Presidio", true]] },
@@ -11,9 +11,19 @@
     assegnazione: { titolo: "Assegnazione materiale", breve: "Assegnazione", foto: false,
       firme: [["tecnico", "Firma tecnico CED/IT", true], ["utente", "Firma utente per ricevuta (facoltativa)", false]] },
     censimento: { titolo: "Censimento materiale", breve: "Censimento", foto: true,
-      firme: [["tecnico", "Firma Tecnico di PRESIDIO", true]] }
+      firme: [["tecnico", "Firma Tecnico di PRESIDIO", true]] },
+    smarrimento_furto: { titolo: "Smarrimento o furto", breve: "Smarrimento/furto", foto: false,
+      firme: [["utente", "Firma del dichiarante", true], ["tecnico", "Firma tecnico CED/IT", true]] }
   };
-  const ORDINE = ["trasferimento", "presa_in_carico", "assegnazione", "censimento"];
+  const ORDINE = ["trasferimento", "presa_in_carico", "assegnazione", "censimento", "smarrimento_furto"];
+  /* smarrimento o furto: che cosa è successo e che cosa è stato fatto con la denuncia (come nel programma del PC) */
+  const EVENTI = ["Smarrimento", "Furto"];
+  const DENUNCE = ["Allegata al verbale", "Da consegnare appena disponibile", "Non presentata"];
+  const TITOLI_FEMMINILI = ["dott.ssa", "sig.ra", "prof.ssa", "dr.ssa"];
+  const PAROLE_MOBILE = ["smartphone", "cellulare", "telefono", "tablet"];
+  const BLANK_BREVE = "______";
+  const eMobile = tip => { const t = String(tip || "").toLowerCase(); return PAROLE_MOBILE.some(w => t.includes(w)); };
+  const etichettaCodice = tip => { const t = String(tip || "").toLowerCase(); return t.includes("tablet") ? "IMEI / Numero di serie" : eMobile(t) ? "IMEI" : "Numero di serie"; };
   const MOTIVI = {
     trasferimento: ["Apparato non utilizzato", "Riallocazione risorse", "Sostituzione apparato", "Riparazione/Manutenzione", "Pensionamento Utente"],
     presa_in_carico: ["Sostituzione dispositivo", "Guasto tecnico", "Licenziamento", "Pensionamento utente", "Dismissione"]
@@ -125,6 +135,7 @@
     if (tipo === "presa_in_carico") return [g("utente"), j(g("tipologia"), g("marca_modello"), sn, j(g("inc") ? "INC " + g("inc") : "", g("ric") ? "RIC " + g("ric") : ""))];
     if (tipo === "assegnazione") return [g("utente"), (d.dotazione || []).map(x => j(x.tipo, x.modello)).filter(Boolean).join(", ")];
     if (tipo === "censimento") return [g("oggetto"), `${(d.apparati || []).length} apparecchi` + (g("tecnico") ? " · " + g("tecnico") : "")];
+    if (tipo === "smarrimento_furto") return [g("utente"), j(g("evento"), g("tipologia"), g("marca_modello"), sn)];
     return ["", ""];
   }
   const slotsOf = tipo => TIPI[tipo].firme;
@@ -158,7 +169,7 @@
       else if (k === "dotazione") out[k] = (Array.isArray(v) ? v : []).filter(r => r && typeof r === "object").map(r => ({ tipo: str(r.tipo), modello: str(r.modello), codice: str(r.codice), iccid: str(r.iccid), numero: str(r.numero) }));
       else out[k] = str(v);
     }
-    for (const k of ["data", "data_sped"]) if (out[k] && /^\d{4}-\d\d-\d\d/.test(out[k])) out[k] = isoToIt(out[k]);
+    for (const k of ["data", "data_sped", "data_evento", "den_data"]) if (out[k] && /^\d{4}-\d\d-\d\d/.test(out[k])) out[k] = isoToIt(out[k]);
     return out;
   }
   const normV = x => Array.isArray(x) ? (x.length ? JSON.stringify(x) : "") : (x == null ? "" : String(x));
@@ -184,7 +195,7 @@
   async function impostaFirma(v, notifica) { myFirma = v || ""; if (notifica) await salvaFirma(myFirma); else await setMeta("firmaTecnico", myFirma); try { renderSet(); } catch (e) { /* scheda non ancora disegnata */ } }
 
   /* ---------- quello che hai già scritto nei verbali precedenti (stessa logica del programma del PC) ---------- */
-  const CAMPI_STORICO = ["tipologia", "marca_modello", "provenienza", "destinazione", "contatti", "titolo", "oggetto", "descrizione", "sede_citta", "indirizzo", "cap", "tecnico", "collega", "materiale", "accessori", "dot_modello", "ap_marca", "ap_modello"];
+  const CAMPI_STORICO = ["tipologia", "marca_modello", "provenienza", "destinazione", "contatti", "titolo", "oggetto", "descrizione", "sede_citta", "indirizzo", "cap", "tecnico", "collega", "materiale", "accessori", "dot_modello", "ap_marca", "ap_modello", "luogo", "den_autorita", "operatore"];
   const nomePulito = x => String(x || "").replace(/\s*\(matricola[^)]*\)\s*$/i, "").trim();
   const codeKey = x => String(x || "").replace(/[\s-]/g, "").toLowerCase();
   function tipDaDot(tipo) {
@@ -228,6 +239,10 @@
           if (tip) dispositivo(tip, it.modello, it.codice, nome);
         }
         arr("accessori").forEach(x => valore("accessori", x));
+      } else if (tipo === "smarrimento_furto") {
+        const nome = nomePulito(g("utente"));
+        if (g("titolo") && nome && !(nome.toLowerCase() in out.titoli)) out.titoli[nome.toLowerCase()] = g("titolo");
+        for (const k of ["luogo", "den_autorita", "operatore"]) valore(k, g(k));
       } else if (tipo === "censimento") {
         const citta = g("sede_citta");
         if (citta && !(citta.toLowerCase() in out.sedi) && (g("indirizzo") || g("cap"))) out.sedi[citta.toLowerCase()] = { indirizzo: g("indirizzo"), cap: g("cap") };
@@ -328,6 +343,27 @@
       if ((d.accessori || []).length) b.push({ t: "h", s: "Accessori inclusi" }, { t: "list", items: d.accessori });
       b.push({ t: "p", s: "Si attesta che il materiale sopra elencato è stato consegnato in buono stato, completo di tutti gli accessori e perfettamente funzionante." },
         { t: "sigs", left: "Data Assegnazione: " + (g("data") || B) });
+    } else if (t === "smarrimento_furto") {
+      const furto = g("evento").toLowerCase().startsWith("furto"), mobile = eMobile(g("tipologia")), titolo = g("titolo");
+      const sott = TITOLI_FEMMINILI.includes(titolo.toLowerCase()) ? "La sottoscritta" : titolo ? "Il sottoscritto" : "Il/La sottoscritto/a";
+      const nome = [titolo, g("utente").replace(/\s*\(.*?\)/g, "").trim()].filter(Boolean).join(" ");
+      const den = g("denuncia") || DENUNCE[0], senza = den === DENUNCE[2], sl1 = x => g(x).replace(/\s*\n\s*/g, " ");
+      const frase = senza ? `${sott} dichiara di non aver presentato denuncia.` : den === DENUNCE[1] ? `${sott} si impegna a consegnare copia della denuncia appena disponibile.` : "Copia della denuncia è allegata al presente verbale.";
+      const richiesta = mobile ? `${sott} chiede il blocco immediato della SIM e dell'apparato e si impegna a riconsegnare il dispositivo al Servizio CED/IT qualora venga ritrovato.`
+        : `${sott} chiede la disattivazione del dispositivo e delle relative credenziali di accesso e si impegna a riconsegnarlo al Servizio CED/IT qualora venga ritrovato.`;
+      b.push({ t: "title", s: "DICHIARAZIONE DI SMARRIMENTO O FURTO DI DISPOSITIVO INFORMATICO" },
+        { t: "h", s: "DATI DEL DICHIARANTE" }, kv("Nome e cognome", nome), kv("Matricola", g("matricola")), kv("Struttura/sede", g("sede")),
+        { t: "h", s: "EVENTO" }, { t: "checks", items: [{ s: "Smarrimento", on: !furto }, { s: "Furto", on: furto }] },
+        kv("Data dell'evento", g("data_evento")), kv("Luogo", g("luogo")), kv("Circostanze", sl1("circostanze")),
+        { t: "h", s: "DATI DEL DISPOSITIVO" }, kv("Tipologia dispositivo", g("tipologia")), kv("Marca e modello", g("marca_modello")), kv(etichettaCodice(g("tipologia")), g("seriale")));
+      if (mobile) b.push(kv("Numero di telefono", g("numero")), kv("SIM (ICCID)", g("sim")), kv("Operatore", g("operatore")));
+      b.push({ t: "h", s: "DENUNCIA" });
+      if (!senza) b.push(kv("Presentata presso", `${g("den_autorita") || BLANK_BREVE}, in data ${g("den_data") || BLANK_BREVE}, n. ${g("den_numero") || BLANK_BREVE}`));
+      b.push({ t: "p", s: frase }, { t: "h", s: "DICHIARAZIONE" },
+        { t: "p", s: `${sott} dichiara, sotto la propria responsabilità, di aver subito ${furto ? "il furto" : "lo smarrimento"} del dispositivo aziendale sopra indicato, assegnato in dotazione, nelle circostanze sopra riportate.` },
+        { t: "p", s: richiesta },
+        { t: "p", s: "Il Servizio CED/IT prende in carico la presente dichiarazione per le procedure di blocco e di eventuale sostituzione del dispositivo." },
+        { t: "sigs", left: "Data: " + (g("data") || B) });
     } else if (t === "censimento") {
       const citta = g("sede_citta") || settings.sede_citta || "", ind = g("indirizzo") || settings.indirizzo || "", cap = g("cap") || settings.cap || "";
       const tecnico = g("tecnico") || settings.tecnico || "", col = g("col_codice") || "IMEI";
@@ -578,7 +614,8 @@
     const photos = [];
     for (const f of v.foto || []) { try { photos.push(await HDExport.toJpegImg(f.data, 1400, 0.82)); } catch (e) { /* foto illeggibile: salto */ } }
     const blocks = docOf(v).map(b => b.t === "sigs" ? { ...b, slots: sigs } : b);
-    return HDExport.makeDocPdf({ blocks, logo: await HDExport.loadLogo(), photos });
+    const extra = v.tipo === "smarrimento_furto" ? { photoTitle: "ALLEGATO: COPIA DELLA DENUNCIA", photoCaps: photos.map((_, i) => `Allegato ${i + 1} di ${photos.length}`) } : {};
+    return HDExport.makeDocPdf({ blocks, logo: await HDExport.loadLogo(), photos, ...extra });
   }
 
   /* ---------- elenco ---------- */
@@ -604,7 +641,7 @@
         <div class="meta">${esc(TIPI[v.tipo].titolo)} · ${esc(fmtD(v.dati.data))}</div>
         ${dt ? `<div>${esc(dt)}</div>` : ""}
         <div style="margin-top:5px"><span class="tag st-${signed ? "Risolto" : "Aperto"}">${esc(sigLabel(v))}</span>${n ? `<span class="tag">📷 ${n}</span>` : ""}${v.scansione ? `<span class="tag">📎 Foglio firmato</span>` : ""}${isNewV(v, last) ? `<span class="tag st-In-attesa">Da inviare al PC</span>` : `<span class="tag">Già nel PC</span>`}</div></div>`;
-    }).join("") || `<div class="hint">Nessun verbale${cache.length ? " con questi filtri" : " ancora: usa uno dei quattro pulsanti qui sopra"}.</div>`;
+    }).join("") || `<div class="hint">Nessun verbale${cache.length ? " con questi filtri" : " ancora: usa uno dei pulsanti qui sopra"}.</div>`;
     $("vList").querySelectorAll(".card").forEach(c => c.onclick = () => showVer(c.dataset.u));
     renderSet();
   }
@@ -641,7 +678,7 @@
 
   /* ---------- modulo ---------- */
   let S = null;
-  const userKeyOf = t => ({ trasferimento: "assegnatario", presa_in_carico: "utente", assegnazione: "utente" })[t] || "";
+  const userKeyOf = t => ({ trasferimento: "assegnatario", presa_in_carico: "utente", assegnazione: "utente", smarrimento_furto: "utente" })[t] || "";
   const luoghi = () => { const f = {}; [...edifici.map(e => e.nome), ...sediList].forEach(n => { n = (n || "").trim(); if (n) f[n.toLowerCase()] = f[n.toLowerCase()] || n; }); return Object.values(f).sort((a, b) => a.localeCompare(b, "it")).map(text => ({ text })); };
   const listItems = arr => () => arr.map(text => ({ text }));
 
@@ -652,6 +689,7 @@
     S = { uid: rec ? rec.uid : null, tipo, photos: rec ? (rec.foto || []).map(f => ({ ...f })) : [], apparati: (d.apparati || []).map(r => ({ ...r })), dotazione: (d.dotazione || []).map(r => ({ ...r })), editA: -1 };
     d.data = rec ? itToIso(d.data) : isoDay(new Date());
     d.data_sped = itToIso(d.data_sped);
+    d.data_evento = itToIso(d.data_evento); d.den_data = itToIso(d.den_data);
     if (!rec) {
       if (tipo === "censimento") for (const k of SET_KEYS) if (settings[k]) d[k] = settings[k];
       if (tipo === "censimento") d.col_codice = "IMEI";
@@ -659,9 +697,12 @@
         if (tipo === "trasferimento") { d.assegnatario = prefillUser.nome; d.contatti = prefillUser.telefono || ""; }
         if (tipo === "presa_in_carico") d.utente = prefillUser.matricola ? `${prefillUser.nome} (matricola ${prefillUser.matricola})` : prefillUser.nome;
         if (tipo === "assegnazione") { d.utente = prefillUser.nome; d.matricola = prefillUser.matricola || ""; }
+        if (tipo === "smarrimento_furto") { d.utente = prefillUser.nome; d.matricola = prefillUser.matricola || ""; d.sede = prefillUser.sede || ""; }
       }
+      if (tipo === "smarrimento_furto") { d.evento = d.evento || EVENTI[0]; d.denuncia = d.denuncia || DENUNCE[0]; }
       if (ini) {                                   // dati già pronti (per esempio dall'intervento: persona e ticket)
         Object.assign(d, ini);
+        d.data_evento = itToIso(d.data_evento); d.den_data = itToIso(d.den_data);
         S.dotazione = (d.dotazione || []).map(r => ({ ...r })); S.apparati = (d.apparati || []).map(r => ({ ...r }));
       }
     }
@@ -669,6 +710,8 @@
     const L = (k, label, o = {}) => `<label for="v_${k}">${label}</label><input id="v_${k}" ${o.attrs || ""} autocomplete="off" autocorrect="off" spellcheck="false" value="${val(k)}">${o.hint ? `<div class="hint">${o.hint}</div>` : ""}`;
     const T = (k, label, hint, rows) => `<label for="v_${k}">${label}</label><textarea id="v_${k}" style="min-height:${rows || 70}px">${esc(Array.isArray(d[k]) ? d[k].join("\n") : (d[k] || ""))}</textarea>${hint ? `<div class="hint">${hint}</div>` : ""}`;
     const motivi = opts => `<label>Motivazione</label>` + opts.map((o, i) => `<label class="chk"><input type="checkbox" data-m="${i}" ${(d.motivi || []).includes(o) ? "checked" : ""}> ${esc(o)}</label>`).join("") + L("altro", "Altro (motivo)", { hint: "Se lo scrivi, la casella «Altro» viene spuntata." });
+    const SEL = (k, label, opts) => `<label for="v_${k}">${label}</label><select id="v_${k}">${opts.map(o => `<option value="${esc(o)}"${d[k] === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    const DT = (k, label, hint) => `<label for="v_${k}">${label}</label><input id="v_${k}" type="date" value="${esc(d[k] || "")}">${hint ? `<div class="hint">${hint}</div>` : ""}`;
     let body = "";
     if (tipo === "trasferimento") body = L("tipologia", "Tipologia *", { attrs: 'autocapitalize="sentences"' }) + `<div class="row"><div>${L("marca_modello", "Marca / Modello")}</div><div>${L("seriale", "Numero di serie", { attrs: 'autocapitalize="characters" data-scan="serial"' })}</div></div>` +
       L("provenienza", "Provenienza (struttura)") + L("destinazione", "Destinazione (struttura)") + L("assegnatario", "Assegnatario", { hint: "Scegli un utente in lista e compilo i suoi dati." }) + L("contatti", "Contatti", { attrs: 'inputmode="tel"' }) +
@@ -684,6 +727,13 @@
         <div id="v_dSim" class="hidden"><div class="row"><div><label for="v_dIccid">ICCID</label><input id="v_dIccid" inputmode="numeric" autocomplete="off"></div><div><label for="v_dNumero">Numero</label><input id="v_dNumero" inputmode="tel" autocomplete="off"></div></div></div>
         <button class="btn navy" type="button" id="v_dAdd">＋ Aggiungi alla dotazione</button>
         <div class="hint">Se non scrivi il codice resta una riga ______ da compilare a mano nel Word.</div></div>` + T("accessori", "Accessori inclusi", "Una voce per riga (esempio: zaino porta notebook).", 70);
+    else if (tipo === "smarrimento_furto") body = L("titolo", "Titolo", { hint: "Facoltativo: dott., dott.ssa, avv., ing.… (compare davanti al nome)." }) + L("utente", "Dichiarante *", { hint: "Scegli un utente in lista e compilo i suoi dati." }) +
+      `<div class="row"><div>${L("matricola", "Matricola", { attrs: 'autocapitalize="characters"' })}</div><div>${L("sede", "Struttura / sede")}</div></div>` +
+      SEL("evento", "Che cosa è successo *", EVENTI) + DT("data_evento", "Data dell'evento", "Se non la sai, lasciala vuota.") + L("luogo", "Luogo", { hint: "Dove è successo (esempio: treno, ufficio, auto)." }) + T("circostanze", "Circostanze", "Come è successo, in due righe. Vuoto = riga da compilare a mano.", 70) +
+      L("tipologia", "Tipo di dispositivo *", { attrs: 'autocapitalize="sentences"', hint: "Smartphone o Notebook: i dati si compilano da soli." }) + L("marca_modello", "Marca e modello") +
+      L("seriale", "IMEI / Numero di serie", { attrs: 'autocapitalize="characters" data-scan="serial"', hint: "IMEI per il cellulare, matricola per il PC." }) +
+      `<div class="row"><div>${L("numero", "Numero di telefono", { attrs: 'inputmode="tel"' })}</div><div>${L("operatore", "Operatore")}</div></div>` + L("sim", "SIM (ICCID)", { attrs: 'inputmode="numeric"', hint: "Solo per il cellulare: il numero lungo stampato sulla SIM." }) +
+      SEL("denuncia", "Denuncia", DENUNCE) + L("den_autorita", "Presentata presso", { hint: "Esempio: Carabinieri di Firenze." }) + `<div class="row"><div>${DT("den_data", "Data della denuncia")}</div><div>${L("den_numero", "Numero della denuncia")}</div></div>`;
     else if (tipo === "censimento") body = L("oggetto", "Oggetto *", { hint: "Esempio: Dispositivi Microsoft Lumia 950" }) + L("descrizione", "Nel testo: «costituito da»", { hint: "Esempio: dispositivi smartphone Microsoft Lumia" }) +
       L("sede_citta", "Sede (città)") + L("indirizzo", "Indirizzo") + `<div class="row"><div>${L("cap", "CAP", { attrs: 'inputmode="numeric"' })}</div><div>${L("tecnico", "Tecnico *")}</div></div>` +
       L("collega", "Indicazioni ricevute da", { hint: "Facoltativo: se lo lasci vuoto la frase sulla dismissione non compare." }) + L("col_codice", "Titolo colonna codice") +
@@ -699,10 +749,10 @@
       <label for="v_data">Data *</label><input id="v_data" type="date" value="${esc(d.data || "")}">
       ${tipo === "presa_in_carico" ? "" : L("ticket", "Ticket collegato (facoltativo)", { attrs: 'autocapitalize="characters"', hint: "Esempio: INC0012345. Compare nell'elenco e collega il verbale all'intervento." })}
       ${body}
-      <label>Foto ${TIPI[tipo].foto ? "(OBBLIGATORIA: almeno una)" : "(facoltativa)"}</label>
+      <label>${tipo === "smarrimento_furto" ? "Copia della denuncia (foto o scansione)" : "Foto " + (TIPI[tipo].foto ? "(OBBLIGATORIA: almeno una)" : "(facoltativa)")}</label>
       <input id="v_foto" type="file" accept="image/*" multiple class="hidden">
       <button class="btn" type="button" id="v_btnFoto">📷 Scatta o scegli foto</button><div class="thumbs" id="v_thumbs"></div>
-      <div class="hint">Finiscono in fondo al Word, nella pagina «Allegato fotografico».</div>
+      <div class="hint">${tipo === "smarrimento_furto" ? "Finiscono in fondo al verbale, nella pagina «Allegato: copia della denuncia». Se hai il PDF della denuncia, allegalo dal PC." : "Finiscono in fondo al Word, nella pagina «Allegato fotografico»."}</div>
       <div class="hint"><b>Le firme si fanno dopo aver salvato</b>, nella pagina del verbale.</div>
       <button class="btn green" type="button" id="v_save">Salva verbale</button>
       <button class="btn" type="button" id="v_cancel">Annulla</button><div id="v_msg"></div></div>`);
@@ -767,7 +817,9 @@
     };
     const otherDevices = mine => { const seen = new Set(mine.map(x => codeKey(x.seriale)).filter(Boolean)); return H.dispositivi.filter(x => x.seriale && !seen.has(codeKey(x.seriale))).slice(0, 40); };
     const userDevices = u => {
-      const devs = dispositiviUtente(H, u.nome, u), same = ownerKey === u.key, prev = ownerDevs;
+      let devs = dispositiviUtente(H, u.nome, u);
+      if (t === "smarrimento_furto") devs = [...devs.filter(x => groupOf(x.tipologia) === "phone"), ...devs.filter(x => groupOf(x.tipologia) !== "phone")];      /* prima il cellulare */
+      const same = ownerKey === u.key, prev = ownerDevs;
       ownerKey = u.key; ownerDevs = devs;
       drawDevs(devs, showAll ? otherDevices(devs) : []);
       const keys = ["tipologia", "marca_modello", "seriale"], cur = keys.map(k => g(k).trim()), ser = codeKey(cur[2]);
@@ -798,15 +850,29 @@
     function picked() {
       const u = curUser(); if (!u) return;
       const inp = $("v_" + uk);
-      if (t === "trasferimento" || t === "assegnazione") { if (inp.value !== u.nome) inp.value = u.nome; }
+      if (t === "trasferimento" || t === "assegnazione" || t === "smarrimento_furto") { if (inp.value !== u.nome) inp.value = u.nome; }
       if (t === "trasferimento") autoSet("contatti", u.telefono);
       else if (t === "presa_in_carico") { const w = u.matricola ? `${u.nome} (matricola ${u.matricola})` : u.nome; if (inp.value !== w) inp.value = w; }
       else if (t === "assegnazione") { autoSet("matricola", u.matricola); autoSet("titolo", H.titoli[u.nome.toLowerCase()] || ""); loadDotCard(u); dotHint(); }
-      if (t === "trasferimento" || t === "presa_in_carico") userDevices(u);
+      else if (t === "smarrimento_furto") { autoSet("matricola", u.matricola); autoSet("sede", u.sede); autoSet("titolo", H.titoli[u.nome.toLowerCase()] || ""); }
+      if (t === "trasferimento" || t === "presa_in_carico" || t === "smarrimento_furto") userDevices(u);
       deviceHint();
+      if (t === "smarrimento_furto") lineaDaScheda();
+    }
+    /* smarrimento o furto: numero, SIM e operatore della persona (dall'elenco «Linee e SIM»), solo se il dispositivo è un cellulare */
+    async function lineaDaScheda() {
+      const u = curUser(); if (!u || !$("v_numero")) return;
+      let linea = {};
+      if (eMobile(g("tipologia"))) {
+        let ls = []; try { const R = window.REG, tel = window.RIC ? RIC.cifre(u.telefono) : ""; if (R) ls = (await R.lista("linea")).map(r => r.dati).filter(x => (x.persona && keyOf(x.persona) === u.key) || (tel.length >= 6 && RIC.cifre(x.numero) === tel)); } catch (e) { ls = []; }
+        linea = ls.find(x => x.numero) || ls[0] || {}; linea = { ...linea, numero: linea.numero || u.telefono || "" };
+      }
+      if (curUser() !== u) return;
+      for (const k of ["numero", "sim", "operatore"]) autoSet(k, linea[k] || "");
     }
     if (uk) $("v_" + uk).addEventListener("change", () => { if (!curUser()) { ownerKey = null; ownerDevs = []; if (!g(uk).trim()) drawDevs([]); } picked(); });
     if ($("v_tipologia")) { $("v_tipologia").addEventListener("input", deviceHint); $("v_tipologia").addEventListener("change", deviceHint); }
+    if (t === "smarrimento_furto") { $("v_tipologia").addEventListener("input", lineaDaScheda); $("v_tipologia").addEventListener("change", lineaDaScheda); ac("luogo", histItems("luogo")); ac("den_autorita", histItems("den_autorita")); ac("operatore", histItems("operatore")); }
     if ($("v_seriale")) $("v_seriale").addEventListener("change", () => { const dev = trovaDispositivo(H, g("seriale"), users); if (dev) applyDevice(dev); });
 
     /* verbale di censimento: oggetto → descrizione, città → indirizzo e CAP */
@@ -946,6 +1012,8 @@
     if (t === "trasferimento") Object.assign(d, { tipologia: g("tipologia"), marca_modello: g("marca_modello"), seriale: g("seriale"), provenienza: g("provenienza"), destinazione: g("destinazione"), assegnatario: g("assegnatario"), contatti: g("contatti"), altro: g("altro"), note: g("note"), data_sped: isoToIt(g("data_sped")), motivi: motivi() });
     if (t === "presa_in_carico") Object.assign(d, { tipologia: g("tipologia"), marca_modello: g("marca_modello"), seriale: g("seriale"), utente: g("utente"), inc: g("inc"), ric: g("ric"), altro: g("altro"), materiale: lines("materiale"), motivi: motivi() });
     if (t === "assegnazione") Object.assign(d, { titolo: g("titolo"), utente: g("utente"), matricola: g("matricola"), dotazione: S.dotazione.map(r => ({ ...r })), accessori: lines("accessori") });
+    if (t === "smarrimento_furto") Object.assign(d, { titolo: g("titolo"), utente: g("utente"), matricola: g("matricola"), sede: g("sede"), evento: g("evento"), data_evento: isoToIt(g("data_evento")), luogo: g("luogo"), circostanze: g("circostanze"),
+      tipologia: g("tipologia"), marca_modello: g("marca_modello"), seriale: g("seriale"), numero: g("numero"), sim: g("sim"), operatore: g("operatore"), denuncia: g("denuncia"), den_autorita: g("den_autorita"), den_data: isoToIt(g("den_data")), den_numero: g("den_numero") });
     if (t === "censimento") Object.assign(d, { oggetto: g("oggetto"), descrizione: g("descrizione"), sede_citta: g("sede_citta"), indirizzo: g("indirizzo"), cap: g("cap"), tecnico: g("tecnico"), collega: g("collega"), col_codice: g("col_codice") || "IMEI", apparati: S.apparati.map(r => ({ ...r })) });
     return d;
   }
@@ -955,6 +1023,11 @@
     if (t === "trasferimento" && !d.tipologia) return "Scrivi la tipologia dell'apparato (esempio: Notebook).";
     if (t === "presa_in_carico") { if (!d.tipologia) return "Scrivi la tipologia del dispositivo (esempio: Notebook)."; if (!d.utente) return "Scrivi l'utente assegnatario."; }
     if (t === "assegnazione") { if (!d.utente) return "Scrivi il nome dell'utente a cui assegni il materiale."; if (!d.dotazione.length) return "Aggiungi almeno un oggetto alla dotazione assegnata."; }
+    if (t === "smarrimento_furto") {
+      if (!d.utente) return "Scrivi il nome di chi dichiara lo smarrimento o il furto.";
+      if (!d.tipologia) return "Scrivi il tipo di dispositivo (esempio: Smartphone o Notebook).";
+      if (d.denuncia === DENUNCE[0] && !S.photos.length) return "Hai scelto «Allegata al verbale» ma non c'è nessuna copia della denuncia.\nAggiungi la foto o la scansione, oppure scegli «Da consegnare appena disponibile».";
+    }
     if (t === "censimento") {
       if (!d.oggetto) return "Scrivi l'oggetto del verbale (esempio: Dispositivi Microsoft Lumia 950).";
       if (!d.tecnico) return "Scrivi il nome del tecnico che redige il verbale.";
@@ -1146,7 +1219,8 @@
     const tk = chiaveTicket(i.ticket), nome = i.utente || "", mat = u.matricola || "";
     const ini = t => t === "trasferimento" ? { assegnatario: nome, contatti: u.telefono || "", ticket: tk }
       : t === "presa_in_carico" ? { utente: mat ? `${nome} (matricola ${mat})` : nome, inc: tk, seriale: u.seriale_pc || "" }
-      : t === "assegnazione" ? { utente: nome, matricola: mat, ticket: tk } : { ticket: tk };
+      : t === "assegnazione" ? { utente: nome, matricola: mat, ticket: tk }
+      : t === "smarrimento_furto" ? { utente: nome, matricola: mat, ticket: tk } : { ticket: tk };
     const m = $("modal");
     m.innerHTML = `<div class="card"><h3>Nuovo verbale dall'intervento</h3><div class="meta">${esc(nome)}${tk ? " · " + esc(tk) : ""}</div>${ORDINE.map(k => `<button class="btn navy" type="button" data-t="${k}">${esc(TIPI[k].titolo)}</button>`).join("")}<button class="btn" type="button" id="vcClose">Chiudi</button></div>`;
     m.classList.remove("hidden");

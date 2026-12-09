@@ -1,7 +1,7 @@
 "use strict";
 /* Quattro aiuti «intelligenti» (le regole stanno in ricerca.js, uguali a quelle del programma del PC):
    1) «Cerca tutto»: scrivi un cognome, un seriale, un IMEI, un INC, una stanza o un telefono e si apre la scheda giusta;
-   2) «Telefono perso o rubato»: dalla scheda della persona prepara il testo con IMEI, numero, SIM e operatore;
+   2) «Smarrimento o furto»: dalla scheda della persona prepara la mail (cellulare con SIM o PC) oppure crea il verbale con la denuncia;
    3) «Dove sono?»: il GPS propone la sede più vicina nel nuovo intervento (la posizione non viene salvata);
    4) «Interventi simili»: mentre scrivi per cosa ti hanno chiamato mostra come l'hai già risolto altre volte. */
 (function () {
@@ -91,31 +91,36 @@
     const m = $id("modal"), linee = await lineeDi(u), blocco = pulisciBlocco(await metaOr(KEY_BLOCCO, {}));
     const dest0 = String(await metaOr(KEY_DEST, "") || ""), firma = (await (async () => { try { return (await getMeta("msgFirma")) || ((await getMeta("verbSet")) || {}).tecnico || (await getMeta("presenzeFirma")) || ""; } catch (e) { return ""; } })());
     const operatori = [...new Set(linee.map(l => un(l.operatore, 30)).filter(Boolean))];
-    m.innerHTML = `<div class="card full"><h3>📵 Telefono perso o rubato</h3><div class="meta">${E(u.nome)}${u.sede ? " · " + E(u.sede) : ""}</div>
+    m.innerHTML = `<div class="card full"><h3>📵 Smarrimento o furto</h3><div class="meta">${E(u.nome)}${u.sede ? " · " + E(u.sede) : ""}</div>
       <div class="row"><div><label for="tpT">Che cosa è successo</label><select id="tpT"><option value="smarrimento">Smarrimento</option><option value="furto">Furto</option></select></div><div><label for="tpD">Quando</label><input id="tpD" type="date" value="${E(localInput().slice(0, 10))}"></div></div>
+      <label for="tpP">Dispositivo</label><select id="tpP"><option value="cellulare">Cellulare con SIM</option><option value="pc">Computer (PC)</option></select>
       <div id="tpTrov" class="hint"></div>
-      ${operatori.length ? `<label>Numero per bloccare la SIM (lo scrivi tu, una volta per operatore)</label>${operatori.map((o, n) => `<div class="row" style="align-items:center"><div style="flex:0 0 38%"><div class="meta"><b>${E(o)}</b></div></div><div><input class="tpB" data-o="${E(o)}" id="tpB${n}" type="tel" inputmode="tel" autocomplete="off" placeholder="numero verde" value="${E(RIC.numeroBlocco(o, blocco))}"></div></div>`).join("")}` : ""}
+      <div id="tpBloc">${operatori.length ? `<label>Numero per bloccare la SIM (lo scrivi tu, una volta per operatore)</label>${operatori.map((o, n) => `<div class="row" style="align-items:center"><div style="flex:0 0 38%"><div class="meta"><b>${E(o)}</b></div></div><div><input class="tpB" data-o="${E(o)}" id="tpB${n}" type="tel" inputmode="tel" autocomplete="off" placeholder="numero verde" value="${E(RIC.numeroBlocco(o, blocco))}"></div></div>`).join("")}` : ""}</div>
       <label for="tpA">A chi scrivere (email, facoltativo)</label><input id="tpA" type="email" inputmode="email" autocapitalize="none" autocomplete="off" value="${E(dest0)}" placeholder="indirizzo di chi gestisce le SIM">
       <label for="tpS">Oggetto</label><input id="tpS" type="text" autocomplete="off">
       <label for="tpX">Testo (puoi correggerlo prima di mandarlo)</label><textarea id="tpX" rows="14"></textarea>
       <div id="tpM" class="hint"></div>
-      <div class="row"><div><button class="btn navy" type="button" id="tpMail">✉ Mail</button></div><div><button class="btn" type="button" id="tpCp">Copia il testo</button></div></div>
-      <div class="row"><div><button class="btn" type="button" id="tpCpI">Copia l'IMEI</button></div><div><button class="btn" type="button" id="tpTel">📞 Chiama il blocco</button></div></div>
+      <div class="row"><div><button class="btn navy" type="button" id="tpMail">✉ Mail</button></div><div><button class="btn green" type="button" id="tpVer">📝 Crea verbale</button></div></div>
+      <div class="row"><div><button class="btn" type="button" id="tpCp">Copia il testo</button></div><div><button class="btn" type="button" id="tpCpI">Copia l'IMEI</button></div></div>
+      <div class="row"><div><button class="btn" type="button" id="tpTel">📞 Chiama il blocco</button></div></div>
       <div id="tpE"></div><button class="btn" type="button" id="tpNo">Chiudi</button></div>`;
     m.classList.remove("hidden");
     let sporco = false, ultimo = null;
     const bloccoOra = () => { const b = Object.assign({}, blocco); m.querySelectorAll(".tpB").forEach(i => { const t = un(i.value, 30); if (t) b[i.dataset.o] = t; else delete b[i.dataset.o]; }); return b; };
+    const disp = () => $id("tpP").value === "pc" ? "pc" : "cellulare";
     const compila = () => {
-      ultimo = RIC.testoPerso(u, linee, $id("tpT").value, $id("tpD").value, bloccoOra(), firma);
+      const pc = disp() === "pc";
+      $id("tpBloc").style.display = pc ? "none" : ""; $id("tpCpI").textContent = pc ? "Copia il seriale" : "Copia l'IMEI";
+      ultimo = RIC.testoPerso(u, linee, $id("tpT").value, $id("tpD").value, bloccoOra(), firma, disp());
       $id("tpS").value = ultimo.oggetto;
       if (!sporco) $id("tpX").value = ultimo.testo;
       const trov = [];
-      trov.push(linee.length ? `Linee trovate: ${linee.length}.` : "Nessuna linea collegata a questa persona (Altro › Linee e SIM).");
+      trov.push(pc ? "Computer di questa persona." : linee.length ? `Linee trovate: ${linee.length}.` : "Nessuna linea collegata a questa persona (Altro › Linee e SIM).");
       $id("tpTrov").textContent = trov.join(" ") + (ultimo.mancanti.length ? " Mancano: " + ultimo.mancanti.join(", ") + " (completali nel testo o nella scheda)." : " Tutti i dati ci sono.");
-      $id("tpTel").style.display = ultimo.blocchi.length ? "" : "none";
+      $id("tpTel").style.display = !pc && ultimo.blocchi.length ? "" : "none";
     };
     $id("tpX").addEventListener("input", () => { sporco = true; });
-    for (const id of ["tpT", "tpD"]) { $id(id).addEventListener("input", compila); $id(id).addEventListener("change", compila); }
+    for (const id of ["tpT", "tpD", "tpP"]) { $id(id).addEventListener("input", compila); $id(id).addEventListener("change", compila); }
     m.querySelectorAll(".tpB").forEach(i => { i.addEventListener("input", compila); i.addEventListener("change", () => { setMeta(KEY_BLOCCO, bloccoOra()).catch(() => {}); }); });
     $id("tpA").addEventListener("change", () => { setMeta(KEY_DEST, un($id("tpA").value, 120)).catch(() => {}); });
     compila();
@@ -123,8 +128,15 @@
     const copia = async (t, ok) => { try { await navigator.clipboard.writeText(t); show($id("tpE"), ok); } catch (e) { show($id("tpE"), "Non riesco a copiare da solo: tieni premuto sul testo per copiarlo a mano.", true); } };
     $id("tpMail").onclick = () => apri_("mailto:" + (cleanMail($id("tpA").value) || "") + "?subject=" + encodeURIComponent($id("tpS").value) + "&body=" + encodeURIComponent($id("tpX").value));
     $id("tpCp").onclick = () => copia($id("tpX").value, "Testo copiato.");
-    $id("tpCpI").onclick = () => { const i = (RIC.apparatiTelefono(u).length && (u.imei || "")) || u.imei || (linee.find(l => l.imei) || {}).imei || ""; if (!i) return show($id("tpE"), "Non ho l'IMEI di questa persona: aggiungilo nella scheda o in Linee e SIM.", true); copia(i, "IMEI copiato."); };
+    $id("tpCpI").onclick = () => { if (disp() === "pc") { const sp = RIC.datiVerbalePerso(u, linee, "smarrimento", $id("tpD").value, "pc").seriale || ""; if (!sp) return show($id("tpE"), "Non ho il seriale del PC di questa persona: aggiungilo nella scheda.", true); return copia(sp, "Seriale copiato."); } const i = (RIC.apparatiTelefono(u).length && (u.imei || "")) || u.imei || (linee.find(l => l.imei) || {}).imei || ""; if (!i) return show($id("tpE"), "Non ho l'IMEI di questa persona: aggiungilo nella scheda o in Linee e SIM.", true); copia(i, "IMEI copiato."); };
     $id("tpTel").onclick = () => { const b = (ultimo && ultimo.blocchi[0]) || null; if (!b) return; const n = String(b[1]).trim(); apri_("tel:" + (n.startsWith("+") ? "+" : "") + RIC.cifre(n)); };
+    $id("tpVer").onclick = () => {
+      if (!window.VER || !VER.apriNuovo) return show($id("tpE"), "I verbali non sono disponibili in questa copia.", true);
+      const ini = RIC.datiVerbalePerso(u, linee, $id("tpT").value, $id("tpD").value, disp());
+      setMeta(KEY_DEST, un($id("tpA").value, 120)).catch(() => {});
+      m.classList.add("hidden");
+      VER.apriNuovo("smarrimento_furto", ini, u);
+    };
     $id("tpNo").onclick = () => m.classList.add("hidden");
   }
 

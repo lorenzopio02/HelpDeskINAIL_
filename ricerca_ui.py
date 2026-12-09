@@ -1,7 +1,8 @@
 """Le finestre del PC per tre aiuti «intelligenti» (le regole stanno in ricerca.py, uguali a quelle del telefono):
   - «Cerca tutto» (Strumenti, oppure Ctrl+K): scrivi un cognome, un seriale, un IMEI, un INC, una stanza o un
     telefono e si apre la scheda giusta;
-  - «Telefono perso o rubato» (dalla scheda della persona): prepara il testo con IMEI, numero, SIM e operatore;
+  - «Smarrimento o furto» (dalla scheda della persona): prepara la mail con IMEI, numero, SIM e operatore (cellulare)
+    o col seriale (PC), oppure crea il verbale di smarrimento o furto con la denuncia allegata;
   - «Interventi simili»: mentre scrivi per cosa ti hanno chiamato, sotto la casella compare come hai già risolto
     casi uguali, con «Usa questa soluzione».
 Il GPS (sede più vicina) esiste solo sul telefono: il PC non ha una posizione."""
@@ -42,6 +43,9 @@ def interventi_per_simili(db):
              "richiesta": r["richiesta"] or "", "soluzione": r["soluzione"] or "", "note": r["note"] or ""}
             for r in db.conn.execute("SELECT i.id, i.data_ora, COALESCE(NULLIF(u.ordine, ''), u.nome) AS utente, i.ticket, i.richiesta, i.soluzione, i.note "
                                      "FROM interventi i JOIN utenti u ON u.id = i.utente_id")]
+
+
+DISPOSITIVI = ["Cellulare con SIM", "Computer (PC)"]
 
 
 def linee_di(H, db, user):
@@ -152,7 +156,7 @@ def install(H):
         """Telefono smarrito o rubato: il testo per chi gestisce le SIM, con IMEI, numero, SIM e operatore già scritti."""
 
         def __init__(self, parent, app, user):
-            super().__init__(parent, "📵  Telefono perso o rubato - %s" % (user.get("nome") or ""))
+            super().__init__(parent, "📵  Smarrimento o furto - %s" % (user.get("nome") or ""))
             self.app, self.user, self._sporco = app, dict(user), False
             self.linee = linee_di(H, app.db, self.user)
             st = app.settings
@@ -170,22 +174,28 @@ def install(H):
             ttk.Combobox(f, textvariable=self.var_tipo, values=["Smarrimento", "Furto"], state="readonly", width=18).grid(row=0, column=1, sticky="w")
             ttk.Label(f, text="Quando (gg/mm/aaaa)").grid(row=1, column=0, sticky="w", pady=3, padx=(0, 10))
             ttk.Entry(f, textvariable=self.var_data, width=20).grid(row=1, column=1, sticky="w")
+            self.var_disp = tk.StringVar(value=DISPOSITIVI[0])
+            ttk.Label(f, text="Dispositivo").grid(row=2, column=0, sticky="w", pady=3, padx=(0, 10))
+            ttk.Combobox(f, textvariable=self.var_disp, values=DISPOSITIVI, state="readonly", width=24).grid(row=2, column=1, sticky="w")
             self.var_tipo.trace_add("write", lambda *a: self.compila())
             self.var_data.trace_add("write", lambda *a: self.compila())
+            self.var_disp.trace_add("write", lambda *a: self.cambia_dispositivo())
             self.operatori = []
             for l in self.linee:
                 o = " ".join(str(l.get("operatore") or "").split())
                 if o and o not in self.operatori:
                     self.operatori.append(o)
             self.var_blocco = {}
-            riga = 2
-            for o in self.operatori:
-                ttk.Label(f, text="Numero per bloccare la SIM (%s)" % o).grid(row=riga, column=0, sticky="w", pady=3, padx=(0, 10))
+            self.fr_blocco = ttk.Frame(f)
+            self.fr_blocco.grid(row=3, column=0, columnspan=2, sticky="ew")
+            self.fr_blocco.columnconfigure(1, weight=1)
+            for k, o in enumerate(self.operatori):
+                ttk.Label(self.fr_blocco, text="Numero per bloccare la SIM (%s)" % o).grid(row=k, column=0, sticky="w", pady=3, padx=(0, 10))
                 v = tk.StringVar(value=RIC.numero_blocco(o, self.blocco))
                 self.var_blocco[o] = v
-                ttk.Entry(f, textvariable=v, width=24).grid(row=riga, column=1, sticky="w")
+                ttk.Entry(self.fr_blocco, textvariable=v, width=24).grid(row=k, column=1, sticky="w")
                 v.trace_add("write", lambda *a: self.compila())
-                riga += 1
+            riga = 4
             ttk.Label(f, text="A chi scrivere (email)").grid(row=riga, column=0, sticky="w", pady=3, padx=(0, 10))
             ttk.Entry(f, textvariable=self.var_dest, width=40).grid(row=riga, column=1, sticky="ew")
             riga += 1
@@ -202,11 +212,30 @@ def install(H):
             bar = ttk.Frame(f)
             bar.grid(row=riga + 3, column=0, columnspan=2, sticky="w", pady=(10, 0))
             ttk.Button(bar, text="Mail", style="Save.TButton", command=self.mail).pack(side="left")
-            ttk.Button(bar, text="Copia il testo", command=self.copia).pack(side="left", padx=6)
-            ttk.Button(bar, text="Copia l'IMEI", command=self.copia_imei).pack(side="left")
-            ttk.Button(bar, text="Copia il numero di blocco", command=self.copia_blocco).pack(side="left", padx=6)
+            ttk.Button(bar, text="📝 Crea verbale", style="Save.TButton", command=self.crea_verbale).pack(side="left", padx=6)
+            ttk.Button(bar, text="Copia il testo", command=self.copia).pack(side="left")
+            self.b_imei = ttk.Button(bar, text="Copia l'IMEI", command=self.copia_imei)
+            self.b_imei.pack(side="left", padx=6)
+            self.b_blocco = ttk.Button(bar, text="Copia il numero di blocco", command=self.copia_blocco)
+            self.b_blocco.pack(side="left")
             ttk.Button(bar, text="Chiudi", command=self.destroy).pack(side="right")
             self.ultimo = None
+            self.compila()
+
+        def dispositivo(self):
+            """«cellulare» (con SIM) oppure «pc»."""
+            return "pc" if self.var_disp.get().strip().lower().startswith("comp") else "cellulare"
+
+        def cambia_dispositivo(self):
+            pc = self.dispositivo() == "pc"
+            if pc:
+                self.fr_blocco.grid_remove()           # un PC non ha SIM da bloccare
+                self.b_blocco.pack_forget()
+                self.b_imei.configure(text="Copia il seriale")
+            else:
+                self.fr_blocco.grid()
+                self.b_blocco.pack(side="left")
+                self.b_imei.configure(text="Copia l'IMEI")
             self.compila()
 
         def blocco_ora(self):
@@ -227,12 +256,16 @@ def install(H):
 
         def compila(self):
             tipo = "furto" if self.var_tipo.get().strip().lower() == "furto" else "smarrimento"
-            self.ultimo = RIC.testo_perso(self.user, self.linee, tipo, self.var_data.get(), self.blocco_ora(), self.firma)
+            self.ultimo = RIC.testo_perso(self.user, self.linee, tipo, self.var_data.get(), self.blocco_ora(), self.firma,
+                                          self.dispositivo())
             self.var_ogg.set(self.ultimo["oggetto"])
             if not self._sporco:
                 self.txt.delete("1.0", "end")
                 self.txt.insert("1.0", self.ultimo["testo"])
-            parti = ["Linee trovate: %d." % len(self.linee) if self.linee else "Nessuna linea collegata a questa persona (Strumenti › Linee e SIM)."]
+            if self.dispositivo() == "pc":
+                parti = ["Computer di questa persona."]
+            else:
+                parti = ["Linee trovate: %d." % len(self.linee) if self.linee else "Nessuna linea collegata a questa persona (Strumenti › Linee e SIM)."]
             parti.append(("Mancano: %s (completali nel testo o nella scheda)." % ", ".join(self.ultimo["mancanti"])) if self.ultimo["mancanti"]
                          else "Tutti i dati ci sono.")
             self.lbl.configure(text=" ".join(parti))
@@ -271,12 +304,38 @@ def install(H):
             self._copia(self.testo(), "Testo copiato.")
 
         def copia_imei(self):
+            if self.dispositivo() == "pc":
+                seriale = RIC.dati_verbale_perso(self.user, self.linee, "smarrimento", self.var_data.get(), "pc").get("seriale") or ""
+                if not seriale:
+                    self.lbl.configure(text="Non ho il seriale del PC di questa persona: aggiungilo nella scheda.")
+                    return ""
+                self._copia(seriale, "Seriale copiato.")
+                return seriale
             imei = self.user.get("imei") or next((l.get("imei") for l in self.linee if l.get("imei")), "")
             if not imei:
                 self.lbl.configure(text="Non ho l'IMEI di questa persona: aggiungilo nella scheda o in Linee e SIM.")
                 return ""
             self._copia(imei, "IMEI copiato.")
             return imei
+
+        def dati_verbale(self):
+            """I campi del verbale di smarrimento o furto già compilati con quello che sappiamo della persona."""
+            tipo = "furto" if self.var_tipo.get().strip().lower() == "furto" else "smarrimento"
+            return RIC.dati_verbale_perso(self.user, self.linee, tipo, self.var_data.get(), self.dispositivo())
+
+        def crea_verbale(self):
+            """Chiude questa finestra e apre il verbale «Smarrimento o furto» con i dati già scritti.
+            Il Word, la denuncia e le firme si completano lì; il file finisce nella cartella della persona."""
+            ini = self.dati_verbale()
+            dd = H.parse_date(self.var_data.get())
+            if self.var_data.get().strip() and not dd:
+                self.lbl.configure(text="La data non è valida: scrivila così gg/mm/aaaa.")
+                return None
+            ini["data_evento"] = H.fmt_date(dd) if dd else ""
+            self._ricorda()
+            self.destroy()
+            self.app.new_verbale("smarrimento_furto", ini)
+            return ini
 
         def copia_blocco(self):
             b = (self.ultimo or {}).get("blocchi") or []
@@ -359,4 +418,5 @@ def install(H):
                 H.fmt_dt(x["data_ora"]), x["utente"], (" · " + x["ticket"]) if x["ticket"] else "", x["richiesta"], x["soluzione"]), parent=self.app)
             return x
 
-    return {"CercaTuttoDialog": CercaTuttoDialog, "TelefonoPersoDialog": TelefonoPersoDialog, "PannelloSimili": PannelloSimili}
+    return {"CercaTuttoDialog": CercaTuttoDialog, "TelefonoPersoDialog": TelefonoPersoDialog, "PannelloSimili": PannelloSimili,
+            "linee_di": linee_di}

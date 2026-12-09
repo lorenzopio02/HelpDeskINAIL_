@@ -716,7 +716,7 @@ SETTINGS_DEFAULT = {"tecnico": "", "sede_citta": "Firenze", "indirizzo": "Via De
                     "scambio_attivo": "", "scambio_cartella": "", "scambio_export": "", "scambio_auto_import": "",
                     "scambio_foto": "", "scambio_intervallo": "", "scambio_ultimo": "", "scambio_impronta": "",
                     "scambio_import": "", "scambio_note": "", "scambio_avviso": "", "scambio_chiedi": "",
-                    "firma_ts": "", "firma_tolta": "", "assenze_cartella": "", "assenze_base": ""}
+                    "firma_ts": "", "firma_tolta": "", "assenze_cartella": "", "assenze_base": "", "auguri_base": ""}
 
 
 def settings_path():
@@ -1287,6 +1287,8 @@ def _riassunto_verbale_base(tipo, d):
     if tipo == "censimento":
         n = len(d.get("apparati") or [])
         return g("oggetto"), "%d apparecchi" % n + ((" · " + g("tecnico")) if g("tecnico") else "")
+    if tipo == "smarrimento_furto":
+        return g("utente"), join(g("evento"), g("tipologia"), g("marca_modello"), sn)
     return "", ""
 
 
@@ -4142,7 +4144,7 @@ def clean_verbale_dati(dati):
                       for r in (v if isinstance(v, list) else []) if isinstance(r, dict)]
         else:
             out[k] = _clean(v)
-    for k in ("data", "data_sped"):
+    for k in ("data", "data_sped", "data_evento", "den_data"):
         m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", out.get(k, ""))
         if m:
             out[k] = "%s/%s/%s" % (m.group(3), m.group(2), m.group(1))
@@ -4208,6 +4210,16 @@ def import_phone_verbali(db, items, res):
         # firma a mano sul foglio: vale solo se per quel posto non c'è già una firma (l'immagine vince)
         cartaceo = {chi: True for chi in ("tecnico", "utente")
                     if cart_src.get(chi) is True and chi not in firme}
+        den_pdf = ""
+        if existing:                              # il PDF della denuncia si allega dal PC: il telefono non lo conosce
+            try:
+                den_pdf = json.loads(existing["dati"] or "{}").get("_denuncia_pdf") or ""
+            except (ValueError, TypeError):
+                den_pdf = ""
+            if den_pdf and os.path.isfile(os.path.join(folder, den_pdf)):
+                keep.add(den_pdf)
+            else:
+                den_pdf = ""
         for name in os.listdir(folder):          # tolgo i file che sul telefono non ci sono piu'
             if name not in keep:
                 try:
@@ -4219,6 +4231,8 @@ def import_phone_verbali(db, items, res):
         dati["_cartaceo"] = cartaceo
         if scansione:
             dati["_scansione"] = scansione
+        if den_pdf:
+            dati["_denuncia_pdf"] = den_pdf
         soggetto, dettaglio = riassunto_verbale(tipo, dati)
         data_iso = (parse_date(dati.get("data", "")) or date.today()).isoformat()
         if existing:
@@ -6704,7 +6718,7 @@ class UserDialog(ModalDialog):
         self._user = user
         self._app_di = parent if isinstance(parent, App) else getattr(parent, "app", parent)
         if user is not None and "TelefonoPersoDialog" in RUI:
-            ttk.Button(btns, text="📵 Telefono perso o rubato…", command=self.telefono_perso).pack(
+            ttk.Button(btns, text="📵 Smarrimento o furto…", command=self.telefono_perso).pack(
                 side="left")
         self.bind("<Return>", lambda e: invio_avanza(self, e) or self.save())
 
@@ -9553,6 +9567,7 @@ class VerbaleDialog(ModalDialog):
         self.minsize(800, 520)
         self.v, self.t, self.checks = {}, {}, {}
         self.photos = [p for p in self.ini.get("foto", []) if os.path.isfile(p)]
+        self.den_pdf = self.ini.get("den_pdf") if os.path.isfile(self.ini.get("den_pdf") or "") else ""
         self.apparati = [dict(r) for r in self.ini.get("apparati", [])]
         self.dotazione = [dict(r) for r in self.ini.get("dotazione", [])]
         self.user_key = None
@@ -9756,7 +9771,8 @@ class VerbaleDialog(ModalDialog):
                 self._owner_devs = []
                 self._owner_lists(None)           # nome tolto: tornano gli elenchi di tutti
             return
-        if self.tipo in ("trasferimento", "assegnazione") and self.v[self.user_key].get() != u["nome"]:
+        if self.tipo in ("trasferimento", "assegnazione", "smarrimento_furto") \
+                and self.v[self.user_key].get() != u["nome"]:
             self.v[self.user_key].set(u["nome"])      # nome scritto come in lista
         if self.tipo == "trasferimento":
             self._auto_set("contatti", u["telefono"])
@@ -9769,9 +9785,32 @@ class VerbaleDialog(ModalDialog):
             self._auto_set("titolo", self.hist["titoli"].get(u["nome"].casefold(), ""))
             self._dot_from_card(u)
             self._dot_hint()
-        if self.tipo in ("trasferimento", "presa_in_carico"):
+        elif self.tipo == "smarrimento_furto":
+            self._auto_set("matricola", u["matricola"])
+            self._auto_set("sede", u.get("sede", ""))
+            self._auto_set("titolo", self.hist["titoli"].get(u["nome"].casefold(), ""))
+        if self.tipo in ("trasferimento", "presa_in_carico", "smarrimento_furto"):
             self._user_devices(u)
         self._device_hint()
+        if self.tipo == "smarrimento_furto":
+            self._linea_da_scheda()
+
+    def _linea_da_scheda(self, *_):
+        """Smarrimento o furto: numero, SIM e operatore della persona (dall'elenco «Linee e SIM»), ma solo
+        se il dispositivo è un cellulare: un PC non ha numero né SIM."""
+        u = self._current_user()
+        if not u or "numero" not in self.v:
+            return
+        linea = {}
+        if VB.e_mobile(self.v["tipologia"].get()):
+            try:
+                linee = RUI["linee_di"](sys.modules[__name__], self.app.db, u) if "linee_di" in RUI else []
+            except Exception:
+                linee = []
+            linea = next((x for x in linee if x.get("numero")), linee[0] if linee else {})
+            linea = dict(linea, numero=linea.get("numero") or u.get("telefono", ""))
+        for k in ("numero", "sim", "operatore"):
+            self._auto_set(k, linea.get(k, ""))
 
     def _dot_from_card(self, u):
         """Assegnazione: carico nell'elenco la dotazione scritta nella scheda della persona
@@ -9875,6 +9914,8 @@ class VerbaleDialog(ModalDialog):
 
     def _user_devices(self, u):
         devs = VB.dispositivi_utente(self.hist, u["nome"], u)
+        if self.tipo == "smarrimento_furto":
+            devs = sorted(devs, key=lambda d: self._group(d["tipologia"]) != "phone")   # prima il cellulare
         same = self._owner_key == key_name(u["nome"])
         prev = self._owner_devs
         self._owner_key, self._owner_devs = key_name(u["nome"]), devs
@@ -9949,6 +9990,8 @@ class VerbaleDialog(ModalDialog):
     def _tipologia(self, label="Tipologia *"):
         var, _ = self._combo(label, "tipologia", self._hist("tipologia", VB.TIPOLOGIE), 28)
         var.trace_add("write", self._device_hint)
+        if self.tipo == "smarrimento_furto":
+            var.trace_add("write", self._linea_da_scheda)
 
     # ----- i quattro tipi di verbale -----
     def _form_trasferimento(self):
@@ -9991,6 +10034,37 @@ class VerbaleDialog(ModalDialog):
         self._dotazione_box()
         self._text("Accessori inclusi", "accessori", 3,
                    hint="Una voce per riga (esempio: zaino porta notebook).", suggest="accessori")
+
+    def _form_smarrimento_furto(self):
+        """Dichiarazione di smarrimento o furto di un PC o di un cellulare (con la denuncia allegata)."""
+        self._combo("Titolo", "titolo", TITOLI_ELENCO, 12,
+                    hint="facoltativo: dott., dott.ssa, avv., ing.… (compare davanti al nome)")
+        self._user_combo("Dichiarante *", "utente")
+        self._entry("Matricola", "matricola", 20)
+        self._entry("Struttura / sede", "sede", 56, hint="dove lavora il dichiarante")
+        self._combo("Che cosa è successo *", "evento", VB.EVENTI, 16, default=VB.EVENTI[0])
+        self._entry("Data dell'evento", "data_evento", 14,
+                    hint="gg/mm/aaaa (se non la sai, lasciala vuota)")
+        self._hcombo("Luogo", "luogo", "luogo", 56, hint="dove è successo (esempio: treno, ufficio, auto)")
+        self._text("Circostanze", "circostanze", 3,
+                   hint="Come è successo, in due righe. Vuoto = riga da compilare a mano.")
+        self._device_row()
+        self._tipologia("Tipo di dispositivo *")
+        self._hcombo("Marca e modello", "marca_modello", "marca_modello", 44)
+        self._serial_all = self._serial_values()
+        _, cb = self._combo("IMEI / Numero di serie", "seriale", self._serial_all, 36,
+                            scan=self._serial_picked, hint="IMEI per il cellulare, matricola per il PC")
+        self.serial_cb = cb
+        self._on_pick(cb, self._serial_picked)
+        self._entry("Numero di telefono", "numero", 24, hint="solo per il cellulare")
+        self._entry("SIM (ICCID)", "sim", 28, hint="il numero lungo stampato sulla SIM")
+        self._hcombo("Operatore", "operatore", "operatore", 24)
+        self._combo("Denuncia", "denuncia", VB.DENUNCE, 34, default=VB.DENUNCE[0],
+                    hint="se è allegata, aggiungi sotto la foto o la scansione")
+        self._hcombo("Presentata presso", "den_autorita", "den_autorita", 56,
+                     hint="esempio: Carabinieri di Firenze")
+        self._entry("Data della denuncia", "den_data", 14, hint="gg/mm/aaaa")
+        self._entry("Numero della denuncia", "den_numero", 24)
 
     def _form_censimento(self):
         st = self.app.settings
@@ -10244,9 +10318,11 @@ class VerbaleDialog(ModalDialog):
     # ----- foto -----
     def _photo_box(self):
         obbl = VB.TIPI[self.tipo][2]
+        den = self.tipo == "smarrimento_furto"
         box = ttk.LabelFrame(
             self.body, padding=10,
-            text="Foto da allegare (%s)" % ("OBBLIGATORIA: almeno una" if obbl else "facoltativa"))
+            text="Copia della denuncia (foto o scansione)" if den else
+            "Foto da allegare (%s)" % ("OBBLIGATORIA: almeno una" if obbl else "facoltativa"))
         box.grid(row=self.row, column=0, columnspan=2, sticky="ew", pady=(14, 0))
         self.row += 1
         box.columnconfigure(0, weight=1)
@@ -10259,10 +10335,31 @@ class VerbaleDialog(ModalDialog):
             side="left", padx=(8, 0))
         ttk.Button(btns, text="Rimuovi selezionate", command=self._del_photos).pack(
             side="left", padx=(8, 0))
+        if den:
+            self.var_den_pdf = tk.StringVar()
+            ttk.Button(btns, text="Allega il PDF della denuncia…", command=self._add_den_pdf).pack(
+                side="left", padx=(8, 0))
+            ttk.Label(box, textvariable=self.var_den_pdf, style="Hint.TLabel").grid(
+                row=3, column=0, sticky="w", pady=(4, 0))
+            self._fill_den_pdf()
         ttk.Label(box, style="Hint.TLabel", wraplength=800, justify="left",
-                  text="Le foto vengono messe in fondo al verbale, in una pagina «Allegato "
-                       "fotografico».").grid(row=2, column=0, sticky="w", pady=(6, 0))
+                  text=("Le immagini vanno in fondo al verbale, in una pagina «Allegato: copia della "
+                        "denuncia». Il PDF resta accanto al Word, nella cartella della persona."
+                        if den else
+                        "Le foto vengono messe in fondo al verbale, in una pagina «Allegato "
+                        "fotografico».")).grid(row=2, column=0, sticky="w", pady=(6, 0))
         self._fill_photos()
+
+    def _fill_den_pdf(self):
+        self.var_den_pdf.set("PDF della denuncia: %s" % os.path.basename(self.den_pdf) if self.den_pdf
+                             else "Nessun PDF allegato.")
+
+    def _add_den_pdf(self):
+        f = filedialog.askopenfilename(parent=self, title="Scegli il PDF della denuncia",
+                                       filetypes=[("PDF", "*.pdf"), ("Tutti i file", "*.*")])
+        if f and os.path.isfile(f):
+            self.den_pdf = f
+            self._fill_den_pdf()
 
     def _fill_photos(self):
         self.tv_ph.delete(*self.tv_ph.get_children())
@@ -10342,6 +10439,21 @@ class VerbaleDialog(ModalDialog):
                 return "Scrivi il nome dell'utente a cui assegni il materiale."
             if not d["dotazione"]:
                 return "Aggiungi almeno un oggetto alla dotazione assegnata."
+        if self.tipo == "smarrimento_furto":
+            if not d["utente"]:
+                return "Scrivi il nome di chi dichiara lo smarrimento o il furto."
+            if not d["tipologia"]:
+                return "Scrivi il tipo di dispositivo (esempio: Smartphone o Notebook)."
+            for k, nome in (("data_evento", "dell'evento"), ("den_data", "della denuncia")):
+                if d.get(k):
+                    dd = parse_date(d[k])
+                    if not dd:
+                        return "La data %s non è valida.\nScrivila così: gg/mm/aaaa." % nome
+                    d[k] = fmt_date(dd)
+            if d.get("denuncia") == VB.DENUNCE[0] and not self.photos and not self.den_pdf:
+                return ("Hai scelto «Allegata al verbale» ma non c'è nessuna copia della denuncia.\n"
+                        "Aggiungi la foto, la scansione o il PDF, oppure scegli "
+                        "«Da consegnare appena disponibile».")
         if self.tipo == "censimento":
             if not d["oggetto"]:
                 return "Scrivi l'oggetto del verbale (esempio: Dispositivi Microsoft Lumia 950)."
@@ -15253,6 +15365,8 @@ class App(tk.Tk):
                    if user["matricola"] else nome}
         elif tipo == "assegnazione":
             ini = {"utente": nome, "matricola": user["matricola"]}
+        elif tipo == "smarrimento_furto":
+            ini = {"utente": nome, "matricola": user["matricola"], "sede": user.get("sede") or ""}
         else:
             ini = {}
         self.new_verbale(tipo, ini)
@@ -15454,6 +15568,7 @@ class App(tk.Tk):
         firme = {k: os.path.join(foto_dir, v) for k, v in firme_names.items()}
         avvisi = []
         ready, created = [], []
+        den_pdf = ""
         try:
             os.makedirs(foto_dir, exist_ok=True)
             for i, src in enumerate(photos, 1):
@@ -15464,6 +15579,20 @@ class App(tk.Tk):
                     target = VB.prepara_foto(src, foto_dir, "foto_%s_%02d" % (stamp, i))
                     ready.append(target)
                     created.append(target)
+            src_pdf = ""
+            if tipo == "smarrimento_furto":
+                dal_modulo = getattr(parent, "den_pdf", None)
+                if isinstance(dal_modulo, str):
+                    src_pdf = dal_modulo                      # dal modulo del verbale
+                elif old.get("_denuncia_pdf"):                # Word rifatto dall'elenco: il PDF già allegato resta
+                    src_pdf = os.path.join(foto_dir, old["_denuncia_pdf"])
+            if src_pdf and os.path.isfile(src_pdf):
+                dst_pdf = os.path.join(foto_dir, "denuncia.pdf")
+                if os.path.normcase(os.path.abspath(src_pdf)) != os.path.normcase(os.path.abspath(dst_pdf)):
+                    if not os.path.exists(dst_pdf):
+                        created.append(dst_pdf)
+                    shutil.copy2(src_pdf, dst_pdf)
+                den_pdf = "denuncia.pdf"
             VB.crea_verbale(tipo, d, path, templates_dir(), photos=ready, imp=self.settings,
                             firme=firme, avvisi=avvisi, cartaceo=cart)
         except VB.VerbaleError as e:
@@ -15477,6 +15606,13 @@ class App(tk.Tk):
             return False
         # foto non più usate (tolte in "Modifica e ricrea")
         keep = {os.path.normcase(os.path.abspath(p)) for p in list(ready) + list(firme.values())}
+        for fisso in ("scansione_firmata.pdf", "denuncia.pdf"):         # file che non sono foto: restano
+            keep.add(os.path.normcase(os.path.abspath(os.path.join(foto_dir, fisso))))
+        if not den_pdf:
+            try:
+                os.remove(os.path.join(foto_dir, "denuncia.pdf"))        # PDF tolto dal modulo
+            except OSError:
+                pass
         try:
             for name in os.listdir(foto_dir):
                 full = os.path.abspath(os.path.join(foto_dir, name))
@@ -15489,6 +15625,8 @@ class App(tk.Tk):
         dati["_foto"] = [os.path.basename(p) for p in ready]
         dati["_firme"] = firme_names
         dati["_cartaceo"] = {k: True for k in sorted(cart)}
+        if den_pdf:
+            dati["_denuncia_pdf"] = den_pdf
         if edit_row and old.get("_scansione"):
             dati["_scansione"] = old["_scansione"]
         soggetto, dettaglio = riassunto_verbale(tipo, d)
@@ -15624,6 +15762,9 @@ class App(tk.Tk):
             scan = os.path.join(verbali_foto_root(), uid, "scansione_firmata.pdf")
             if os.path.isfile(scan):
                 shutil.copy2(scan, os.path.join(folder, stem + " - firmato.pdf"))
+            den = os.path.join(verbali_foto_root(), uid, "denuncia.pdf")
+            if os.path.isfile(den):
+                shutil.copy2(den, os.path.join(folder, stem + " - denuncia.pdf"))
         except OSError:
             pass
 
@@ -15764,6 +15905,8 @@ class App(tk.Tk):
                    "seriale": r["seriale_pc"] or ""}
         elif tipo == "assegnazione":
             ini = {"utente": nome, "matricola": mat, "ticket": inc}
+        elif tipo == "smarrimento_furto":
+            ini = {"utente": nome, "matricola": mat, "ticket": inc}
         else:
             ini = {"ticket": inc}
         self.new_verbale(tipo, ini)
@@ -15861,6 +16004,9 @@ class App(tk.Tk):
             ini = {}
         foto_dir = os.path.join(verbali_foto_root(), r["uid"])
         ini["foto"] = [os.path.join(foto_dir, n) for n in ini.pop("_foto", [])]
+        nome_pdf = ini.pop("_denuncia_pdf", "")
+        if nome_pdf and os.path.isfile(os.path.join(foto_dir, nome_pdf)):
+            ini["den_pdf"] = os.path.join(foto_dir, nome_pdf)
         firme_names = ini.pop("_firme", None) or {}
         ini["firme_esistenti"] = {k: os.path.join(foto_dir, v) for k, v in firme_names.items()
                                   if os.path.isfile(os.path.join(foto_dir, v))}

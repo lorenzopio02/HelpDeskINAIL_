@@ -375,6 +375,7 @@ def interventi_simili(testo, interventi, escludi="", limite=3):
 # 181 · Telefono perso o rubato
 # ------------------------------------------------------------------------------------------------
 PAROLE_TELEFONO = ("smartphone", "cellulare", "telefono", "iphone", "tablet", "sim")
+PAROLE_PC = ("notebook", "portatile", "laptop", "computer", "desktop", "pc")
 
 
 def apparati_telefono(u):
@@ -384,6 +385,21 @@ def apparati_telefono(u):
         if isinstance(d, dict) and any(p in fold(d.get("tipo")) for p in PAROLE_TELEFONO):
             out.append({"tipo": str(d.get("tipo") or ""), "modello": str(d.get("modello") or ""), "seriale": str(d.get("seriale") or "")})
     return out
+
+
+def apparati_pc(u):
+    """I computer della persona (dalla dotazione): [{tipo, modello, seriale}]; il seriale principale sta in u['seriale_pc']."""
+    out = []
+    for d in (u or {}).get("dotazione") or []:
+        if isinstance(d, dict) and any(p in fold(d.get("tipo")) for p in PAROLE_PC):
+            out.append({"tipo": str(d.get("tipo") or ""), "modello": str(d.get("modello") or ""), "seriale": str(d.get("seriale") or "")})
+    return out
+
+
+def _seriali_pc(u, app):
+    seriali = [str((u or {}).get("seriale_pc") or "").strip()] + [str(x["seriale"]).strip() for x in app]
+    seriali = [x for x in seriali if x]
+    return [x for k, x in enumerate(seriali) if x not in seriali[:k]]
 
 
 def numero_blocco(operatore, blocco):
@@ -397,9 +413,32 @@ def numero_blocco(operatore, blocco):
     return ""
 
 
-def testo_perso(u, linee, tipo, data, blocco, tecnico=""):
-    """La segnalazione per il telefono smarrito o rubato, con i dati pronti, e l'elenco di quello che manca."""
+def _testo_perso_pc(u, tipo, data, tecnico):
+    """La segnalazione per il PC smarrito o rubato (niente SIM e niente numero di blocco)."""
+    nc = R.nome_cognome(u.get("ordine") or u.get("nome") or "")
+    evento = "furto" if tipo == "furto" else "smarrimento"
+    app = apparati_pc(u)
+    seriali = _seriali_pc(u, app)
+    modello = " ".join(x["modello"] for x in app[:1])
+    righe = (["- Modello: " + modello] if modello else []) + ["- Numero di serie: " + x for x in seriali]
+    chi = nc["persona"] or "il collega"
+    extra = (" (matricola %s)" % u["matricola"] if u.get("matricola") else "") + (", sede di %s" % u["sede"] if u.get("sede") else "")
+    corpo = ["Buongiorno,", "il giorno %s %s%s ci ha segnalato %s %s del PC aziendale." % (R.data_it(R.pulisci_data(data)) or "…", chi, extra, "il" if evento == "furto" else "lo", evento), ""]
+    corpo += ["Dati del PC:"] + (righe or ["- (da completare)"])
+    corpo += ["", "Si chiede la disattivazione del dispositivo e delle relative credenziali di accesso e di ricevere indicazioni su come procedere per la sostituzione."]
+    if evento == "furto":
+        corpo.append("In caso di furto, la denuncia presentata verrà consegnata appena disponibile.")
+    firma = " ".join(str(tecnico or "").split())
+    corpo += ["", "Cordiali saluti,", firma or "Help Desk", "Help Desk" if firma else ""]
+    return {"oggetto": "Segnalazione di %s del PC aziendale – %s" % (evento, chi), "testo": "\n".join(corpo).rstrip("\n"),
+            "mancanti": [] if seriali else ["numero di serie del PC"], "blocchi": [], "evento": evento}
+
+
+def testo_perso(u, linee, tipo, data, blocco, tecnico="", dispositivo="cellulare"):
+    """La segnalazione per il telefono (o il PC) smarrito o rubato, con i dati pronti, e l'elenco di quello che manca."""
     u = u or {}
+    if dispositivo == "pc":
+        return _testo_perso_pc(u, tipo, data, tecnico)
     nc = R.nome_cognome(u.get("ordine") or u.get("nome") or "")
     evento = "furto" if tipo == "furto" else "smarrimento"
     app = apparati_telefono(u)
@@ -449,3 +488,26 @@ def testo_perso(u, linee, tipo, data, blocco, tecnico=""):
     corpo += ["", "Cordiali saluti,", firma or "Help Desk", "Help Desk" if firma else ""]
     return {"oggetto": "Segnalazione di %s del telefono aziendale – %s" % (evento, chi), "testo": "\n".join(corpo).rstrip("\n"),
             "mancanti": mancanti, "blocchi": [list(b) for b in blocchi], "evento": evento}
+
+
+def dati_verbale_perso(u, linee, tipo, data, dispositivo="cellulare"):
+    """I dati già pronti per il verbale di smarrimento o furto (stessi nomi dei campi del modulo del verbale):
+    persona, matricola, sede, che cosa è successo, quando e il dispositivo (con IMEI, numero, SIM e operatore)."""
+    u = u or {}
+    ls = [x for x in (linee or []) if isinstance(x, dict)]
+    pul = lambda x: " ".join(str(x if x is not None else "").split())
+    out = {"utente": pul(u.get("nome") or u.get("ordine")), "matricola": pul(u.get("matricola")), "sede": pul(u.get("sede")),
+           "evento": "Furto" if tipo == "furto" else "Smarrimento", "data_evento": R.data_it(R.pulisci_data(data)) or ""}
+    if dispositivo == "pc":
+        app = apparati_pc(u)
+        seriali = _seriali_pc(u, app)
+        out.update({"tipologia": "Notebook", "marca_modello": pul(app[0]["modello"]) if app else "", "seriale": seriali[0] if seriali else ""})
+        return out
+    app = apparati_telefono(u)
+    imei = [pul(u.get("imei"))] + [pul(x.get("imei")) for x in ls]
+    imei = [x for x in imei if x]
+    modello = pul(" ".join(x["modello"] for x in app[:1]) or (ls[0].get("apparecchio") if ls and ls[0].get("apparecchio") else ""))
+    linea = next((x for x in ls if x.get("numero")), ls[0] if ls else {})
+    out.update({"tipologia": "Smartphone", "marca_modello": modello, "seriale": imei[0] if imei else "",
+                "numero": pul(linea.get("numero")), "sim": pul(linea.get("sim")), "operatore": pul(linea.get("operatore"))})
+    return out

@@ -32,12 +32,12 @@
       "Scrivi quello che hai: un cognome, il seriale del PC, un IMEI (anche solo le ultime cifre), un numero di telefono, un INC o il codice di una stanza.",
       "I risultati sono divisi in Persone, Interventi, Liste e appunti, Stanze. Accanto vedi dove l'ho trovato (per esempio «seriale del PC»).",
       "Tocca il risultato: si apre la scheda giusta (la persona, l'intervento, la voce della lista o la stanza)." ] },
-    { id: "perso", icona: "📵", titolo: "Telefono perso o rubato", passi: [
-      "Utenti › tocca la persona › «📵 Telefono perso o rubato».",
-      "Scegli smarrimento o furto e la data. L'app scrive il testo con modello, IMEI, numero, SIM e operatore presi dalla scheda e da Altro › Linee e SIM.",
-      "Se manca qualcosa te lo dice («Mancano: IMEI…»): lo completi nel testo o nella scheda.",
-      "Il numero per bloccare la SIM lo scrivi tu, una volta per operatore: l'app lo ricorda e compare «Chiama il blocco».",
-      "«Mail» apre la posta con il testo; «Copia il testo» e «Copia l'IMEI» servono per il portale dell'operatore." ] },
+    { id: "perso", icona: "📵", titolo: "Smarrimento o furto", passi: [
+      "Utenti › tocca la persona › «📵 Smarrimento o furto».",
+      "Scegli smarrimento o furto, la data e il dispositivo: «Cellulare con SIM» oppure «Computer (PC)». L'app scrive il testo con modello, IMEI o seriale, numero, SIM e operatore presi dalla scheda e da Altro › Linee e SIM.",
+      "«📝 Crea verbale» apre il verbale già compilato (dichiarante, matricola, sede, IMEI o seriale, numero, SIM, operatore): aggiungi luogo, circostanze, i dati della denuncia e la foto della denuncia. Poi lo fai firmare dal dichiarante e dal tecnico e lo mandi al PC (Word nella cartella «Smarrimento o furto»).",
+      "«Mail» invece prepara il testo per chi gestisce le SIM. Se manca qualcosa te lo dice («Mancano: IMEI…»). Il numero per bloccare la SIM lo scrivi tu, una volta per operatore: l'app lo ricorda e compare «Chiama il blocco».",
+      "«Copia il testo» e «Copia l'IMEI» (o «Copia il seriale» per il PC) servono per il portale dell'operatore." ] },
     { id: "gps", icona: "📍", titolo: "Sede dal GPS e interventi simili", passi: [
       "Nuovo intervento › «📍 Dove sono?»: l'iPhone chiede il permesso di usare la posizione (la prima volta). L'app propone le sedi entro 25 km: tocca quella giusta.",
       "La posizione non viene salvata. Se la sede non c'è, scrivi il nome in «Sede» e tocca «Segna qui la sede»: la prossima volta la propone da sola.",

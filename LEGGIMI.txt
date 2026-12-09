@@ -10,6 +10,34 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 54, PC + TELEFONO): NUOVO VERBALE «SMARRIMENTO O FURTO» CON LA DENUNCIA ALLEGATA.
+   Il pulsante «📵 Telefono perso o rubato» nella scheda della persona ora si chiama «📵 Smarrimento o furto…» e, oltre alla mail
+   per chi gestisce le SIM, ha il nuovo pulsante «📝 Crea verbale». Si sceglie anche il DISPOSITIVO: «Cellulare con SIM» oppure
+   «Computer (PC)».
+   * VERBALE (Word sul PC, PDF sul telefono): dichiarante con titolo (dott., dott.ssa, avv.… davanti al nome, e «Il sottoscritto» o
+     «La sottoscritta» di conseguenza), matricola e sede; che cosa e' successo (Smarrimento o Furto, con le caselle ☒), data, luogo e
+     circostanze; dati del dispositivo: tipo, marca e modello, IMEI (cellulare) o numero di serie (PC) e, solo per il cellulare,
+     numero di telefono, SIM (ICCID) e operatore; denuncia: presentata presso, data e numero. Quello che non scrivi resta una riga
+     da compilare a mano. Due firme: il dichiarante (utente) e il tecnico CED/IT.
+   * DENUNCIA ALLEGATA: tre scelte: «Allegata al verbale» (la copia compare in una pagina in fondo, «ALLEGATO: COPIA DELLA
+     DENUNCIA»), «Da consegnare appena disponibile» e «Non presentata» (cambiano la frase nel testo). Si allega con foto,
+     scansione o immagine incollata; sul PC si puo' allegare anche il PDF della denuncia, che resta nella cartella accanto al Word
+     («... - denuncia.pdf»). Se scegli «Allegata» e non c'e' nessun file, il programma te lo dice prima di creare il verbale.
+   * DATI GIA' PRONTI: persona, matricola, sede, modello, IMEI o seriale del PC, numero, SIM e operatore si compilano da soli dalla
+     scheda della persona e da «Linee e SIM»; quello che scrivi tu non viene toccato. Se cambi tipo di dispositivo (PC o cellulare)
+     cambiano anche il seriale e i dati della linea.
+   * CARTELLA: come gli altri verbali: «Verbali Help Desk INAIL» > «Smarrimento o furto» > «Cognome Nome - matricola», con dentro il
+     Word, le foto della denuncia («Foto - ...») e il PDF della denuncia. Nell'elenco dei verbali si trova con il filtro «Smarrimento
+     o furto» e anche dal ticket; il verbale compare in «Oggi» finche' mancano le firme.
+   * CORREZIONI: (1) la cartella degli «Auguri» scelta nella versione 53 non veniva ricordata al riavvio del programma: ora si ricorda;
+     (2) rifacendo un verbale gia' fatto con «Modifica e ricrea», il PDF della scansione firmata non viene piu' cancellato.
+   * NON HO POTUTO PROVARE: il Word l'ho controllato con lo strumento di verifica e disegnato con LibreOffice, NON con il tuo Word;
+     il telefono l'ho provato con una prova automatica, NON su un iPhone vero. Il testo della dichiarazione («dichiara, sotto la propria
+     responsabilita'…») e' una formula neutra che ho scritto io: fallo vedere al tuo ufficio e dimmi se vuoi cambiare le parole.
+   COSA E' CAMBIATO (file): PC = verbali.py, verbali_modelli.py, verbali_extra.py, ricerca.py, ricerca_ui.py, helpdesk.py, oggi.py,
+   registri_ui.py, LEGGIMI.txt. Telefono = cartella "docs" (verbali.js, ricerca.js, cercatutto.js, oggi.js, aiuto.js, index.html,
+   sw.js; versione "helpdesk-v54"). PER AGGIORNARE: come la versione 49 (file su GitHub, Actions verde, nuovo .exe; sul telefono chiudi
+   e riapri l'app due volte).
  - NOVITA' (versione 53, SOLO PC): AUGURI DI NATALE, BUSTA E BIGLIETTO IN WORD.
    Nella scheda "Lavoro" c'e' la nuova tessera "Auguri di Natale (busta e biglietto)". Sul telefono NON c'e' (come hai chiesto) e i
    destinatari NON entrano nel file di scambio col telefono, nel database ne' nella copia di sicurezza: stanno solo in un file
