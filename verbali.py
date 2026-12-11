@@ -44,8 +44,11 @@ TIPI = {
     "assegnazione": ("Assegnazione materiale", "Modello verbale assegnazione materiale.docx", False),
     "censimento": ("Censimento materiale", "Modello verbale censimento materiale.docx", True),
     "smarrimento_furto": ("Smarrimento o furto", "Modello verbale smarrimento o furto.docx", False),
+    "custodia_dispositivo": ("Configurazione e custodia", "Modello verbale configurazione e custodia.docx", False),
+    "restituzione": ("Restituzione alla DCOD", "Modello lettera di restituzione.docx", False),
 }
-TIPI_ORDINE = ["trasferimento", "presa_in_carico", "assegnazione", "censimento", "smarrimento_furto"]
+TIPI_ORDINE = ["trasferimento", "presa_in_carico", "assegnazione", "censimento", "smarrimento_furto",
+               "custodia_dispositivo", "restituzione"]
 
 # smarrimento o furto: che cosa è successo e che cosa è stato fatto con la denuncia
 EVENTI = ["Smarrimento", "Furto"]
@@ -61,6 +64,40 @@ TIPOLOGIE = ["Notebook", "PC fisso", "Monitor", "Smartphone", "Tablet", "Stampan
 TIPI_DOTAZIONE = ["Notebook aziendale", "Cuffie professionali", "Smartphone aziendale",
                   "Scheda SIM aziendale", "Altro"]
 COLONNE_CODICE = ["IMEI", "Numero di serie", "IMEI / Seriale"]
+# come si scrive il codice nella frase del censimento ("con rilevazione dei relativi ... ove disponibili")
+CODICI_FRASE = {"imei": "codici IMEI", "numero di serie": "S/N", "imei / seriale": "codici IMEI e S/N"}
+
+# lettera di restituzione alla DCOD: destinatario di solito uguale, quindi già scritto
+DESTINATARIO_DCOD = ["Alla cortese attenzione della DCOD", "Via Del Santuario Regina degli Apostoli, 33",
+                     "00145, ROMA"]
+# testi pronti per la motivazione: (nome, un apparato, più apparati); righe separate da \n
+MOTIVI_RESTITUZIONE = [
+    ("Ferma in giacenza dopo il riordino del CED",
+     "Nell’ambito delle attività di riordino e razionalizzazione delle apparecchiature presenti presso il CED "
+     "della sede, è stata effettuata una verifica dei dispositivi attualmente in giacenza.\n"
+     "A seguito di tale attività, è emerso che l’apparecchiatura risulta ancora presente presso la nostra sede "
+     "ma non è più utilizzata e non ha alcuna destinazione operativa.",
+     "Nell’ambito delle attività di riordino e razionalizzazione delle apparecchiature presenti presso il CED "
+     "della sede, è stata effettuata una verifica dei dispositivi attualmente in giacenza.\n"
+     "A seguito di tale attività, è emerso che le apparecchiature risultano ancora presenti presso la nostra "
+     "sede, pur non essendo più utilizzate e non avendo alcuna destinazione operativa."),
+    ("Mai utilizzata (progetto non realizzato)",
+     "L’apparecchiatura era stata inizialmente destinata a supporto di un progetto specifico che, tuttavia, "
+     "non ha mai comportato il suo effettivo utilizzo.\n"
+     "Di conseguenza, il dispositivo non è mai stato utilizzato e non trova attualmente alcuna destinazione "
+     "operativa presso la struttura.",
+     "Le apparecchiature erano state inizialmente destinate a supporto di un progetto specifico che, "
+     "tuttavia, non ha mai comportato il loro effettivo utilizzo.\n"
+     "Di conseguenza, i dispositivi non sono mai stati utilizzati e non trovano attualmente alcuna "
+     "destinazione operativa presso la struttura."),
+    ("Dismessa, di un noleggio (nessun ritiro richiesto)",
+     "L’apparecchiatura risulta dismessa e appartenente a un noleggio gestito da un’azienda esterna.\n"
+     "Si evidenzia che, ad oggi, non è mai pervenuta alcuna richiesta di ritiro da parte della suddetta "
+     "azienda relativamente al dispositivo indicato.",
+     "Le apparecchiature risultano dismesse e appartenenti a un noleggio gestito da un’azienda esterna.\n"
+     "Si evidenzia che, ad oggi, non è mai pervenuta alcuna richiesta di ritiro da parte della suddetta "
+     "azienda relativamente ai dispositivi indicati."),
+]
 
 # titolo -> preposizione articolata ("all'avv.", "al dott.", "alla dott.ssa" ...)
 TITOLI = {
@@ -91,13 +128,29 @@ def _w(tag):
 # --------------------------------------------------------------------------
 # Modelli
 # --------------------------------------------------------------------------
+def _impronta(path):
+    import hashlib
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return ""
+
+
 def ensure_templates(folder):
-    """Scrive nella cartella i modelli che mancano (non tocca quelli che hai modificato)."""
+    """Scrive nella cartella i modelli che mancano (non tocca quelli che hai modificato).
+    Un modello rimasto identico a quello di una versione precedente (non l'hai modificato tu)
+    viene sostituito con quello nuovo."""
     from verbali_modelli import MODELLI
+    try:
+        from verbali_modelli import MODELLI_PRECEDENTI
+    except ImportError:               # pragma: no cover
+        MODELLI_PRECEDENTI = {}
     os.makedirs(folder, exist_ok=True)
     for tipo, (_, nome, _) in TIPI.items():
         path = os.path.join(folder, nome)
-        if not os.path.exists(path):
+        vecchio = os.path.exists(path) and _impronta(path) in MODELLI_PRECEDENTI.get(tipo, ())
+        if not os.path.exists(path) or vecchio:
             with open(path, "wb") as f:
                 f.write(base64.b64decode(MODELLI[tipo]))
     return folder
@@ -230,18 +283,56 @@ def _repeat_paragraph(doc, name, items):
     return following   # il paragrafo che viene dopo l'elenco (serve per le righe da compilare a mano)
 
 
-def _repeat_table_row(doc, marker, rows):
-    """Nella tabella la riga che contiene {{marker}} fa da esempio: viene ripetuta per ogni riga."""
+def _repeat_table_row(doc, marker, rows, drop=()):
+    """Nella tabella la riga che contiene {{marker}} fa da esempio: viene ripetuta per ogni riga.
+    drop = nomi dei segnaposto delle colonne che spariscono se sono vuote in tutte le righe."""
     for tr in doc.element.body.iter(_w("tr")):
         if any("{{%s}}" % marker in paragraph_text(p) for p in tr.iter(_w("p"))):
+            tbl = tr.getparent()
+            colonne = {}
+            for i, tc in enumerate(tr.findall(_w("tc"))):
+                testo = "".join(paragraph_text(p) for p in tc.iter(_w("p")))
+                for key in drop:
+                    if "{{%s}}" % key in testo:
+                        colonne[key] = i
             for values in rows:
                 clone = copy.deepcopy(tr)
                 tr.addprevious(clone)
                 for p in clone.iter(_w("p")):
                     replace_markers(p, values, blank="")
             tr.getparent().remove(tr)
+            vuote = sorted((i for key, i in colonne.items()
+                            if not any((r.get(key) or "").strip() for r in rows)), reverse=True)
+            if vuote and rows:
+                _togli_colonne(tbl, vuote)
             return True
     return False
+
+
+def _togli_colonne(tbl, indici):
+    """Toglie le colonne (numeri da 0) dalla tabella e allarga le altre perché la larghezza resti la stessa."""
+    grid = tbl.find(_w("tblGrid"))
+    cols = grid.findall(_w("gridCol")) if grid is not None else []
+    larg_prima = sum(int(g.get(_w("w")) or 0) for g in cols)
+    for tr in tbl.findall(_w("tr")):
+        tcs = tr.findall(_w("tc"))
+        for i in indici:
+            if i < len(tcs):
+                tr.remove(tcs[i])
+    for i in indici:
+        if i < len(cols):
+            grid.remove(cols[i])
+    resto = grid.findall(_w("gridCol")) if grid is not None else []
+    larg_dopo = sum(int(g.get(_w("w")) or 0) for g in resto)
+    if larg_prima and larg_dopo:
+        f = float(larg_prima) / larg_dopo
+        for g in resto:
+            g.set(_w("w"), str(int(round(int(g.get(_w("w"))) * f))))
+        for tr in tbl.findall(_w("tr")):
+            for tc in tr.findall(_w("tc")):
+                tcw = tc.find(_w("tcPr")).find(_w("tcW")) if tc.find(_w("tcPr")) is not None else None
+                if tcw is not None and tcw.get(_w("type")) == "dxa" and tcw.get(_w("w")):
+                    tcw.set(_w("w"), str(int(round(int(tcw.get(_w("w"))) * f))))
 
 
 # --------------------------------------------------------------------------
@@ -318,8 +409,9 @@ def parse_apparati_text(text, marca="", modello=""):
 # --------------------------------------------------------------------------
 CAMPI_STORICO = ("tipologia", "marca_modello", "provenienza", "destinazione", "contatti", "titolo",
                  "oggetto", "descrizione", "sede_citta", "indirizzo", "cap", "tecnico", "collega",
-                 "materiale", "accessori", "dot_modello", "ap_marca", "ap_modello",
-                 "luogo", "den_autorita", "operatore")
+                 "materiale", "accessori", "dot_modello", "ap_marca", "ap_modello", "ap_descrizione",
+                 "luogo", "den_autorita", "operatore", "sede_app", "dispositivo", "tipo", "dest1", "dest2",
+                 "dest3")
 
 
 def nome_pulito(text):
@@ -386,6 +478,18 @@ def storico(rows):
             valore(k, g(k))
         if tipo == "trasferimento":
             dispositivo(g("tipologia"), g("marca_modello"), g("seriale"), g("assegnatario"))
+            for r in d.get("altri_apparati") or []:
+                if isinstance(r, dict):
+                    dispositivo("", (r.get("nome") or ""), (r.get("seriale") or ""), (r.get("assegnatario") or ""))
+        elif tipo == "restituzione":
+            for k in ("sede_app", "tipo", "dest1", "dest2", "dest3"):
+                valore(k, g(k))
+            for r in d.get("apparati") or []:
+                if isinstance(r, dict):
+                    dispositivo("", (r.get("nome") or ""), (r.get("seriale") or ""), (r.get("assegnatario") or ""))
+        elif tipo == "custodia_dispositivo":
+            valore("dispositivo", g("dispositivo"))
+            dispositivo("", g("dispositivo"), g("seriale"), nome_pulito(g("utente")))
         elif tipo == "presa_in_carico":
             dispositivo(g("tipologia"), g("marca_modello"), g("seriale"), nome_pulito(g("utente")))
             for x in d.get("materiale") or []:
@@ -421,6 +525,7 @@ def storico(rows):
                 marca, modello = (r.get("marca") or "").strip(), (r.get("modello") or "").strip()
                 valore("ap_marca", marca)
                 valore("ap_modello", modello)
+                valore("ap_descrizione", r.get("descrizione"))
                 if modello and marca and modello.casefold() not in out["modelli"]:
                     out["modelli"][modello.casefold()] = marca
     return out
@@ -577,6 +682,87 @@ def etichetta_codice(tipologia):
     return "IMEI" if e_mobile(t) else "Numero di serie"
 
 
+def nome_apparato(tipologia, marca_modello):
+    """Il nome dell'apparato nella tabella: tipologia e marca/modello (senza ripetere la tipologia)."""
+    t, m = (tipologia or "").strip(), (marca_modello or "").strip()
+    if not m:
+        return t
+    if not t or m.casefold().startswith(t.casefold()):
+        return m
+    return t + " " + m
+
+
+def righe_apparati_trasferimento(d):
+    """Righe della tabella del trasferimento: prima l'apparato scritto nel modulo (tipologia, marca,
+    seriale, assegnatario, matricola), poi gli altri apparati aggiunti. [{"nome","assegnatario",
+    "matricola","seriale"}] (le righe del tutto vuote non ci sono)."""
+    g = lambda k: (d.get(k) or "").strip() if isinstance(d.get(k), str) else ""
+    righe = [{"nome": nome_apparato(g("tipologia"), g("marca_modello")), "assegnatario": g("assegnatario"),
+              "matricola": g("matricola"), "seriale": g("seriale")}]
+    for r in d.get("altri_apparati") or []:
+        if isinstance(r, dict):
+            righe.append({k: (r.get(k) or "").strip() for k in ("nome", "assegnatario", "matricola", "seriale")})
+    return [r for r in righe if any(r.values())] or [righe[0]]
+
+
+def righe_apparati_restituzione(d):
+    righe = []
+    for r in d.get("apparati") or []:
+        if isinstance(r, dict):
+            x = {k: (r.get(k) or "").strip() for k in ("nome", "assegnatario", "matricola", "seriale")}
+            if any(x.values()):
+                righe.append(x)
+    return righe
+
+
+def articolo_con_nome(nome):
+    """'il tablet', 'lo smartphone', 'la stampante', 'l’iPad' ..."""
+    nome = (nome or "").strip()
+    if not nome:
+        return "il dispositivo"
+    primo = re.split(r"\s+", nome.casefold())[0]
+    if primo in ("stampante", "tastiera", "webcam", "postazione", "periferica", "workstation"):
+        return "la " + nome
+    if primo in ("smartphone", "scanner", "switch", "zaino", "stampante3d") or re.match(r"(s[^aeiou]|z|gn|ps|x)", primo):
+        return "lo " + nome
+    if primo[0] in "aeiou":
+        return "l’" + nome
+    return "il " + nome
+
+
+def intro_restituzione(tipo, n, sede):
+    t = (tipo or "").strip()
+    if n <= 1:
+        return "Con la presente si restituisce %s di seguito identificato:" % articolo_con_nome(t)
+    s = "Con la presente si restituiscono i seguenti dispositivi" + ((" " + t) if t else "")
+    if (sede or "").strip():
+        s += ", attualmente presenti presso la sede di " + sede.strip()
+    return s + ":"
+
+
+def testo_motivo_restituzione(indice, plurale):
+    """Il testo pronto numero `indice` (da 0) della motivazione, al singolare o al plurale."""
+    voce = MOTIVI_RESTITUZIONE[indice]
+    return voce[2] if plurale else voce[1]
+
+
+def oggetto_automatico(tipo, d):
+    """Un titolo breve per i verbali che non riguardano una persona (serve per la cartella)."""
+    d = d or {}
+    g = lambda k: (d.get(k) or "").strip() if isinstance(d.get(k), str) else ""
+    if g("oggetto"):
+        return g("oggetto")
+    if tipo == "restituzione":
+        righe = righe_apparati_restituzione(d)
+        base = g("tipo") or (righe[0]["nome"] if righe else "") or "dispositivi"
+        return "Restituzione " + base
+    if tipo == "trasferimento":
+        righe = righe_apparati_trasferimento(d)
+        if len(righe) > 1:
+            return "Trasferimento %s e altri %d" % (righe[0]["nome"] or "apparati", len(righe) - 1)
+    return ""
+
+
 def _valori_smarrimento(d, s):
     furto = s("evento").casefold().startswith("furto")
     mobile = e_mobile(s("tipologia"))
@@ -625,13 +811,18 @@ def valori_verbale(tipo, d, imp=None):
     imp = imp or {}
     s = lambda k: (d.get(k) or "").strip()
     if tipo == "trasferimento":
+        righe = righe_apparati_trasferimento(d)
         v = {"DATA": s("data"), "TIPOLOGIA": s("tipologia"), "MARCA_MODELLO": s("marca_modello"),
              "SERIALE": s("seriale"), "PROVENIENZA": s("provenienza"),
              "DESTINAZIONE": s("destinazione"), "ASSEGNATARIO": s("assegnatario"),
              "CONTATTI": s("contatti"), "ALTRO": s("altro"), "NOTE": s("note"),
-             "DATA_SPED": s("data_sped") or s("data")}
+             "DATA_SPED": s("data_sped") or s("data"),
+             "BENE_FRASE": "del seguente bene informatico:" if len(righe) == 1
+             else "dei seguenti beni informatici:"}
         v.update(_checks(d.get("motivi"), MOTIVI_TRASFERIMENTO, s("altro")))
-        return v, {}
+        app = [{"APP_NOME": r["nome"], "APP_ASSEGNATARIO": r["assegnatario"],
+                "APP_MATRICOLA": r["matricola"], "APP_SERIALE": r["seriale"]} for r in righe]
+        return v, {"APP": app}
     if tipo == "presa_in_carico":
         v = {"DATA": s("data"), "TIPOLOGIA": s("tipologia"), "MARCA_MODELLO": s("marca_modello"),
              "SERIALE": s("seriale"), "UTENTE": s("utente"), "INC": s("inc"), "RIC": s("ric"),
@@ -660,15 +851,46 @@ def valori_verbale(tipo, d, imp=None):
         for i, r in enumerate(d.get("apparati") or [], 1):
             righe.append({"N": str(i), "MARCA": (r.get("marca") or "").strip(),
                           "MODELLO": (r.get("modello") or "").strip(),
-                          "CODICE": (r.get("codice") or "").strip()})
+                          "DESCR": (r.get("descrizione") or "").strip(),
+                          "CODICE": (r.get("codice") or "").strip() or "N/D"})
+        totale = str(len(righe))
+        if s("totale_dettaglio"):
+            totale += " (%s)" % s("totale_dettaglio")
         v = {"DATA": s("data"), "OGGETTO": s("oggetto"), "DESCRIZIONE": descr,
+             "CODICI_FRASE": CODICI_FRASE.get(col.casefold(), col),
+             "COL_MODELLO": "Modello" if any(r["MARCA"] for r in righe) or not righe else "Marca/Modello",
              "SEDE1": ("Sede INAIL " + citta).strip() if citta else "", "SEDE2": indirizzo,
              "SEDE3": ("%s, %s" % (cap, citta)).strip(", ") if (cap or citta) else "",
              "CITTA": citta, "TECNICO": s("tecnico") or imp.get("tecnico", ""),
-             "COLLEGA": s("collega"), "TOTALE": str(len(righe)), "COL_CODICE": col}
+             "COLLEGA": s("collega"), "TOTALE": totale, "COL_CODICE": col}
         return v, {"N": righe}
     if tipo == "smarrimento_furto":
         return _valori_smarrimento(d, s), {}
+    if tipo == "custodia_dispositivo":
+        v = {"DATA": s("data"), "DISPOSITIVO": s("dispositivo"), "SERIALE": s("seriale"),
+             "MATRICOLA": s("matricola"), "UTENTE": nome_pulito(s("utente")), "CONTATTI": s("contatti"),
+             "NOTE": s("note"), "DATA_RICEZIONE": s("data_ricezione"), "DATA_CONFIG": s("data_config"),
+             "DATA_VISIONE": s("data_visione")}
+        return v, {}
+    if tipo == "restituzione":
+        righe = righe_apparati_restituzione(d)
+        n = len(righe)
+        dest = [x.strip() for x in (s("dest1"), s("dest2"), s("dest3"))]
+        if not any(dest):
+            dest = list(DESTINATARIO_DCOD)
+        app = [{"APP_NOME": r["nome"], "APP_ASSEGNATARIO": r["assegnatario"],
+                "APP_MATRICOLA": r["matricola"], "APP_SERIALE": r["seriale"]} for r in righe]
+        collega = s("collega")
+        app_txt = "dell’apparecchiatura" if n <= 1 else "delle apparecchiature"
+        motivo = [{"MOTIVO": x.strip()} for x in (d.get("motivo") or "").splitlines() if x.strip()] \
+            if isinstance(d.get("motivo"), str) else []
+        v = {"DATA": s("data"), "DEST1": dest[0], "DEST2": dest[1], "DEST3": dest[2],
+             "INTRO": intro_restituzione(s("tipo"), n, s("sede_app")),
+             "SEDE_RIGA": ("Sede di appartenenza: " + s("sede_app")) if (n <= 1 and s("sede_app")) else "",
+             "COLLEGA_FRASE": ("La spedizione e il rientro %s sono stati concordati con la collega %s."
+                               % (app_txt, collega)) if collega else "",
+             "DELLE_APP": app_txt}
+        return v, {"APP": app, "MOTIVO": motivo}
     raise VerbaleError("Tipo di verbale sconosciuto: %s" % tipo)
 
 
@@ -872,6 +1094,9 @@ FIRME_POSTI = {
     "censimento": [("tecnico", "Firma Tecnico di PRESIDIO", True)],
     "smarrimento_furto": [("utente", "Firma del dichiarante", True),
                           ("tecnico", "Firma tecnico CED/IT", True)],
+    "custodia_dispositivo": [("tecnico", "Firma tecnico CED/IT", True),
+                             ("utente", "Firma utente assegnatario (al ritiro, facoltativa)", False)],
+    "restituzione": [("tecnico", "Firma Tecnico di PRESIDIO", True)],
 }
 # Modi di firma di un posto:
 #   nessuna  = niente (la riga resta da firmare)
@@ -930,10 +1155,14 @@ def applica_scelte_firme(cartella, nomi, cartaceo, scelte, salvata=None):
 def nome_file_proposto(tipo, d):
     titolo = TIPI[tipo][0]
     chi = (d.get("assegnatario") or d.get("utente") or d.get("oggetto") or "").strip()
+    if tipo == "trasferimento" and len(righe_apparati_trasferimento(d)) > 1:
+        chi = oggetto_automatico(tipo, d)           # più apparati: il nome non è quello di una persona
+    elif not chi and tipo in ("restituzione", "trasferimento"):
+        chi = oggetto_automatico(tipo, d)
     chi = re.sub(r"\s*\(.*?\)", "", chi).strip()
     day = re.sub(r"[^0-9]", "-", (d.get("data") or "").strip())
     day = "-".join(reversed([x for x in day.split("-") if x])) if day else ""
-    parts = ["Verbale " + titolo.lower()]
+    parts = ["Verbale " + titolo.lower().replace("dcod", "DCOD")]
     if chi:
         parts.append(chi)
     if day:
@@ -984,7 +1213,14 @@ def crea_verbale(tipo, d, out_path, templates_dir, photos=None, imp=None, firme=
                     prev.getparent().remove(prev)
             _repeat_paragraph(doc, "ACCESSORIO", acc)
     elif tipo == "censimento":
-        _repeat_table_row(doc, "N", lists["N"])
+        _repeat_table_row(doc, "N", lists["N"], drop=("MARCA", "DESCR"))
+    elif tipo in ("trasferimento", "restituzione"):
+        if tipo == "restituzione":
+            _repeat_paragraph(doc, "MOTIVO", lists["MOTIVO"])
+        trovata = _repeat_table_row(doc, "APP_NOME", lists["APP"], drop=("APP_ASSEGNATARIO", "APP_MATRICOLA"))
+        if not trovata and len(lists["APP"]) > 1 and avvisi is not None:
+            avvisi.append("Il modello Word non ha la tabella degli apparati: nel documento compare solo "
+                          "il primo apparato. Usa «Modelli Word > Ripristina i modelli originali».")
 
     tmp = None
     try:

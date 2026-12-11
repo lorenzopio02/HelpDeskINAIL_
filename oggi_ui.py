@@ -8,6 +8,11 @@ import json
 import oggi as OG
 
 try:
+    import avvisi as AV
+except ImportError:                      # senza avvisi.py restano le soglie di partenza
+    AV = None
+
+try:
     import presenze as PRS
 except ImportError:                      # senza presenze.py la lista funziona lo stesso, senza quel gruppo
     PRS = None
@@ -16,6 +21,14 @@ try:
     import registri as RG
 except ImportError:                      # senza le liste mancano solo i toner vuoti e le spedizioni
     RG = None
+
+
+GIORNI_LETTURA = 3                       # un livello letto dalla stampante si considera valido per 3 giorni, poi torna la stima
+
+
+def opzioni_oggi(settings):
+    """Le soglie scelte in «Avvisi e promemoria» (senza avvisi.py: quelle di partenza)."""
+    return AV.opzioni_da_settings(settings) if AV is not None else None
 
 
 def _nome_stampante(r):
@@ -56,13 +69,25 @@ def dati_oggi(H, db, settings, oggi):
         stime = db.toner_estimates()
     except Exception:                    # una stima che non si calcola non deve fermare la lista
         stime = {}
-    for sid, per in stime.items():
-        st = stampanti.get(sid)
-        if not st or st["fuori_servizio"]:
+    try:
+        letti = db.livelli_all()         # livelli letti dalla stampante: valgono per GIORNI_LETTURA giorni, poi si torna alla stima
+    except Exception:
+        letti = {}
+    oggi_d = OG._data(oggi)
+    for sid, st in stampanti.items():
+        if st["fuori_servizio"]:
             continue
-        for colore, e in per.items():
-            if e and e.get("pct") is not None:
-                toner.append({"id": str(sid), "stampante": _nome_stampante(st), "colore": colore, "pct": e["pct"]})
+        per = dict(stime.get(sid) or {})
+        propri = {}
+        for colore, x in (letti.get(sid) or {}).items():
+            d = OG._data(x.get("letto_il"))
+            if x.get("pct") is not None and d is not None and oggi_d is not None and 0 <= (oggi_d - d).days <= GIORNI_LETTURA:
+                propri[colore] = x["pct"]
+        for colore in sorted(set(per) | set(propri)):
+            if colore in propri:
+                toner.append({"id": str(sid), "stampante": _nome_stampante(st), "colore": colore, "pct": propri[colore], "letto": True})
+            elif per.get(colore) and per[colore].get("pct") is not None:
+                toner.append({"id": str(sid), "stampante": _nome_stampante(st), "colore": colore, "pct": per[colore]["pct"]})
     scorte = [{"modello": r["modello"], "colore": r["colore"], "quantita": r["quantita"], "soglia": r["soglia"]} for r in db.scorta_all()]
     tecnico = []
     for r in conn.execute("SELECT m.id, m.stampante_id, m.data_ora, m.problema, m.stato FROM manutenzioni m WHERE m.stato = 'Richiesto'"):
@@ -86,8 +111,31 @@ def dati_oggi(H, db, settings, oggi):
                            "corriere": r["dati"].get("corriere", ""), "stato": r["dati"].get("stato", "")} for r in RG.lista(conn, "spedizione")]
         except Exception:                # una lista che non si legge non deve fermare «Da fare oggi»
             vuoti, spedizioni = [], []
+    promemoria, arrivati, cambi = [], [], []
+    if RG is not None:
+        try:
+            promemoria = [{"id": r["uid"], "testo": r["dati"].get("testo", ""), "data": r["dati"].get("data", ""), "ora": r["dati"].get("ora", ""),
+                           "stato": r["dati"].get("stato", "")} for r in RG.lista(conn, "promemoria")]
+        except Exception:
+            promemoria = []
+    try:
+        for b in db.bolle_all("da_montare"):
+            dove = " - ".join(x for x in (b.get("edificio") or "", H.floor_label(b["piano"]) if b.get("piano") is not None else "",
+                                          (b.get("stampante_nome") or "").strip()) if x and x != "?")
+            arrivati.append({"id": str(b["uid"]), "colore": b.get("colore") or "", "dove": dove, "modello": b.get("modello") or "",
+                             "data_arrivo": b.get("data_arrivo") or "", "stato": b.get("stato") or ""})
+    except Exception:
+        arrivati = []
+    try:
+        for r in conn.execute("SELECT stampante_id, colore, MAX(data_ora) AS ultimo FROM toner GROUP BY stampante_id, colore"):
+            st = stampanti.get(r["stampante_id"])
+            if st and not st["fuori_servizio"]:
+                cambi.append({"id": str(r["stampante_id"]), "stampante": _nome_stampante(st), "colore": r["colore"], "ultimo": r["ultimo"] or ""})
+    except Exception:
+        cambi = []
     return {"interventi": interventi, "verbali": verbali, "toner": toner, "scorte": scorte, "tecnico": tecnico,
-            "vuoti": vuoti, "spedizioni": spedizioni, "fuori_servizio": fuori, "presenze": presenze}
+            "vuoti": vuoti, "spedizioni": spedizioni, "fuori_servizio": fuori, "presenze": presenze,
+            "promemoria": promemoria, "arrivati": arrivati, "cambi": cambi}
 
 
 def da_aprire_all_avvio(settings, totale, oggi):
@@ -107,7 +155,7 @@ def install(H):
 
     def calcola(app, oggi=None):
         oggi = oggi or H.date.today().isoformat()
-        return OG.compila(dati_oggi(H, app.db, app.settings, oggi), oggi)
+        return OG.compila(dati_oggi(H, app.db, app.settings, oggi), oggi, opzioni_oggi(app.settings))
 
     class OggiDialog(ModalDialog):
         """La lista di oggi, divisa per argomento. Doppio clic (o Invio) apre la scheda giusta."""
@@ -217,6 +265,13 @@ def install(H):
                 dlg.destroy()
                 app.nb.select(app.tab_print)
                 app.nb_print.select(app.tab_scorta)
+            elif tipo == "bolla":
+                dlg.destroy()
+                app.nb.select(app.tab_print)
+                app.nb_print.select(app.tab_bolle)
+            elif tipo == "promemoria":
+                dlg.destroy()
+                app.open_registro("promemoria")
             elif tipo == "presenze":
                 dlg.destroy()
                 app.open_presenze()
@@ -248,6 +303,10 @@ def install(H):
             pass
         app.settings["oggi_ultimo"] = oggi
         H.save_settings(app.settings)
+        try:
+            app.avvisi_segna_visti(res, oggi)          # quello che la lista mostra ora non lo ripeto subito in un avviso
+        except Exception:
+            pass
         return OggiDialog(app, res, oggi)
 
     return {"OggiDialog": OggiDialog, "oggi_avvio": controlla_avvio}

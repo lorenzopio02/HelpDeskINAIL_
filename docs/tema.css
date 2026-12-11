@@ -94,6 +94,7 @@ html[data-tema="scuro"] .smC .smR{border-top:1px solid #5c5131}
 html[data-tema="scuro"] .ctrl-body b{color:var(--navyt)}
 html[data-tema="scuro"] .ogT{color:var(--navyt)}
 html[data-tema="scuro"] #oggiBanner{background:#17212c;border-bottom:2px solid #384f69;color:#b1ceed}
+html[data-tema="scuro"] #promemoriaBanner{background:#2b2411;border-bottom:2px solid #7a6420;color:#f0d98a}
 html[data-tema="scuro"] .pcal .dh{color:var(--navyt)}
 html[data-tema="scuro"] .pcal .dh.w{color:var(--redt)}
 html[data-tema="scuro"] .pcal button.day{color:var(--navyt)}

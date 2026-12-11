@@ -13,9 +13,27 @@
     censimento: { titolo: "Censimento materiale", breve: "Censimento", foto: true,
       firme: [["tecnico", "Firma Tecnico di PRESIDIO", true]] },
     smarrimento_furto: { titolo: "Smarrimento o furto", breve: "Smarrimento/furto", foto: false,
-      firme: [["utente", "Firma del dichiarante", true], ["tecnico", "Firma tecnico CED/IT", true]] }
+      firme: [["utente", "Firma del dichiarante", true], ["tecnico", "Firma tecnico CED/IT", true]] },
+    custodia_dispositivo: { titolo: "Configurazione e custodia", breve: "Custodia", foto: false,
+      firme: [["tecnico", "Firma tecnico CED/IT", true], ["utente", "Firma utente assegnatario (al ritiro, facoltativa)", false]] },
+    restituzione: { titolo: "Restituzione alla DCOD", breve: "Restituzione", foto: false,
+      firme: [["tecnico", "Firma Tecnico di PRESIDIO", true]] }
   };
-  const ORDINE = ["trasferimento", "presa_in_carico", "assegnazione", "censimento", "smarrimento_furto"];
+  const ORDINE = ["trasferimento", "presa_in_carico", "assegnazione", "censimento", "smarrimento_furto", "custodia_dispositivo", "restituzione"];
+  /* lettera di restituzione alla DCOD e frasi del censimento (come nel programma del PC) */
+  const DESTINATARIO_DCOD = ["Alla cortese attenzione della DCOD", "Via Del Santuario Regina degli Apostoli, 33", "00145, ROMA"];
+  const CODICI_FRASE = { "imei": "codici IMEI", "numero di serie": "S/N", "imei / seriale": "codici IMEI e S/N" };
+  const MOTIVI_RESTITUZIONE = [
+    ["Ferma in giacenza dopo il riordino del CED",
+      "Nell’ambito delle attività di riordino e razionalizzazione delle apparecchiature presenti presso il CED della sede, è stata effettuata una verifica dei dispositivi attualmente in giacenza.\nA seguito di tale attività, è emerso che l’apparecchiatura risulta ancora presente presso la nostra sede ma non è più utilizzata e non ha alcuna destinazione operativa.",
+      "Nell’ambito delle attività di riordino e razionalizzazione delle apparecchiature presenti presso il CED della sede, è stata effettuata una verifica dei dispositivi attualmente in giacenza.\nA seguito di tale attività, è emerso che le apparecchiature risultano ancora presenti presso la nostra sede, pur non essendo più utilizzate e non avendo alcuna destinazione operativa."],
+    ["Mai utilizzata (progetto non realizzato)",
+      "L’apparecchiatura era stata inizialmente destinata a supporto di un progetto specifico che, tuttavia, non ha mai comportato il suo effettivo utilizzo.\nDi conseguenza, il dispositivo non è mai stato utilizzato e non trova attualmente alcuna destinazione operativa presso la struttura.",
+      "Le apparecchiature erano state inizialmente destinate a supporto di un progetto specifico che, tuttavia, non ha mai comportato il loro effettivo utilizzo.\nDi conseguenza, i dispositivi non sono mai stati utilizzati e non trovano attualmente alcuna destinazione operativa presso la struttura."],
+    ["Dismessa, di un noleggio (nessun ritiro richiesto)",
+      "L’apparecchiatura risulta dismessa e appartenente a un noleggio gestito da un’azienda esterna.\nSi evidenzia che, ad oggi, non è mai pervenuta alcuna richiesta di ritiro da parte della suddetta azienda relativamente al dispositivo indicato.",
+      "Le apparecchiature risultano dismesse e appartenenti a un noleggio gestito da un’azienda esterna.\nSi evidenzia che, ad oggi, non è mai pervenuta alcuna richiesta di ritiro da parte della suddetta azienda relativamente ai dispositivi indicati."]
+  ];
   /* smarrimento o furto: che cosa è successo e che cosa è stato fatto con la denuncia (come nel programma del PC) */
   const EVENTI = ["Smarrimento", "Furto"];
   const DENUNCE = ["Allegata al verbale", "Da consegnare appena disponibile", "Non presentata"];
@@ -98,6 +116,50 @@
     return ["S/N: " + cod];
   }
 
+  /* il nome dell'apparato nella tabella: tipologia e marca/modello (senza ripetere la tipologia) */
+  function nomeApparato(tip, mm) {
+    const t = str(tip), m = str(mm);
+    if (!m) return t;
+    if (!t || m.toLowerCase().startsWith(t.toLowerCase())) return m;
+    return t + " " + m;
+  }
+  const ROW4 = ["nome", "assegnatario", "matricola", "seriale"];
+  /* righe della tabella del trasferimento: l'apparato del modulo, poi gli altri aggiunti */
+  function righeTrasferimento(d) {
+    const g = k => typeof d[k] === "string" ? d[k].trim() : "";
+    const righe = [{ nome: nomeApparato(g("tipologia"), g("marca_modello")), assegnatario: g("assegnatario"), matricola: g("matricola"), seriale: g("seriale") }];
+    for (const r of d.altri_apparati || []) if (r && typeof r === "object") righe.push(Object.fromEntries(ROW4.map(k => [k, str(r[k])])));
+    const piene = righe.filter(r => ROW4.some(k => r[k]));
+    return piene.length ? piene : [righe[0]];
+  }
+  const righeRestituzione = d => (d.apparati || []).filter(r => r && typeof r === "object").map(r => Object.fromEntries(ROW4.map(k => [k, str(r[k])]))).filter(r => ROW4.some(k => r[k]));
+  function articoloConNome(nome) {
+    nome = str(nome); if (!nome) return "il dispositivo";
+    const primo = nome.toLowerCase().split(/\s+/)[0];
+    if (["stampante", "tastiera", "webcam", "postazione", "periferica", "workstation"].includes(primo)) return "la " + nome;
+    if (["smartphone", "scanner", "switch", "zaino"].includes(primo) || /^(s[^aeiou]|z|gn|ps|x)/.test(primo)) return "lo " + nome;
+    if ("aeiou".includes(primo[0])) return "l’" + nome;
+    return "il " + nome;
+  }
+  function introRestituzione(tipo, n, sede) {
+    const t = str(tipo);
+    if (n <= 1) return `Con la presente si restituisce ${articoloConNome(t)} di seguito identificato:`;
+    let s = "Con la presente si restituiscono i seguenti dispositivi" + (t ? " " + t : "");
+    if (str(sede)) s += ", attualmente presenti presso la sede di " + str(sede);
+    return s + ":";
+  }
+  const testoMotivoRestituzione = (i, plurale) => MOTIVI_RESTITUZIONE[i][plurale ? 2 : 1];
+  /* un titolo breve per i verbali che non riguardano una persona (serve per la cartella) */
+  function oggettoAutomatico(tipo, d) {
+    const g = k => typeof d[k] === "string" ? d[k].trim() : "";
+    if (g("oggetto")) return g("oggetto");
+    if (tipo === "restituzione") { const r = righeRestituzione(d); return "Restituzione " + (g("tipo") || (r[0] && r[0].nome) || "dispositivi"); }
+    if (tipo === "trasferimento") { const r = righeTrasferimento(d); if (r.length > 1) return `Trasferimento ${r[0].nome || "apparati"} e altri ${r.length - 1}`; }
+    return "";
+  }
+  /* «telefono – email» della persona */
+  const contattiDi = u => [str(u.telefono), str(u.email)].filter(Boolean).join(" – ");
+
   /* ---------- ticket collegato e verbali doppi (stesse regole del programma del PC) ---------- */
   function chiaveTicket(t) {
     let s = String(t == null ? "" : t).replace(/\s+/g, "").toUpperCase();
@@ -131,11 +193,13 @@
   function riassuntoBase(tipo, d) {
     const j = (...p) => p.map(str).filter(Boolean).join(" · ");
     const g = k => str(d[k]), sn = g("seriale") ? "S/N " + g("seriale") : "";
-    if (tipo === "trasferimento") return [g("assegnatario") || g("tipologia"), j(g("tipologia"), g("marca_modello"), sn, [g("provenienza"), g("destinazione")].filter(Boolean).join(" → "))];
+    if (tipo === "trasferimento") { const altri = (d.altri_apparati || []).filter(r => r && typeof r === "object" && Object.values(r).some(Boolean)).length; return [g("assegnatario") || g("tipologia"), j(g("tipologia"), g("marca_modello"), sn, altri ? `+ altri ${altri} apparati` : "", [g("provenienza"), g("destinazione")].filter(Boolean).join(" → "))]; }
     if (tipo === "presa_in_carico") return [g("utente"), j(g("tipologia"), g("marca_modello"), sn, j(g("inc") ? "INC " + g("inc") : "", g("ric") ? "RIC " + g("ric") : ""))];
     if (tipo === "assegnazione") return [g("utente"), (d.dotazione || []).map(x => j(x.tipo, x.modello)).filter(Boolean).join(", ")];
     if (tipo === "censimento") return [g("oggetto"), `${(d.apparati || []).length} apparecchi` + (g("tecnico") ? " · " + g("tecnico") : "")];
     if (tipo === "smarrimento_furto") return [g("utente"), j(g("evento"), g("tipologia"), g("marca_modello"), sn)];
+    if (tipo === "custodia_dispositivo") return [g("utente"), j(g("dispositivo"), sn)];
+    if (tipo === "restituzione") { const r = (d.apparati || []).filter(x => x && typeof x === "object"), n = r.length; return [oggettoAutomatico(tipo, d), j(n !== 1 ? `${n} dispositivi` : (str(r[0].nome) || "1 dispositivo"), g("sede_app"))]; }
     return ["", ""];
   }
   const slotsOf = tipo => TIPI[tipo].firme;
@@ -165,11 +229,11 @@
     for (const [k, v] of Object.entries(d || {})) {
       if (k.startsWith("_")) continue;
       if (LISTE.includes(k)) out[k] = (Array.isArray(v) ? v : []).map(str).filter(Boolean);
-      else if (k === "apparati") out[k] = (Array.isArray(v) ? v : []).filter(r => r && typeof r === "object").map(r => ({ marca: str(r.marca), modello: str(r.modello), codice: str(r.codice) }));
+      else if (k === "apparati" || k === "altri_apparati") out[k] = (Array.isArray(v) ? v : []).filter(r => r && typeof r === "object").map(r => ("nome" in r || "seriale" in r || "assegnatario" in r) ? Object.fromEntries(ROW4.map(c => [c, str(r[c])])) : (str(r.descrizione) ? { marca: str(r.marca), modello: str(r.modello), descrizione: str(r.descrizione), codice: str(r.codice) } : { marca: str(r.marca), modello: str(r.modello), codice: str(r.codice) }));
       else if (k === "dotazione") out[k] = (Array.isArray(v) ? v : []).filter(r => r && typeof r === "object").map(r => ({ tipo: str(r.tipo), modello: str(r.modello), codice: str(r.codice), iccid: str(r.iccid), numero: str(r.numero) }));
       else out[k] = str(v);
     }
-    for (const k of ["data", "data_sped", "data_evento", "den_data"]) if (out[k] && /^\d{4}-\d\d-\d\d/.test(out[k])) out[k] = isoToIt(out[k]);
+    for (const k of ["data", "data_sped", "data_evento", "den_data", "data_ricezione", "data_config", "data_visione"]) if (out[k] && /^\d{4}-\d\d-\d\d/.test(out[k])) out[k] = isoToIt(out[k]);
     return out;
   }
   const normV = x => Array.isArray(x) ? (x.length ? JSON.stringify(x) : "") : (x == null ? "" : String(x));
@@ -179,8 +243,9 @@
     return true;
   }
   const fileStem = v => {
-    const [who] = riassunto(v.tipo, v.dati), day = (v.dati.data || "").replace(/\//g, "-");
-    return ("Verbale " + TIPI[v.tipo].titolo.toLowerCase() + (who ? " - " + who.replace(/\s*\(.*?\)/g, "").trim() : "") + (day ? " - " + day : "")).replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 110);
+    const multi = v.tipo === "trasferimento" && righeTrasferimento(v.dati).length > 1;
+    const [who0] = riassunto(v.tipo, v.dati), who = multi ? oggettoAutomatico(v.tipo, v.dati) : who0, day = (v.dati.data || "").replace(/\//g, "-");
+    return ("Verbale " + TIPI[v.tipo].titolo.toLowerCase().replace("dcod", "DCOD") + (who ? " - " + who.replace(/\s*\(.*?\)/g, "").trim() : "") + (day ? " - " + day : "")).replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 110);
   };
 
   /* ---------- impostazioni (tecnico, sede) e firma salvata del tecnico ---------- */
@@ -195,7 +260,7 @@
   async function impostaFirma(v, notifica) { myFirma = v || ""; if (notifica) await salvaFirma(myFirma); else await setMeta("firmaTecnico", myFirma); try { renderSet(); } catch (e) { /* scheda non ancora disegnata */ } }
 
   /* ---------- quello che hai già scritto nei verbali precedenti (stessa logica del programma del PC) ---------- */
-  const CAMPI_STORICO = ["tipologia", "marca_modello", "provenienza", "destinazione", "contatti", "titolo", "oggetto", "descrizione", "sede_citta", "indirizzo", "cap", "tecnico", "collega", "materiale", "accessori", "dot_modello", "ap_marca", "ap_modello", "luogo", "den_autorita", "operatore"];
+  const CAMPI_STORICO = ["tipologia", "marca_modello", "provenienza", "destinazione", "contatti", "titolo", "oggetto", "descrizione", "sede_citta", "indirizzo", "cap", "tecnico", "collega", "materiale", "accessori", "dot_modello", "ap_marca", "ap_modello", "ap_descrizione", "luogo", "den_autorita", "operatore", "sede_app", "dispositivo", "tipo", "dest1", "dest2", "dest3"];
   const nomePulito = x => String(x || "").replace(/\s*\(matricola[^)]*\)\s*$/i, "").trim();
   const codeKey = x => String(x || "").replace(/[\s-]/g, "").toLowerCase();
   function tipDaDot(tipo) {
@@ -225,8 +290,15 @@
       const tipo = row && row.tipo, d = row && row.dati && typeof row.dati === "object" ? row.dati : {};
       const g = k => typeof d[k] === "string" ? d[k].trim() : "", arr = k => Array.isArray(d[k]) ? d[k] : [];
       for (const k of ["tipologia", "marca_modello", "provenienza", "destinazione", "contatti", "titolo", "oggetto", "descrizione", "sede_citta", "indirizzo", "cap", "tecnico", "collega"]) valore(k, g(k));
-      if (tipo === "trasferimento") dispositivo(g("tipologia"), g("marca_modello"), g("seriale"), g("assegnatario"));
-      else if (tipo === "presa_in_carico") {
+      if (tipo === "trasferimento") {
+        dispositivo(g("tipologia"), g("marca_modello"), g("seriale"), g("assegnatario"));
+        for (const r of arr("altri_apparati")) if (r && typeof r === "object") dispositivo("", r.nome, r.seriale, r.assegnatario);
+      } else if (tipo === "restituzione") {
+        for (const k of ["sede_app", "tipo", "dest1", "dest2", "dest3"]) valore(k, g(k));
+        for (const r of arr("apparati")) if (r && typeof r === "object") dispositivo("", r.nome, r.seriale, r.assegnatario);
+      } else if (tipo === "custodia_dispositivo") {
+        valore("dispositivo", g("dispositivo")); dispositivo("", g("dispositivo"), g("seriale"), nomePulito(g("utente")));
+      } else if (tipo === "presa_in_carico") {
         dispositivo(g("tipologia"), g("marca_modello"), g("seriale"), nomePulito(g("utente")));
         arr("materiale").forEach(x => valore("materiale", x));
       } else if (tipo === "assegnazione") {
@@ -250,7 +322,7 @@
         for (const r of arr("apparati")) {
           if (!r || typeof r !== "object") continue;
           const marca = str(r.marca), modello = str(r.modello);
-          valore("ap_marca", marca); valore("ap_modello", modello);
+          valore("ap_marca", marca); valore("ap_modello", modello); valore("ap_descrizione", r.descrizione);
           if (modello && marca && !(modello.toLowerCase() in out.modelli)) out.modelli[modello.toLowerCase()] = marca;
         }
       }
@@ -313,12 +385,14 @@
     const checks = (opts, sel) => ({ t: "checks", items: opts.map(o => ({ s: o, on: (sel || []).includes(o) })).concat([{ s: "Altro: " + (g("altro") || B), on: !!g("altro") }]) });
     const b = [];
     if (t === "trasferimento") {
+      const righe = righeTrasferimento(d);
+      const cols = [["APPARATO", "nome", 2.7], ["ASSEGNATARIO", "assegnatario", 2.3], ["MATRICOLA", "matricola", 1.7], ["S/N", "seriale", 2.3]].filter(c => c[1] === "nome" || c[1] === "seriale" || righe.some(r => r[c[1]]));
       b.push({ t: "title", s: "VERBALE DI TRASFERIMENTO APPARATO INFORMATICO" },
-        { t: "p", s: `In data ${g("data") || B} si dispone il trasferimento del seguente bene informatico:` },
-        { t: "h", s: "DATI APPARATO" }, kv("Tipologia", g("tipologia")), kv("Marca/Modello", g("marca_modello")), kv("Numero di Serie", g("seriale")),
-        { t: "h", s: "SEDE/UFFICIO DI PROVENIENZA" }, kv("Struttura", g("provenienza")),
+        { t: "p", s: `In data ${g("data") || B} si dispone il trasferimento ${righe.length > 1 ? "dei seguenti beni informatici:" : "del seguente bene informatico:"}` },
+        { t: "h", s: "DATI APPARATO" }, { t: "table", head: cols.map(c => c[0]), rows: righe.map(r => cols.map(c => r[c[1]])), weights: cols.map(c => c[2]) });
+      if (g("contatti")) b.push(kv("Contatti dell'assegnatario", g("contatti")));
+      b.push({ t: "h", s: "SEDE/UFFICIO DI PROVENIENZA" }, kv("Struttura", g("provenienza")),
         { t: "h", s: "SEDE/UFFICIO DI DESTINAZIONE" }, kv("Struttura", g("destinazione")),
-        { t: "h", s: "ASSEGNATARIO (se presente)" }, kv("Nome e Cognome", g("assegnatario")), kv("Contatti", g("contatti")),
         { t: "h", s: "MOTIVAZIONE DEL TRASFERIMENTO" }, checks(MOTIVI.trasferimento, d.motivi));
       if (g("note")) b.push({ t: "h", s: "NOTE" }, { t: "p", s: g("note") });
       b.push({ t: "p", s: "L'apparato viene trasferito completo degli accessori eventualmente disponibili e nelle condizioni d'uso rilevate al momento della presa in carico per la spedizione." },
@@ -369,21 +443,46 @@
       const tecnico = g("tecnico") || settings.tecnico || "", col = g("col_codice") || "IMEI";
       const descr = g("descrizione") || lowerFirst(g("oggetto"));
       const righe = d.apparati || [];
+      const conMarca = !righe.length || righe.some(r => str(r.marca)), conDescr = righe.some(r => str(r.descrizione));
+      const cc = [["N.", "n", 1], ["Marca", "marca", 3], [conMarca ? "Modello" : "Marca/Modello", "modello", 3.5], ["Descrizione", "descrizione", 4], [col, "codice", 5]].filter(c => (c[1] !== "marca" || conMarca) && (c[1] !== "descrizione" || conDescr));
       b.push({ t: "p", s: "Oggetto: Verbale di censimento materiale informatico rinvenuto presso il CED - " + (g("oggetto") || B), bold: true });
       if (citta) b.push({ t: "p", s: "Sede INAIL " + citta });
       if (ind) b.push({ t: "p", s: ind });
       if (cap || citta) b.push({ t: "p", s: [cap, citta].filter(Boolean).join(", ") });
       b.push({ t: "p", s: `In data ${g("data") || B}, nell'ambito delle attività di riordino e ricognizione del locale CED della sede INAIL di ${citta || B}, il sottoscritto ${tecnico || B}, tecnico del presidio informatico, ha rinvenuto materiale elettronico non in uso costituito da ${descr || B}.` },
-        { t: "p", s: "Al fine di garantire la tracciabilità dei beni presenti presso il locale CED, è stato effettuato il censimento dei dispositivi rinvenuti, con rilevazione dei relativi codici IMEI ove disponibili." },
+        { t: "p", s: "Al fine di garantire la tracciabilità dei beni presenti presso il locale CED, è stato effettuato il censimento dei dispositivi rinvenuti, con rilevazione dei relativi " + (CODICI_FRASE[col.toLowerCase()] || col) + " ove disponibili." },
         { t: "p", s: "Si precisa che il presente documento ha esclusivamente finalità di ricognizione e inventariazione del materiale rinvenuto durante le attività di riordino del locale tecnico." });
       if (g("collega")) b.push({ t: "p", s: `A seguito delle indicazioni ricevute dal collega ${g("collega")}, il materiale è stato individuato quale materiale destinato alle procedure di dismissione e smaltimento RAEE secondo le procedure vigenti.` });
       b.push({ t: "p", s: "Il presente verbale viene redatto al fine di documentare l'effettiva presenza dei dispositivi sottoelencati alla data del censimento. L'elenco allegato costituisce evidenza del materiale rinvenuto e censito durante le attività di riordino del CED." },
         { t: "p", s: "Il sottoscritto attesta esclusivamente la presenza dei beni sotto riportati alla data della ricognizione. Eventuali successive movimentazioni, trasferimenti, prelievi, dismissioni o mancanze riscontrate dopo la redazione del presente documento non sono riconducibili alle attività di censimento e inventariazione effettuate dal sottoscritto." },
         { t: "h", s: "Elenco materiale censito" },
-        { t: "table", head: ["N.", "Marca", "Modello", col], rows: righe.map((r, i) => [String(i + 1), str(r.marca), str(r.modello), str(r.codice)]), weights: [1, 4, 4, 6] },
-        { t: "p", s: `Totale dispositivi censiti: n. ${righe.length}`, bold: true },
+        { t: "table", head: cc.map(c => c[0]), rows: righe.map((r, i) => cc.map(c => c[1] === "n" ? String(i + 1) : c[1] === "codice" ? (str(r.codice) || "N/D") : str(r[c[1]]))), weights: cc.map(c => c[2]) },
+        { t: "p", s: `Totale dispositivi censiti: n. ${righe.length}${g("totale_dettaglio") ? ` (${g("totale_dettaglio")})` : ""}`, bold: true },
         { t: "p", s: "Il presente verbale viene conservato agli atti quale evidenza delle attività di ricognizione e censimento svolte dal sottoscritto, attestando la presenza e la consistenza del materiale rinvenuto presso il CED alla data del rilevamento. La documentazione allegata costituisce riferimento ufficiale dello stato dei beni censiti al momento della verifica." },
         { t: "sigs", left: "Data: " + (g("data") || B) });
+    } else if (t === "custodia_dispositivo") {
+      b.push({ t: "title", s: "VERBALE DI CONFIGURAZIONE E CUSTODIA DISPOSITIVO INFORMATICO" },
+        { t: "p", s: "Il Servizio CED/IT dichiara che il seguente dispositivo aziendale:" },
+        kv("Dispositivo", g("dispositivo")), kv("Numero seriale", g("seriale")), kv("Matricola", g("matricola")), kv("Utente assegnatario", nomePulito(g("utente"))), kv("Contatti", g("contatti")),
+        { t: "p", s: "è stato regolarmente configurato, aggiornato e predisposto per l’utilizzo secondo gli standard aziendali." },
+        { t: "p", s: "Si attesta inoltre che l’utente assegnatario è stato contattato e informato dell’avvenuta configurazione del dispositivo e della disponibilità del PC per il ritiro." },
+        { t: "p", s: "A causa dell’impossibilità temporanea dell’utente al ritiro, il dispositivo resterà custodito presso il CED/IT in locale chiuso e accessibile esclusivamente al personale autorizzato, fino alla consegna effettiva." },
+        { t: "p", s: "Si precisa che le attività tecniche risultano concluse e che eventuali ritardi nel ritiro del dispositivo non sono imputabili al personale tecnico del CED." });
+      if (g("note")) b.push({ t: "p", s: g("note").replace(/\s*\n\s*/g, " ") });
+      b.push(kv("Data ricezione dispositivo", g("data_ricezione")), kv("Data configurazione dispositivo", g("data_config")), kv("Data presa visione utente", g("data_visione")),
+        { t: "sigs", left: "Data: " + (g("data") || B) });
+    } else if (t === "restituzione") {
+      const righe = righeRestituzione(d), n = righe.length, dest = [g("dest1"), g("dest2"), g("dest3")], app = n <= 1 ? "dell’apparecchiatura" : "delle apparecchiature";
+      const cols = [["DISPOSITIVO", "nome", 2.7], ["ASSEGNATARIO", "assegnatario", 2.3], ["MATRICOLA", "matricola", 1.7], ["S/N", "seriale", 2.3]].filter(c => c[1] === "nome" || c[1] === "seriale" || righe.some(r => r[c[1]]));
+      (dest.some(Boolean) ? dest : DESTINATARIO_DCOD).forEach(x => b.push({ t: "p", s: x, right: true }));
+      b.push({ t: "p", s: introRestituzione(g("tipo"), n, g("sede_app")) },
+        { t: "table", head: cols.map(c => c[0]), rows: righe.map(r => cols.map(c => r[c[1]])), weights: cols.map(c => c[2]) });
+      if (n <= 1 && g("sede_app")) b.push({ t: "p", s: "Sede di appartenenza: " + g("sede_app") });
+      for (const line of String(d.motivo || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean)) b.push({ t: "p", s: line });
+      if (g("collega")) b.push({ t: "p", s: `La spedizione e il rientro ${app} sono stati concordati con la collega ${g("collega")}.` });
+      b.push({ t: "p", s: `Si procede pertanto alla restituzione ${app} per la relativa presa in carico.` },
+        { t: "p", s: `Si richiede cortesemente un riscontro dell’avvenuta ricezione e della conseguente presa in carico ${app} presso la sede DCOD.` },
+        { t: "p", s: "Cordiali saluti." }, { t: "sigs", left: "Data: " + (g("data") || B) });
     }
     return b;
   }
@@ -394,11 +493,16 @@
     return docOf(v).map(b => {
       if (b.t === "title") return `<div class="dt">${esc(b.s)}</div>`;
       if (b.t === "h") return `<div class="dh">${esc(b.s)}</div>`;
-      if (b.t === "p") return `<p${b.bold ? ' class="bd"' : ""}>${esc(b.s).replace(/\n/g, "<br>")}</p>`;
+      if (b.t === "p") return `<p${b.bold ? ' class="bd"' : ""}${b.right ? ' style="text-align:right"' : ""}>${esc(b.s).replace(/\n/g, "<br>")}</p>`;
       if (b.t === "kv") return `<div class="dk"><b>${esc(b.k)}:</b> ${esc(b.v)}</div>`;
       if (b.t === "checks") return `<div class="dm">${b.items.map(i => `<div>${i.on ? "☒" : "☐"} ${esc(i.s)}</div>`).join("")}</div>`;
       if (b.t === "list") return `<ul>${b.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>`;
-      if (b.t === "table") return `<table class="dtb"><tr>${b.head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${b.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
+      if (b.t === "table") {
+        /* colonne corte (matricola, S/N, numeri) non vanno a capo: le altre si adattano */
+        const nw = b.head.map((h, i) => Math.max(0, ...b.rows.map(r => str(r[i]).length)) <= 13);
+        const st = i => nw[i] ? ' class="nw"' : "";
+        return `<table class="dtb"><tr>${b.head.map((h, i) => `<th${st(i)}>${esc(h)}</th>`).join("")}</tr>${b.rows.map(r => `<tr>${r.map((c, i) => `<td${st(i)}>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
+      }
       if (b.t === "sigs") return `<div class="dk" style="margin-top:12px"><b>${esc(b.left)}</b></div><div class="sg">${sl.map(([k, label, req]) => {
         const img = hasImg(v, k), paper = isPaper(v, k), mine = k === "tecnico";
         /* il caricamento di un'immagine esiste SOLO nel posto del tecnico */
@@ -678,7 +782,7 @@
 
   /* ---------- modulo ---------- */
   let S = null;
-  const userKeyOf = t => ({ trasferimento: "assegnatario", presa_in_carico: "utente", assegnazione: "utente", smarrimento_furto: "utente" })[t] || "";
+  const userKeyOf = t => ({ trasferimento: "assegnatario", presa_in_carico: "utente", assegnazione: "utente", smarrimento_furto: "utente", custodia_dispositivo: "utente" })[t] || "";
   const luoghi = () => { const f = {}; [...edifici.map(e => e.nome), ...sediList].forEach(n => { n = (n || "").trim(); if (n) f[n.toLowerCase()] = f[n.toLowerCase()] || n; }); return Object.values(f).sort((a, b) => a.localeCompare(b, "it")).map(text => ({ text })); };
   const listItems = arr => () => arr.map(text => ({ text }));
 
@@ -686,9 +790,10 @@
     await loadSettings();
     H = storico((await getAll("verbali")).sort((a, b) => (b.modificato || "").localeCompare(a.modificato || "")).map(v => ({ tipo: v.tipo, dati: v.dati })));
     const d = rec ? JSON.parse(JSON.stringify(rec.dati)) : {};
-    S = { uid: rec ? rec.uid : null, tipo, photos: rec ? (rec.foto || []).map(f => ({ ...f })) : [], apparati: (d.apparati || []).map(r => ({ ...r })), dotazione: (d.dotazione || []).map(r => ({ ...r })), editA: -1 };
+    S = { uid: rec ? rec.uid : null, tipo, photos: rec ? (rec.foto || []).map(f => ({ ...f })) : [], apparati: (d.apparati || []).map(r => ({ ...r })), altri: (d.altri_apparati || []).map(r => ({ ...r })), dotazione: (d.dotazione || []).map(r => ({ ...r })), editA: -1 };
     d.data = rec ? itToIso(d.data) : isoDay(new Date());
     d.data_sped = itToIso(d.data_sped);
+    for (const k of ["data_ricezione", "data_config", "data_visione"]) d[k] = itToIso(d[k]);
     d.data_evento = itToIso(d.data_evento); d.den_data = itToIso(d.den_data);
     if (!rec) {
       if (tipo === "censimento") for (const k of SET_KEYS) if (settings[k]) d[k] = settings[k];
@@ -698,12 +803,15 @@
         if (tipo === "presa_in_carico") d.utente = prefillUser.matricola ? `${prefillUser.nome} (matricola ${prefillUser.matricola})` : prefillUser.nome;
         if (tipo === "assegnazione") { d.utente = prefillUser.nome; d.matricola = prefillUser.matricola || ""; }
         if (tipo === "smarrimento_furto") { d.utente = prefillUser.nome; d.matricola = prefillUser.matricola || ""; d.sede = prefillUser.sede || ""; }
+        if (tipo === "custodia_dispositivo") { d.utente = prefillUser.nome; d.matricola = prefillUser.matricola || ""; d.contatti = contattiDi(prefillUser); }
       }
+      if (tipo === "restituzione") DESTINATARIO_DCOD.forEach((x, i) => { d["dest" + (i + 1)] = d["dest" + (i + 1)] || x; });
       if (tipo === "smarrimento_furto") { d.evento = d.evento || EVENTI[0]; d.denuncia = d.denuncia || DENUNCE[0]; }
       if (ini) {                                   // dati già pronti (per esempio dall'intervento: persona e ticket)
         Object.assign(d, ini);
         d.data_evento = itToIso(d.data_evento); d.den_data = itToIso(d.den_data);
-        S.dotazione = (d.dotazione || []).map(r => ({ ...r })); S.apparati = (d.apparati || []).map(r => ({ ...r }));
+        S.dotazione = (d.dotazione || []).map(r => ({ ...r })); S.apparati = (d.apparati || []).map(r => ({ ...r })); S.altri = (d.altri_apparati || []).map(r => ({ ...r }));
+        for (const k of ["data_ricezione", "data_config", "data_visione"]) d[k] = itToIso(d[k]);
       }
     }
     const val = k => esc(d[k] || "");
@@ -712,9 +820,16 @@
     const motivi = opts => `<label>Motivazione</label>` + opts.map((o, i) => `<label class="chk"><input type="checkbox" data-m="${i}" ${(d.motivi || []).includes(o) ? "checked" : ""}> ${esc(o)}</label>`).join("") + L("altro", "Altro (motivo)", { hint: "Se lo scrivi, la casella «Altro» viene spuntata." });
     const SEL = (k, label, opts) => `<label for="v_${k}">${label}</label><select id="v_${k}">${opts.map(o => `<option value="${esc(o)}"${d[k] === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
     const DT = (k, label, hint) => `<label for="v_${k}">${label}</label><input id="v_${k}" type="date" value="${esc(d[k] || "")}">${hint ? `<div class="hint">${hint}</div>` : ""}`;
+    const RB = (pre, titolo, hint) => `<div class="card vbox"><h3>${titolo} <span id="${pre}N" class="meta"></span></h3><div id="${pre}List"></div>
+      <label for="${pre}Noto">Apparato già noto</label><input id="${pre}Noto" autocomplete="off" placeholder="Tocca per sceglierne uno dei verbali precedenti">
+      <label for="${pre}Nome">Dispositivo</label><input id="${pre}Nome" autocomplete="off" spellcheck="false">
+      <label for="${pre}Ass">Assegnatario</label><input id="${pre}Ass" autocomplete="off" spellcheck="false">
+      <div class="row"><div><label for="${pre}Mat">Matricola</label><input id="${pre}Mat" autocomplete="off" autocapitalize="characters" spellcheck="false"></div><div><label for="${pre}Ser">S/N</label><input id="${pre}Ser" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="characters" data-scan="serial"></div></div>
+      <button class="btn navy" type="button" id="${pre}Add">＋ Aggiungi alla tabella</button><div class="hint">${hint}</div></div>`;
     let body = "";
     if (tipo === "trasferimento") body = L("tipologia", "Tipologia *", { attrs: 'autocapitalize="sentences"' }) + `<div class="row"><div>${L("marca_modello", "Marca / Modello")}</div><div>${L("seriale", "Numero di serie", { attrs: 'autocapitalize="characters" data-scan="serial"' })}</div></div>` +
-      L("provenienza", "Provenienza (struttura)") + L("destinazione", "Destinazione (struttura)") + L("assegnatario", "Assegnatario", { hint: "Scegli un utente in lista e compilo i suoi dati." }) + L("contatti", "Contatti", { attrs: 'inputmode="tel"' }) +
+      L("provenienza", "Provenienza (struttura)") + L("destinazione", "Destinazione (struttura)") + L("assegnatario", "Assegnatario", { hint: "Di questo apparato (se c'è). Scegli un utente in lista e compilo i suoi dati." }) + L("matricola", "Matricola", { attrs: 'autocapitalize="characters"', hint: "Dell'assegnatario." }) + L("contatti", "Contatti", { attrs: 'inputmode="tel"' }) +
+      RB("vbt", "Altri apparati nello stesso verbale (facoltativo)", "Per spedire più apparati con un solo verbale: ognuno diventa una riga della tabella (nome, assegnatario, matricola, S/N).") +
       motivi(MOTIVI.trasferimento) + T("note", "Note", "", 60) + `<label for="v_data_sped">Data spedizione</label><input id="v_data_sped" type="date" value="${esc(d.data_sped || "")}"><div class="hint">Se la lasci vuota uso la data del verbale.</div>`;
     else if (tipo === "presa_in_carico") body = L("tipologia", "Tipologia dispositivo *") + L("marca_modello", "Marca e modello") + L("seriale", "Numero seriale", { attrs: 'autocapitalize="characters" data-scan="serial"' }) +
       L("utente", "Utente assegnatario *", { hint: "Scegli un utente in lista e compilo i suoi dati." }) + `<div class="row"><div>${L("inc", "N° INC", { attrs: 'autocapitalize="characters"' })}</div><div>${L("ric", "N° RIC", { attrs: 'autocapitalize="characters"' })}</div></div>` +
@@ -734,16 +849,28 @@
       L("seriale", "IMEI / Numero di serie", { attrs: 'autocapitalize="characters" data-scan="serial"', hint: "IMEI per il cellulare, matricola per il PC." }) +
       `<div class="row"><div>${L("numero", "Numero di telefono", { attrs: 'inputmode="tel"' })}</div><div>${L("operatore", "Operatore")}</div></div>` + L("sim", "SIM (ICCID)", { attrs: 'inputmode="numeric"', hint: "Solo per il cellulare: il numero lungo stampato sulla SIM." }) +
       SEL("denuncia", "Denuncia", DENUNCE) + L("den_autorita", "Presentata presso", { hint: "Esempio: Carabinieri di Firenze." }) + `<div class="row"><div>${DT("den_data", "Data della denuncia")}</div><div>${L("den_numero", "Numero della denuncia")}</div></div>`;
+    else if (tipo === "custodia_dispositivo") body = L("utente", "Utente assegnatario *", { hint: "Scegli un utente in lista e compilo i suoi dati." }) + L("matricola", "Matricola", { attrs: 'autocapitalize="characters"' }) +
+      L("contatti", "Contatti", { hint: "Telefono – email (li metto io dalla scheda)." }) + L("dispositivo", "Dispositivo *", { hint: "Esempio: Computer portatile DELL 15.5\"." }) +
+      L("seriale", "Numero seriale", { attrs: 'autocapitalize="characters" data-scan="serial"' }) + DT("data_ricezione", "Data ricezione dispositivo", "Se la lasci vuota resta una riga da scrivere a mano.") +
+      DT("data_config", "Data configurazione dispositivo") + DT("data_visione", "Data presa visione utente", "Di solito si scrive quando l'utente ritira il PC.") +
+      T("note", "Nota (facoltativa)", "Se la scrivi compare nel verbale dopo la frase sulle attività concluse.", 60);
+    else if (tipo === "restituzione") body = L("dest1", "Destinatario (riga 1)") + L("dest2", "Destinatario (riga 2)") + L("dest3", "Destinatario (riga 3)", { hint: "È già scritto per la DCOD: cambialo se serve." }) +
+      L("tipo", "Che cosa restituisci", { hint: "Esempio: tablet, PC, Samsung Chromebook." }) +
+      RB("vbr", "Dispositivi da restituire *", "Un dispositivo per riga della tabella. Assegnatario e matricola sono facoltativi: se nessuno li ha, le colonne non compaiono.") +
+      L("sede_app", "Sede di appartenenza", { hint: "Esempio: FIRENZE PORTE NUOVE - 21300." }) +
+      `<label for="v_preset">Testi pronti</label><select id="v_preset">${MOTIVI_RESTITUZIONE.map((m, i) => `<option value="${i}">${esc(m[0])}</option>`).join("")}</select><button class="btn" type="button" id="v_presetAdd">Inserisci nella motivazione</button>` +
+      T("motivo", "Motivazione", "Un capoverso per riga. Puoi scrivere tu o inserire un testo pronto.", 120) + L("collega", "Spedizione concordata con", { hint: "Facoltativo: la collega con cui hai concordato la spedizione." });
     else if (tipo === "censimento") body = L("oggetto", "Oggetto *", { hint: "Esempio: Dispositivi Microsoft Lumia 950" }) + L("descrizione", "Nel testo: «costituito da»", { hint: "Esempio: dispositivi smartphone Microsoft Lumia" }) +
       L("sede_citta", "Sede (città)") + L("indirizzo", "Indirizzo") + `<div class="row"><div>${L("cap", "CAP", { attrs: 'inputmode="numeric"' })}</div><div>${L("tecnico", "Tecnico *")}</div></div>` +
-      L("collega", "Indicazioni ricevute da", { hint: "Facoltativo: se lo lasci vuoto la frase sulla dismissione non compare." }) + L("col_codice", "Titolo colonna codice") +
+      L("collega", "Indicazioni ricevute da", { hint: "Facoltativo: se lo lasci vuoto la frase sulla dismissione non compare." }) + L("col_codice", "Titolo colonna codice") + L("totale_dettaglio", "Dettaglio del totale", { hint: "Facoltativo, esempio: 6 Samsung Chromebook – 1 Galaxy Book." }) +
       `<div class="card vbox"><h3>Apparecchi censiti <span id="v_nApp" class="meta"></span></h3><div id="v_aList"></div>
         <div class="row"><div><label for="v_aMarca">Marca</label><input id="v_aMarca" autocomplete="off" spellcheck="false"></div><div><label for="v_aModello">Modello</label><input id="v_aModello" autocomplete="off" spellcheck="false"></div></div>
+        <label for="v_aDescr">Descrizione (facoltativa)</label><input id="v_aDescr" autocomplete="off" spellcheck="false" placeholder="Esempio: Sala riunioni 1">
         <label for="v_aCodice" id="v_aCodLab">Codice</label><input id="v_aCodice" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="characters" enterkeyhint="done" data-scan="serial" data-scan-multi="1" data-scan-imei-field="v_col_codice" data-scan-imei-re="^imei$">
         <button class="btn navy" type="button" id="v_aAdd">＋ Aggiungi apparecchio</button>
         <button class="btn" type="button" id="v_aPasteBtn">Incolla un elenco…</button>
         <div id="v_aPasteBox" class="hidden"><textarea id="v_aPaste" placeholder="Una riga per apparecchio. Da Excel: marca, modello, codice. Oppure solo i codici, uno per riga." style="min-height:110px"></textarea><button class="btn navy" type="button" id="v_aPasteOk">Aggiungi le righe</button></div>
-        <div class="hint">Marca e modello restano scritti: per i prossimi basta il codice e Invio. Tocca una riga per correggerla.</div><div id="v_aWarn"></div></div>`;
+        <div class="hint">Marca e modello restano scritti: per i prossimi basta il codice e Invio. La descrizione è facoltativa: se non c'è, la colonna non compare; senza marca resta una sola colonna «Marca/Modello». Tocca una riga per correggerla.</div><div id="v_aWarn"></div></div>`;
     m_open(`<div class="card"><h3>${rec ? "Modifica verbale" : "Nuovo verbale"} · ${esc(TIPI[tipo].titolo)}</h3>
       <div class="hint">* = obbligatorio. Quello che lasci vuoto resta una riga da compilare a mano nel Word.</div>
       <label for="v_data">Data *</label><input id="v_data" type="date" value="${esc(d.data || "")}">
@@ -787,6 +914,8 @@
     ac("tipologia", histItems("tipologia", TIPOLOGIE)); ac("titolo", histItems("titolo", TITOLI_LISTA.filter(Boolean))); ac("sede_citta", histItems("sede_citta", sediList)); ac("col_codice", listItems(COLONNE));
     ac("marca_modello", histItems("marca_modello")); ac("seriale", serialItems); ac("contatti", histItems("contatti"));
     ac("provenienza", luoghiItems); ac("destinazione", luoghiItems);
+    ac("dispositivo", histItems("dispositivo")); ac("tipo", histItems("tipo", ["tablet", "PC", "notebook", "smartphone", "Samsung Chromebook"])); ac("sede_app", histItems("sede_app"));
+    ac("dest1", histItems("dest1", [DESTINATARIO_DCOD[0]])); ac("dest2", histItems("dest2", [DESTINATARIO_DCOD[1]])); ac("dest3", histItems("dest3", [DESTINATARIO_DCOD[2]]));
     ac("oggetto", histItems("oggetto")); ac("descrizione", histItems("descrizione")); ac("indirizzo", histItems("indirizzo")); ac("cap", histItems("cap"));
     ac("tecnico", histItems("tecnico", [settings.tecnico])); ac("collega", collegaItems);
     if (uk) autoComplete($("v_" + uk), userItems, "Nessun utente in lista: scrivi il nome (oppure importa gli utenti dal PC in Scambio).");
@@ -850,8 +979,13 @@
     function picked() {
       const u = curUser(); if (!u) return;
       const inp = $("v_" + uk);
-      if (t === "trasferimento" || t === "assegnazione" || t === "smarrimento_furto") { if (inp.value !== u.nome) inp.value = u.nome; }
-      if (t === "trasferimento") autoSet("contatti", u.telefono);
+      if (t === "trasferimento" || t === "assegnazione" || t === "smarrimento_furto" || t === "custodia_dispositivo") { if (inp.value !== u.nome) inp.value = u.nome; }
+      if (t === "trasferimento") { autoSet("contatti", u.telefono); autoSet("matricola", u.matricola); }
+      else if (t === "custodia_dispositivo") {
+        autoSet("matricola", u.matricola); autoSet("contatti", contattiDi(u));
+        const nb = dispositiviUtente(H, u.nome, u).find(x => groupOf(x.tipologia) === "pc");
+        if (nb) { autoSet("dispositivo", nomeApparato("", nb.marca_modello)); autoSet("seriale", nb.seriale); }
+      }
       else if (t === "presa_in_carico") { const w = u.matricola ? `${u.nome} (matricola ${u.matricola})` : u.nome; if (inp.value !== w) inp.value = w; }
       else if (t === "assegnazione") { autoSet("matricola", u.matricola); autoSet("titolo", H.titoli[u.nome.toLowerCase()] || ""); loadDotCard(u); dotHint(); }
       else if (t === "smarrimento_furto") { autoSet("matricola", u.matricola); autoSet("sede", u.sede); autoSet("titolo", H.titoli[u.nome.toLowerCase()] || ""); }
@@ -933,11 +1067,11 @@
       const colonna = () => g("col_codice") || "IMEI";
       const draw = () => {
         $("v_nApp").textContent = `(totale: ${S.apparati.length})`;
-        $("v_aList").innerHTML = S.apparati.map((r, i) => `<div class="vr" data-i="${i}"><div><b>${i + 1}.</b> ${esc([r.marca, r.modello].filter(Boolean).join(" ") || "—")}<br><small>${esc(r.codice || "(manca il codice)")}</small></div><button type="button" class="x" data-del="${i}">×</button></div>`).join("");
+        $("v_aList").innerHTML = S.apparati.map((r, i) => `<div class="vr" data-i="${i}"><div><b>${i + 1}.</b> ${esc([r.marca, r.modello].filter(Boolean).join(" ") || "—")}${r.descrizione ? " · " + esc(r.descrizione) : ""}<br><small>${esc(r.codice || "(manca il codice)")}</small></div><button type="button" class="x" data-del="${i}">×</button></div>`).join("");
         $("v_aList").querySelectorAll(".vr").forEach(row => row.onclick = e => {
           const i = +row.dataset.i;
           if (e.target.dataset.del !== undefined) { S.apparati.splice(i, 1); return draw(); }
-          const r = S.apparati.splice(i, 1)[0]; marcaAuto = ""; $("v_aMarca").value = r.marca; $("v_aModello").value = r.modello; $("v_aCodice").value = r.codice; draw(); $("v_aCodice").focus();
+          const r = S.apparati.splice(i, 1)[0]; marcaAuto = ""; $("v_aMarca").value = r.marca; $("v_aModello").value = r.modello; $("v_aDescr").value = r.descrizione || ""; $("v_aCodice").value = r.codice; draw(); $("v_aCodice").focus();
         });
         const av = controllaApparati(S.apparati, colonna());
         $("v_aWarn").innerHTML = av.length ? `<div class="msg err">${esc(av.slice(0, 4).join("\n") + (av.length > 4 ? `\n…e altri ${av.length - 4} da controllare` : ""))}</div>` : "";
@@ -953,7 +1087,9 @@
       const add = () => {
         const marca = $("v_aMarca").value.trim(), modello = $("v_aModello").value.trim(), codice = $("v_aCodice").value.trim();
         if (!(marca || modello || codice)) return;
-        S.apparati.push({ marca, modello, codice }); marcaAuto = marca; $("v_aCodice").value = ""; draw(); $("v_aCodice").focus();
+        const descrizione = $("v_aDescr").value.trim(), riga = { marca, modello, codice };
+        if (descrizione) riga.descrizione = descrizione;
+        S.apparati.push(riga); marcaAuto = marca; $("v_aCodice").value = ""; $("v_aDescr").value = ""; draw(); $("v_aCodice").focus();
       };
       S.flush = () => { if ($("v_aCodice").value.trim()) add(); };
       $("v_aAdd").onclick = add;
@@ -963,6 +1099,43 @@
       $("v_aPasteOk").onclick = () => { S.apparati.push(...parseApparati($("v_aPaste").value, $("v_aMarca").value.trim(), $("v_aModello").value.trim())); $("v_aPaste").value = ""; $("v_aPasteBox").classList.add("hidden"); draw(); };
       if (S.apparati.length) { const l = S.apparati[S.apparati.length - 1]; $("v_aMarca").value = l.marca; $("v_aModello").value = l.modello; marcaAuto = l.marca; }
       draw();
+    }
+    /* trasferimento (altri apparati) e restituzione (dispositivi): righe nome, assegnatario, matricola, S/N */
+    const wireRows = (pre, get) => {
+      const f = k => $(pre + k), esc2 = x => esc(x);
+      const draw = () => {
+        f("N").textContent = `(totale: ${get().length})`;
+        f("List").innerHTML = get().map((r, i) => `<div class="vr" data-i="${i}"><div><b>${i + 1}.</b> ${esc2(r.nome || "—")}${r.assegnatario ? " · " + esc2(r.assegnatario) : ""}<br><small>${esc2([r.matricola, r.seriale].filter(Boolean).join(" · ") || "(senza S/N)")}</small></div><button type="button" class="x" data-del="${i}">×</button></div>`).join("");
+        f("List").querySelectorAll(".vr").forEach(row => row.onclick = e => {
+          const i = +row.dataset.i;
+          if (e.target.dataset.del !== undefined) { get().splice(i, 1); return draw(); }
+          const r = get().splice(i, 1)[0]; f("Nome").value = r.nome; f("Ass").value = r.assegnatario; f("Mat").value = r.matricola; f("Ser").value = r.seriale; draw(); f("Ser").focus();
+        });
+      };
+      autoComplete(f("Nome"), histItems("dispositivo")); autoComplete(f("Ass"), userItems);
+      f("Ass").addEventListener("change", () => { const u = users.find(x => x.key === keyOf(f("Ass").value)); if (u) { f("Ass").value = u.nome; if (!f("Mat").value.trim()) f("Mat").value = u.matricola || ""; } });
+      const noti = () => H.dispositivi.slice(0, 200).map(x => ({ text: etichetta(x), hay: [x.tipologia, x.marca_modello, x.seriale, x.utente].join(" ") }));
+      autoComplete(f("Noto"), noti);
+      f("Noto").addEventListener("change", () => {
+        const x = H.dispositivi.find(y => etichetta(y) === f("Noto").value); if (!x) return;
+        f("Nome").value = nomeApparato(x.tipologia, x.marca_modello); f("Ser").value = x.seriale; f("Ass").value = x.utente; f("Noto").value = "";
+        const u = users.find(y => y.key === keyOf(x.utente)); f("Mat").value = u ? (u.matricola || "") : "";
+      });
+      const clear = () => ["Noto", "Nome", "Ass", "Mat", "Ser"].forEach(k => f(k).value = "");
+      const add = () => {
+        const r = { nome: f("Nome").value.trim(), assegnatario: f("Ass").value.trim(), matricola: f("Mat").value.trim(), seriale: f("Ser").value.trim() };
+        if (!ROW4.some(k => r[k])) return;
+        get().push(r); clear(); draw();
+      };
+      f("Add").onclick = add;
+      f("Ser").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+      S.flush = () => { if (["Nome", "Ass", "Mat", "Ser"].some(k => f(k).value.trim())) add(); };
+      draw();
+    };
+    if (t === "trasferimento") wireRows("vbt", () => S.altri);
+    if (t === "restituzione") {
+      wireRows("vbr", () => S.apparati);
+      $("v_presetAdd").onclick = () => { const ta = $("v_motivo"), x = testoMotivoRestituzione(+$("v_preset").value, S.apparati.length > 1); ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n" : "") + x; };
     }
     /* assegnazione: dotazione */
     if (t === "assegnazione") {
@@ -998,7 +1171,7 @@
     $("v_save").onclick = save;
     if (!S.uid && uk && curUser()) {
       const u0 = curUser();
-      for (const [k, v] of [["contatti", u0.telefono], ["matricola", u0.matricola]]) { const e = $("v_" + k); if (e && v && e.value.trim() === v) autoVals[k] = v; }      // messi da me: cambiando persona cambiano
+      for (const [k, v] of [["contatti", t === "custodia_dispositivo" ? contattiDi(u0) : u0.telefono], ["matricola", u0.matricola]]) { const e = $("v_" + k); if (e && v && e.value.trim() === v) autoVals[k] = v; }      // messi da me: cambiando persona cambiano
       picked();
     }      // «Nuovo verbale» dalla scheda di un utente: parto già compilato
   }
@@ -1009,12 +1182,15 @@
     const motivi = () => [...$("modal").querySelectorAll("input[data-m]")].filter(c => c.checked).map(c => MOTIVI[t][+c.dataset.m]);
     const d = { data: isoToIt(g("data")) };
     if (t !== "presa_in_carico") d.ticket = g("ticket");
-    if (t === "trasferimento") Object.assign(d, { tipologia: g("tipologia"), marca_modello: g("marca_modello"), seriale: g("seriale"), provenienza: g("provenienza"), destinazione: g("destinazione"), assegnatario: g("assegnatario"), contatti: g("contatti"), altro: g("altro"), note: g("note"), data_sped: isoToIt(g("data_sped")), motivi: motivi() });
+    if (t === "trasferimento") Object.assign(d, { tipologia: g("tipologia"), marca_modello: g("marca_modello"), seriale: g("seriale"), provenienza: g("provenienza"), destinazione: g("destinazione"), assegnatario: g("assegnatario"), contatti: g("contatti"), altro: g("altro"), note: g("note"), data_sped: isoToIt(g("data_sped")), motivi: motivi(), matricola: g("matricola"), altri_apparati: S.altri.map(r => ({ ...r })) });
     if (t === "presa_in_carico") Object.assign(d, { tipologia: g("tipologia"), marca_modello: g("marca_modello"), seriale: g("seriale"), utente: g("utente"), inc: g("inc"), ric: g("ric"), altro: g("altro"), materiale: lines("materiale"), motivi: motivi() });
     if (t === "assegnazione") Object.assign(d, { titolo: g("titolo"), utente: g("utente"), matricola: g("matricola"), dotazione: S.dotazione.map(r => ({ ...r })), accessori: lines("accessori") });
     if (t === "smarrimento_furto") Object.assign(d, { titolo: g("titolo"), utente: g("utente"), matricola: g("matricola"), sede: g("sede"), evento: g("evento"), data_evento: isoToIt(g("data_evento")), luogo: g("luogo"), circostanze: g("circostanze"),
       tipologia: g("tipologia"), marca_modello: g("marca_modello"), seriale: g("seriale"), numero: g("numero"), sim: g("sim"), operatore: g("operatore"), denuncia: g("denuncia"), den_autorita: g("den_autorita"), den_data: isoToIt(g("den_data")), den_numero: g("den_numero") });
-    if (t === "censimento") Object.assign(d, { oggetto: g("oggetto"), descrizione: g("descrizione"), sede_citta: g("sede_citta"), indirizzo: g("indirizzo"), cap: g("cap"), tecnico: g("tecnico"), collega: g("collega"), col_codice: g("col_codice") || "IMEI", apparati: S.apparati.map(r => ({ ...r })) });
+    if (t === "censimento") Object.assign(d, { oggetto: g("oggetto"), descrizione: g("descrizione"), sede_citta: g("sede_citta"), indirizzo: g("indirizzo"), cap: g("cap"), tecnico: g("tecnico"), collega: g("collega"), col_codice: g("col_codice") || "IMEI", totale_dettaglio: g("totale_dettaglio"), apparati: S.apparati.map(r => ({ ...r })) });
+    if (t === "custodia_dispositivo") Object.assign(d, { utente: g("utente"), matricola: g("matricola"), contatti: g("contatti"), dispositivo: g("dispositivo"), seriale: g("seriale"), note: g("note"),
+      data_ricezione: isoToIt(g("data_ricezione")), data_config: isoToIt(g("data_config")), data_visione: isoToIt(g("data_visione")) });
+    if (t === "restituzione") Object.assign(d, { dest1: g("dest1"), dest2: g("dest2"), dest3: g("dest3"), tipo: g("tipo"), sede_app: g("sede_app"), motivo: g("motivo"), collega: g("collega"), apparati: S.apparati.map(r => ({ ...r })) });
     return d;
   }
   function validate(d) {
@@ -1028,6 +1204,11 @@
       if (!d.tipologia) return "Scrivi il tipo di dispositivo (esempio: Smartphone o Notebook).";
       if (d.denuncia === DENUNCE[0] && !S.photos.length) return "Hai scelto «Allegata al verbale» ma non c'è nessuna copia della denuncia.\nAggiungi la foto o la scansione, oppure scegli «Da consegnare appena disponibile».";
     }
+    if (t === "custodia_dispositivo") {
+      if (!d.utente) return "Scrivi l'utente assegnatario.";
+      if (!d.dispositivo) return "Scrivi il dispositivo (esempio: Computer portatile DELL 15.5\").";
+    }
+    if (t === "restituzione" && !d.apparati.length) return "Aggiungi almeno un dispositivo da restituire.";
     if (t === "censimento") {
       if (!d.oggetto) return "Scrivi l'oggetto del verbale (esempio: Dispositivi Microsoft Lumia 950).";
       if (!d.tecnico) return "Scrivi il nome del tecnico che redige il verbale.";
@@ -1220,7 +1401,7 @@
     const ini = t => t === "trasferimento" ? { assegnatario: nome, contatti: u.telefono || "", ticket: tk }
       : t === "presa_in_carico" ? { utente: mat ? `${nome} (matricola ${mat})` : nome, inc: tk, seriale: u.seriale_pc || "" }
       : t === "assegnazione" ? { utente: nome, matricola: mat, ticket: tk }
-      : t === "smarrimento_furto" ? { utente: nome, matricola: mat, ticket: tk } : { ticket: tk };
+      : (t === "smarrimento_furto" || t === "custodia_dispositivo") ? { utente: nome, matricola: mat, ticket: tk } : { ticket: tk };
     const m = $("modal");
     m.innerHTML = `<div class="card"><h3>Nuovo verbale dall'intervento</h3><div class="meta">${esc(nome)}${tk ? " · " + esc(tk) : ""}</div>${ORDINE.map(k => `<button class="btn navy" type="button" data-t="${k}">${esc(TIPI[k].titolo)}</button>`).join("")}<button class="btn" type="button" id="vcClose">Chiudi</button></div>`;
     m.classList.remove("hidden");

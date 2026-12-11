@@ -208,7 +208,7 @@
     for (const b of o.blocks || []) {
       if (b.t === "title") { const ls = wrap(b.s, W, true, 13, 4); need(ls.length * 17 + 14); ls.forEach(l => { text(M + (W - tw(l, true, 13)) / 2, y + 13, l, true, 13, NAVY); y += 17; }); y += 8; }
       else if (b.t === "h") { need(36); y += 8; text(M, y + 10, b.s, true, 10, NAVY); y += 15; }
-      else if (b.t === "p") { const ls = wrap(b.s, W, !!b.bold, 10, 80); ls.forEach(l => { need(14); text(M, y + 10, l, !!b.bold, 10, INK); y += 13.5; }); y += 5; }
+      else if (b.t === "p") { const ls = wrap(b.s, W, !!b.bold, 10, 80); ls.forEach(l => { need(14); text(b.right ? M + W - tw(l, !!b.bold, 10) : M, y + 10, l, !!b.bold, 10, INK); y += 13.5; }); y += 5; }
       else if (b.t === "kv") { const kk = toWin(b.k + ": "), kw = tw(kk, true, 10), ls = wrap(b.v, W - kw, false, 10, 10); need(14); text(M, y + 10, kk, true, 10, INK); ls.forEach((l, i) => { if (i) need(14); text(M + kw, y + 10, l, false, 10, INK); y += 13.5; }); }
       else if (b.t === "checks") { for (const it of b.items) { const ls = wrap((it.on ? "[X]  " : "[   ]  ") + it.s, W - 10, it.on, 10, 3); ls.forEach(l => { need(14); text(M + 6, y + 10, l, it.on, 10, INK); y += 13.5; }); } y += 3; }
       else if (b.t === "list") { for (const it of b.items) { const ls = wrap(it, W - 22, false, 10, 5); ls.forEach((l, i) => { need(14); if (!i) text(M + 8, y + 10, "-", false, 10, INK); text(M + 20, y + 10, l, false, 10, INK); y += 13.5; }); } y += 3; }

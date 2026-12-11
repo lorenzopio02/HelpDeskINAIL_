@@ -22,7 +22,7 @@ jobs:
           pip install -r requirements.txt pyinstaller
           if ($LASTEXITCODE -ne 0) {
             Write-Host "Librerie della fotocamera non installate: creo il .exe senza"
-            pip install openpyxl reportlab pillow python-docx pyinstaller
+            pip install openpyxl reportlab pillow python-docx cryptography pyinstaller
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
 
@@ -30,9 +30,24 @@ jobs:
         run: >
           pyinstaller --noconfirm --onefile --windowed
           --name HelpDeskINAIL --icon icon.ico
-          --add-data "logo.png;." --add-data "logo_header.png;." --add-data "icon.ico;."
+          --add-data "logo.png;." --add-data "logo_header.png;." --add-data "icon.ico;." --add-data "LEGGIMI.txt;."
           --collect-data docx --hidden-import verbali --hidden-import verbali_modelli
-          --hidden-import codici
+          --hidden-import codici --hidden-import servicenow
+          --hidden-import controlli --hidden-import sicurezza --hidden-import rapidi
+          --hidden-import registri --hidden-import registri_ui --hidden-import verbali_extra
+          --hidden-import contatore --hidden-import presenze --hidden-import presenze_modello
+          --hidden-import ricerca --hidden-import ricerca_ui
+          --hidden-import oggi --hidden-import oggi_ui
+          --hidden-import avvisi --hidden-import avvisi_ui --hidden-import snmp_toner
+          --hidden-import gruppo --hidden-import sostituto --hidden-import sostituto_ui
+          --hidden-import stampanti_nuove
+          --hidden-import cartellini --hidden-import cartellini_ui
+          --hidden-import assenze --hidden-import assenze_modello --hidden-import assenze_ui --hidden-import ferie
+          --hidden-import auguri --hidden-import auguri_ui --hidden-import auguri_logo
+          --hidden-import backup_auto --hidden-import backup_ui
+          --hidden-import scambio_auto --hidden-import scambio_ui
+          --hidden-import reportlab.graphics.barcode.qr --hidden-import reportlab.graphics.barcode.qrencoder
+          --collect-submodules reportlab.graphics.barcode --hidden-import reportlab.rl_settings
           helpdesk.py
 
       - name: Salva il .exe

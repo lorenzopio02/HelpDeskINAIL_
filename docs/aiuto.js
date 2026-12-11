@@ -10,6 +10,7 @@
       "Aggiungi le foto con «📷 Scatta o scegli foto» e fai firmare con il dito («✍ Firma col dito»).",
       "Tocca «Salva verbale». Se hai già fatto lo stesso verbale lo stesso giorno, l'app te lo chiede prima di crearne un altro.",
       "«📤 Condividi» lo manda per mail, AirDrop o WhatsApp. Se la persona firma su carta, usa «📷 Scatta il foglio»: l'app raddrizza il foglio, lo rende in bianco e nero e lo salva in PDF collegato al verbale.",
+      "Trasferimento: se spedisci più apparati insieme, aggiungili uno per uno in «Altri apparati»: diventano le righe della tabella. Restituzione alla DCOD: scegli i dispositivi, un testo pronto per la motivazione e la lettera è fatta. Configurazione e custodia: l'utente firma quando ritira il PC.",
       "I modelli Word nuovi si creano solo dal PC: dal telefono non si può." ] },
     { id: "giro", icona: "🖨", titolo: "Giro delle stampanti", video: "video/giro.mp4", passi: [
       "Altro › Giro delle stampanti. Scegli edificio e piano.",
@@ -84,6 +85,13 @@
       "Trasferte: scrivi anche l'importo speso; «PDF del mese» e «Calendario» (.ics) si fanno dalla lista.",
       "Banco di lavoro: PC e cellulari dall'arrivo alla consegna. Quando metti «Consegnato» l'app propone il verbale.",
       "Checklist nuovo arrivo e cessazione; magazzino piccoli materiali (ogni consegna scala la scorta); rubrica per sede; linee e SIM; sale riunioni; apparati di rete e proiettori (con numero di serie); prese di rete e porte dello switch." ] },
+    { id: "avvisi", icona: "🔔", titolo: "Da fare oggi, avvisi e promemoria", passi: [
+      "Altro › Da fare oggi: la lista di quello che oggi ha bisogno di te. Tocca una riga per aprire la scheda giusta. Niente cambia da solo.",
+      "Nuovi gruppi: «Promemoria», «Toner arrivati e non montati» (tocchi la riga e si apre la scheda del toner), «Interventi fermi da troppo tempo» e «Toner senza cambi registrati».",
+      "In fondo alla pagina c'è «🔔 Quando avvisarmi»: scrivi dopo quanti giorni vuoi essere avvisato (e con quale percentuale di toner). Con 0 quell'avviso si spegne. «Salva» vale subito; se scrivi un numero non valido te lo dice e non salva niente.",
+      "Promemoria: tocca «⏰ Promemoria» (o Altro › Liste › Promemoria) e scrivi cosa, il giorno e, se vuoi, l'ora. Quando arriva il momento compare in cima all'app un riquadro giallo con «Fatto», «Tra 15 minuti» e «Chiudi».",
+      "«Chiudi» nasconde il riquadro solo finché l'app resta aperta e non cambia il promemoria; «Fatto» lo chiude per sempre. I promemoria viaggiano col PC con lo scambio.",
+      "Limite: sul telefono l'avviso compare solo con l'app aperta. A app chiusa l'iPhone non può avvisare (e le notifiche push non ci sono). Il livello vero del toner lo legge solo il PC; sul telefono resta la stima fatta dai cambi." ] },
     { id: "piu", icona: "👥", titolo: "Un intervento per più persone", passi: [
       "Nuovo intervento › sotto «Utente» c'è «Altre persone»: scrivi un nome (compaiono i suggerimenti) e tocca «Aggiungi». Fino a 40 persone; la ✕ sul nome lo toglie.",
       "La persona in «Utente» resta quella principale. Nel registro l'intervento compare come «Nome +2»; nel dettaglio trovi «Altre persone».",

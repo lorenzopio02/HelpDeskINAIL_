@@ -109,6 +109,11 @@ except ImportError:
     oggi_ui = None
 
 try:
+    import avvisi_ui              # avvisi mentre il programma è aperto + livelli dei toner letti dalle stampanti
+except ImportError:
+    avvisi_ui = None
+
+try:
     import cartellini_ui          # cartellini delle stampanti con QR (da mettere sulla scrivania accanto ai toner)
 except ImportError:
     cartellini_ui = None
@@ -716,7 +721,10 @@ SETTINGS_DEFAULT = {"tecnico": "", "sede_citta": "Firenze", "indirizzo": "Via De
                     "scambio_attivo": "", "scambio_cartella": "", "scambio_export": "", "scambio_auto_import": "",
                     "scambio_foto": "", "scambio_intervallo": "", "scambio_ultimo": "", "scambio_impronta": "",
                     "scambio_import": "", "scambio_note": "", "scambio_avviso": "", "scambio_chiedi": "",
-                    "firma_ts": "", "firma_tolta": "", "assenze_cartella": "", "assenze_base": "", "auguri_base": ""}
+                    "firma_ts": "", "firma_tolta": "", "assenze_cartella": "", "assenze_base": "", "auguri_base": "",
+                    "avvisi_attivi": "", "avvisi_windows": "", "avvisi_soglia_toner": "", "avvisi_giorni_arrivati": "",
+                    "avvisi_giorni_fermi": "", "avvisi_giorni_cambio": "", "avvisi_visti": "",
+                    "snmp_auto": "", "snmp_community": "", "snmp_ore": "", "snmp_ultima": ""}
 
 
 def settings_path():
@@ -1277,7 +1285,9 @@ def _riassunto_verbale_base(tipo, d):
     sn = ("S/N " + g("seriale")) if g("seriale") else ""
     if tipo == "trasferimento":
         rotta = " → ".join(x for x in (g("provenienza"), g("destinazione")) if x)
-        return g("assegnatario") or g("tipologia"), join(g("tipologia"), g("marca_modello"), sn, rotta)
+        altri = len([r for r in d.get("altri_apparati") or [] if isinstance(r, dict) and any(r.values())])
+        piu = ("+ altri %d apparati" % altri) if altri else ""
+        return g("assegnatario") or g("tipologia"), join(g("tipologia"), g("marca_modello"), sn, piu, rotta)
     if tipo == "presa_in_carico":
         ticket = join(("INC " + g("inc")) if g("inc") else "", ("RIC " + g("ric")) if g("ric") else "")
         return g("utente"), join(g("tipologia"), g("marca_modello"), sn, ticket)
@@ -1289,6 +1299,14 @@ def _riassunto_verbale_base(tipo, d):
         return g("oggetto"), "%d apparecchi" % n + ((" · " + g("tecnico")) if g("tecnico") else "")
     if tipo == "smarrimento_furto":
         return g("utente"), join(g("evento"), g("tipologia"), g("marca_modello"), sn)
+    if tipo == "custodia_dispositivo":
+        return g("utente"), join(g("dispositivo"), sn)
+    if tipo == "restituzione":
+        righe = [r for r in d.get("apparati") or [] if isinstance(r, dict)]
+        n = len(righe)
+        primo = (righe[0].get("nome") or "").strip() if righe else ""
+        return (VB.oggetto_automatico(tipo, d) if VB is not None else g("tipo")), \
+            join("%d dispositivi" % n if n != 1 else (primo or "1 dispositivo"), g("sede_app"))
     return "", ""
 
 
@@ -1619,6 +1637,21 @@ CREATE TABLE IF NOT EXISTS bolle (
     modificato           TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_bolle_stato ON bolle(stato);
+
+CREATE TABLE IF NOT EXISTS livelli (
+    stampante_id INTEGER NOT NULL REFERENCES stampanti(id) ON DELETE CASCADE,
+    colore       TEXT NOT NULL,
+    pct          INTEGER,
+    letto_il     TEXT NOT NULL DEFAULT '',
+    descrizione  TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (stampante_id, colore)
+);
+CREATE TABLE IF NOT EXISTS livelli_esiti (
+    stampante_id INTEGER PRIMARY KEY REFERENCES stampanti(id) ON DELETE CASCADE,
+    quando       TEXT NOT NULL DEFAULT '',
+    ok           INTEGER NOT NULL DEFAULT 0,
+    errore       TEXT NOT NULL DEFAULT ''
+);
 
 CREATE TABLE IF NOT EXISTS stanze (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2629,6 +2662,32 @@ class Database:
         rows = [(r["stampante_id"], r["colore"], r["data_ora"]) for r in self.conn.execute(
             "SELECT stampante_id, colore, data_ora FROM toner")]
         return compute_toner_estimates(printers, rows)
+
+    # --- livelli dei toner letti dalla stampante (SNMP, snmp_toner.py): restano solo su questo PC ---
+    def set_livelli(self, sid, livelli, quando, ok=True, errore=""):
+        """Salva l'esito dell'ultima lettura di una stampante. Se la lettura è riuscita sostituisce i livelli di prima;
+        se è fallita lascia quelli vecchi (con la loro data) e ricorda solo l'errore."""
+        with self.conn:
+            if ok:
+                self.conn.execute("DELETE FROM livelli WHERE stampante_id = ?", (sid,))
+                for x in livelli or []:
+                    pct = x.get("pct")
+                    self.conn.execute("INSERT OR REPLACE INTO livelli(stampante_id, colore, pct, letto_il, descrizione) VALUES (?,?,?,?,?)",
+                                      (sid, x["colore"], None if pct is None else int(pct), quando, (x.get("descrizione") or "")[:60]))
+            self.conn.execute("INSERT OR REPLACE INTO livelli_esiti(stampante_id, quando, ok, errore) VALUES (?,?,?,?)",
+                              (sid, quando, 1 if ok else 0, (errore or "")[:200]))
+
+    def livelli_all(self):
+        """{id stampante: {colore: {"pct", "letto_il", "descrizione"}}}"""
+        out = {}
+        for r in self.conn.execute("SELECT stampante_id, colore, pct, letto_il, descrizione FROM livelli"):
+            out.setdefault(r["stampante_id"], {})[r["colore"]] = {"pct": r["pct"], "letto_il": r["letto_il"], "descrizione": r["descrizione"]}
+        return out
+
+    def livelli_esiti(self):
+        """{id stampante: {"quando", "ok", "errore"}}"""
+        return {r["stampante_id"]: {"quando": r["quando"], "ok": bool(r["ok"]), "errore": r["errore"]}
+                for r in self.conn.execute("SELECT stampante_id, quando, ok, errore FROM livelli_esiti")}
 
     def all_printers(self):
         rows = self.conn.execute(
@@ -4136,9 +4195,19 @@ def clean_verbale_dati(dati):
             continue
         if k in ("motivi", "materiale", "accessori"):
             out[k] = [_clean(x) for x in (v if isinstance(v, list) else []) if _clean(x)]
-        elif k == "apparati":
-            out[k] = [{c: _clean(r.get(c)) for c in ("marca", "modello", "codice")}
-                      for r in (v if isinstance(v, list) else []) if isinstance(r, dict)]
+        elif k in ("apparati", "altri_apparati"):
+            rows = []
+            for r in (v if isinstance(v, list) else []):
+                if not isinstance(r, dict):
+                    continue
+                if any(c in r for c in ("nome", "seriale", "assegnatario")):    # restituzione, trasferimento
+                    rows.append({c: _clean(r.get(c)) for c in ("nome", "assegnatario", "matricola", "seriale")})
+                else:                                                            # censimento
+                    row = {c: _clean(r.get(c)) for c in ("marca", "modello", "codice")}
+                    if _clean(r.get("descrizione")):
+                        row["descrizione"] = _clean(r.get("descrizione"))
+                    rows.append(row)
+            out[k] = rows
         elif k == "dotazione":
             out[k] = [{c: _clean(r.get(c)) for c in ("tipo", "modello", "codice", "iccid", "numero")}
                       for r in (v if isinstance(v, list) else []) if isinstance(r, dict)]
@@ -9568,8 +9637,12 @@ class VerbaleDialog(ModalDialog):
         self.v, self.t, self.checks = {}, {}, {}
         self.photos = [p for p in self.ini.get("foto", []) if os.path.isfile(p)]
         self.den_pdf = self.ini.get("den_pdf") if os.path.isfile(self.ini.get("den_pdf") or "") else ""
-        self.apparati = [dict(r) for r in self.ini.get("apparati", [])]
+        self.apparati = [dict(r) for r in self.ini.get("apparati", [])] if tipo == "censimento" else []
         self.dotazione = [dict(r) for r in self.ini.get("dotazione", [])]
+        self._righe = {}               # elenchi con riga di inserimento (altri apparati, dispositivi da restituire)
+        self.altri_apparati = [dict(r) for r in self.ini.get("altri_apparati", []) if isinstance(r, dict)]
+        self.app_rest = ([dict(r) for r in self.ini.get("apparati", []) if isinstance(r, dict)]
+                         if tipo == "restituzione" else [])
         self.user_key = None
         self.hist = app.verbali_storico()      # quello che hai gia' scritto nei verbali precedenti
         self.dev_map = {}
@@ -9618,11 +9691,17 @@ class VerbaleDialog(ModalDialog):
         if self.user_key and self.v[self.user_key].get().strip():
             self._init_user()                  # aperto con la persona gia' scelta: compilo i suoi dati
 
+    @staticmethod
+    def _contatti_di(u):
+        """«telefono – email» della persona (per la configurazione e custodia)."""
+        return " – ".join(x for x in ((u.get("telefono") or "").strip(), (u.get("email") or "").strip()) if x)
+
     def _init_user(self):
         u = self._current_user()
         if not u:
             return
-        for key, val in (("contatti", u["telefono"]), ("matricola", u["matricola"])):
+        for key, val in (("contatti", self._contatti_di(u) if self.tipo == "custodia_dispositivo"
+                          else u["telefono"]), ("matricola", u["matricola"])):
             if key in self.v and val and self.v[key].get().strip() == val:
                 self._auto_vals[key] = val      # messo da me: cambiando persona cambia anche lui
         self._user_picked()
@@ -9771,11 +9850,20 @@ class VerbaleDialog(ModalDialog):
                 self._owner_devs = []
                 self._owner_lists(None)           # nome tolto: tornano gli elenchi di tutti
             return
-        if self.tipo in ("trasferimento", "assegnazione", "smarrimento_furto") \
+        if self.tipo in ("trasferimento", "assegnazione", "smarrimento_furto", "custodia_dispositivo") \
                 and self.v[self.user_key].get() != u["nome"]:
             self.v[self.user_key].set(u["nome"])      # nome scritto come in lista
         if self.tipo == "trasferimento":
             self._auto_set("contatti", u["telefono"])
+            self._auto_set("matricola", u["matricola"])
+        elif self.tipo == "custodia_dispositivo":
+            self._auto_set("matricola", u["matricola"])
+            self._auto_set("contatti", self._contatti_di(u))
+            nb = next((x for x in VB.dispositivi_utente(self.hist, u["nome"], u)
+                       if self._group(x["tipologia"]) == "pc"), None)
+            if nb:
+                self._auto_set("dispositivo", VB.nome_apparato("", nb["marca_modello"]))
+                self._auto_set("seriale", nb["seriale"])
         elif self.tipo == "presa_in_carico":
             wanted = "%s (matricola %s)" % (u["nome"], u["matricola"]) if u["matricola"] else u["nome"]
             if self.v["utente"].get() != wanted:
@@ -10005,8 +10093,12 @@ class VerbaleDialog(ModalDialog):
         luoghi = self.app.verbale_luoghi()
         self._hcombo("Provenienza (struttura)", "provenienza", "provenienza", 64, base=luoghi)
         self._hcombo("Destinazione (struttura)", "destinazione", "destinazione", 64, base=luoghi)
-        self._user_combo("Assegnatario", "assegnatario")
+        self._user_combo("Assegnatario", "assegnatario", hint="di questo apparato (se c'è); scegli in lista e compilo i dati")
+        self._entry("Matricola", "matricola", 20, hint="dell'assegnatario")
         self._hcombo("Contatti", "contatti", "contatti", 36)
+        self._righe_box("Altri apparati nello stesso verbale (facoltativo)", "altri_apparati",
+                        hint="Per spedire più apparati con un solo verbale: ognuno diventa una riga della tabella "
+                             "(nome, assegnatario, matricola, seriale).")
         self._motivi(VB.MOTIVI_TRASFERIMENTO)
         self._text("Note", "note", 3)
         self._entry("Data spedizione", "data_sped", 14, hint="se la lasci vuota uso la data del verbale")
@@ -10066,6 +10158,196 @@ class VerbaleDialog(ModalDialog):
         self._entry("Data della denuncia", "den_data", 14, hint="gg/mm/aaaa")
         self._entry("Numero della denuncia", "den_numero", 24)
 
+    def _form_custodia_dispositivo(self):
+        """Il PC è pronto ma l'utente non può ritirarlo: resta custodito nel CED/IT."""
+        self._user_combo("Utente assegnatario *", "utente")
+        self._entry("Matricola", "matricola", 20)
+        self._entry("Contatti", "contatti", 50, hint="telefono – email (li metto io dalla scheda)")
+        self._hcombo("Dispositivo *", "dispositivo", "dispositivo", 52,
+                     hint="esempio: Computer portatile DELL 15.5\"")
+        var_s = self.v["seriale"] = tk.StringVar(value=self.ini.get("seriale", ""))
+
+        def build_s(fr):
+            e = ttk.Entry(fr, textvariable=var_s, width=36)
+            e.pack(side="left")
+            scan_button(fr, var_s, "serial", entry=e).pack(side="left", padx=(6, 0))
+        self._line("Numero seriale", build_s)
+        self._entry("Data ricezione dispositivo", "data_ricezione", 14,
+                    hint="gg/mm/aaaa (vuota = riga da scrivere a mano)")
+        self._entry("Data configurazione dispositivo", "data_config", 14, hint="gg/mm/aaaa")
+        self._entry("Data presa visione utente", "data_visione", 14,
+                    hint="di solito si scrive quando l'utente ritira il PC")
+        self._text("Nota (facoltativa)", "note", 3,
+                   hint="Se la scrivi compare nel verbale dopo la frase sulle attività concluse.")
+
+    def _form_restituzione(self):
+        """Lettera alla DCOD per restituire uno o più dispositivi."""
+        d1, d2, d3 = VB.DESTINATARIO_DCOD
+        self._hcombo("Destinatario (riga 1)", "dest1", "dest1", 56, base=[d1], default=d1,
+                     hint="è già scritto per la DCOD: cambialo se serve")
+        self._hcombo("Destinatario (riga 2)", "dest2", "dest2", 56, base=[d2], default=d2)
+        self._hcombo("Destinatario (riga 3)", "dest3", "dest3", 56, base=[d3], default=d3)
+        self._hcombo("Che cosa restituisci", "tipo", "tipo", 34,
+                     base=["tablet", "PC", "notebook", "smartphone", "Samsung Chromebook"],
+                     hint="esempio: tablet, PC, Samsung Chromebook")
+        self._righe_box("Dispositivi da restituire *", "app_rest",
+                        hint="Un dispositivo per riga della tabella. L'assegnatario e la matricola sono "
+                             "facoltativi: se nessuno li ha, le colonne non compaiono.")
+        self._hcombo("Sede di appartenenza", "sede_app", "sede_app", 50,
+                     hint="esempio: FIRENZE PORTE NUOVE - 21300")
+
+        def build_presets(fr):
+            self.var_preset = tk.StringVar()
+            nomi = [m[0] for m in VB.MOTIVI_RESTITUZIONE]
+            ttk.Combobox(fr, textvariable=self.var_preset, values=nomi, width=48, state="readonly").pack(
+                side="left")
+            ttk.Button(fr, text="Inserisci nella motivazione", command=self._inserisci_motivo).pack(
+                side="left", padx=(8, 0))
+        self._line("Testi pronti", build_presets)
+        self._text("Motivazione", "motivo", 6,
+                   hint="Un capoverso per riga. Puoi scrivere tu o inserire un testo pronto sopra.")
+        self._hcombo("Spedizione concordata con", "collega", "collega", 40, base=self.app.users_cache,
+                     hint="facoltativo: la collega con cui hai concordato la spedizione")
+
+    def _inserisci_motivo(self):
+        nome = self.var_preset.get()
+        for i, m in enumerate(VB.MOTIVI_RESTITUZIONE):
+            if m[0] == nome:
+                t = self.t["motivo"]
+                testo = VB.testo_motivo_restituzione(i, len(self.app_rest) > 1)
+                t.insert("end", ("\n" if t.get("1.0", "end").strip() else "") + testo)
+                return
+
+    # ----- elenco con riga di inserimento (nome, assegnatario, matricola, seriale) -----
+    def _righe_box(self, titolo, attr, hint=""):
+        box = ttk.LabelFrame(self.body, text=titolo, padding=10)
+        box.grid(row=self.row, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        self.row += 1
+        box.columnconfigure(0, weight=1)
+        tv = self._tree(box, (("n", "N.", 40), ("nome", "Dispositivo", 200), ("assegnatario", "Assegnatario", 170),
+                              ("matricola", "Matricola", 90), ("seriale", "S/N", 250)), 5)
+        tv.grid(row=0, column=0, sticky="ew")
+        vars_ = {k: tk.StringVar() for k in ("nome", "assegnatario", "matricola", "seriale")}
+        rb = {"tv": tv, "vars": vars_, "attr": attr}
+        self._righe[attr] = rb
+        tv.bind("<Double-1>", lambda e, a=attr: self._rb_edit(a))
+        tv.bind("<Delete>", lambda e, a=attr: self._rb_del(a))
+        noti = {}
+        for dv in self.hist["dispositivi"][:200]:
+            noti.setdefault(VB.etichetta_dispositivo(dv), dv)
+        rb["noti"] = noti
+        r0 = ttk.Frame(box)
+        r0.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        ttk.Label(r0, text="Apparato già noto").pack(side="left", padx=(0, 4))
+        var_noto = tk.StringVar()
+        cbn = ttk.Combobox(r0, textvariable=var_noto, values=list(noti), width=60, state="readonly")
+        cbn.pack(side="left")
+        cbn.bind("<<ComboboxSelected>>", lambda e, a=attr, v=var_noto: self._rb_noto(a, v))
+        r1 = ttk.Frame(box)
+        r1.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+        ttk.Label(r1, text="Dispositivo").pack(side="left", padx=(0, 4))
+        nomi = self._hist("dispositivo")
+        e = ttk.Combobox(r1, textvariable=vars_["nome"], values=nomi, width=24)
+        bind_autocomplete(e, vars_["nome"], lambda v=nomi: v)
+        e.pack(side="left", padx=(0, 10))
+        e.bind("<Return>", lambda ev, a=attr: self._rb_add(a), add="+")
+        ttk.Label(r1, text="Assegnatario").pack(side="left", padx=(0, 4))
+        users = list(self.app.users_cache)
+        ea = ttk.Combobox(r1, textvariable=vars_["assegnatario"], values=users, width=22)
+        bind_autocomplete(ea, vars_["assegnatario"], lambda v=users: v)
+        ea.pack(side="left", padx=(0, 10))
+        ea.bind("<<ComboboxSelected>>", lambda ev, a=attr: self._rb_utente(a), add="+")
+        ea.bind("<FocusOut>", lambda ev, a=attr: self._rb_utente(a), add="+")
+        r2 = ttk.Frame(box)
+        r2.grid(row=3, column=0, sticky="ew", pady=(8, 0))
+        ttk.Label(r2, text="Matricola").pack(side="left", padx=(0, 4))
+        em = ttk.Entry(r2, textvariable=vars_["matricola"], width=12)
+        em.pack(side="left", padx=(0, 10))
+        em.bind("<Return>", lambda ev, a=attr: self._rb_add(a), add="+")
+        ttk.Label(r2, text="S/N").pack(side="left", padx=(0, 4))
+        es = ttk.Entry(r2, textvariable=vars_["seriale"], width=30)
+        es.pack(side="left", padx=(0, 4))
+        es.bind("<Return>", lambda ev, a=attr: self._rb_add(a), add="+")
+        scan_button(r2, vars_["seriale"], "serial", entry=es, on_code=lambda t, a=attr: self._rb_add(a)).pack(
+            side="left", padx=(0, 10))
+        ttk.Button(r2, text="Aggiungi", style="Primary.TButton", command=lambda a=attr: self._rb_add(a)).pack(
+            side="left")
+        r3 = ttk.Frame(box)
+        r3.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        ttk.Button(r3, text="Rimuovi selezionati", command=lambda a=attr: self._rb_del(a)).pack(side="left")
+        rb["lbl"] = ttk.Label(r3, style="Hint.TLabel")
+        rb["lbl"].pack(side="right")
+        if hint:
+            ttk.Label(box, style="Hint.TLabel", wraplength=800, justify="left", text=hint).grid(
+                row=5, column=0, sticky="w", pady=(6, 0))
+        self._rb_fill(attr)
+
+    def _rb_list(self, attr):
+        return getattr(self, attr)
+
+    def _rb_fill(self, attr):
+        rb = self._righe.get(attr)
+        if not rb:
+            return
+        tv, righe = rb["tv"], self._rb_list(attr)
+        tv.delete(*tv.get_children())
+        for i, r in enumerate(righe):
+            tv.insert("", "end", iid=str(i), values=(
+                i + 1, r.get("nome", ""), r.get("assegnatario", ""), r.get("matricola", ""), r.get("seriale", "")))
+        rb["lbl"].configure(text="Totale: %d" % len(righe))
+
+    def _rb_utente(self, attr):
+        rb = self._righe[attr]
+        nome = rb["vars"]["assegnatario"].get().strip()
+        u = self.app.users_by_key.get(key_name(nome)) if nome else None
+        if u:
+            rb["vars"]["assegnatario"].set(u["nome"])
+            if not rb["vars"]["matricola"].get().strip():
+                rb["vars"]["matricola"].set(u["matricola"] or "")
+
+    def _rb_noto(self, attr, var):
+        rb = self._righe[attr]
+        dv = rb["noti"].get(var.get())
+        if not dv:
+            return
+        rb["vars"]["nome"].set(VB.nome_apparato(dv.get("tipologia", ""), dv.get("marca_modello", "")))
+        rb["vars"]["seriale"].set(dv.get("seriale", ""))
+        rb["vars"]["assegnatario"].set(dv.get("utente", ""))
+        self._rb_utente(attr)
+        var.set("")
+
+    def _rb_add(self, attr):
+        rb = self._righe[attr]
+        r = {k: v.get().strip() for k, v in rb["vars"].items()}
+        if not any(r.values()):
+            return
+        self._rb_list(attr).append(r)
+        for v in rb["vars"].values():
+            v.set("")
+        self._rb_fill(attr)
+
+    def _rb_del(self, attr):
+        rb = self._righe[attr]
+        for i in self._selected_indexes(rb["tv"]):
+            del self._rb_list(attr)[i]
+        self._rb_fill(attr)
+
+    def _rb_edit(self, attr):
+        rb = self._righe[attr]
+        idx = self._selected_indexes(rb["tv"])
+        if len(idx) != 1:
+            return
+        r = self._rb_list(attr).pop(idx[0])
+        for k, v in rb["vars"].items():
+            v.set(r.get(k, ""))
+        self._rb_fill(attr)
+
+    def _rb_flush(self):
+        """Se hai scritto una riga e non hai premuto «Aggiungi», la aggiungo io."""
+        for attr, rb in self._righe.items():
+            if any(v.get().strip() for v in rb["vars"].values()):
+                self._rb_add(attr)
+
     def _form_censimento(self):
         st = self.app.settings
         _, cb = self._hcombo("Oggetto *", "oggetto", "oggetto", 62,
@@ -10087,8 +10369,10 @@ class VerbaleDialog(ModalDialog):
                      base=self.app.users_cache,
                      hint="facoltativo: se lo lasci vuoto la frase sulla dismissione non compare")
         var, _ = self._combo("Titolo colonna codice", "col_codice", VB.COLONNE_CODICE, 20,
-                             default="IMEI")
+                             default="IMEI", hint="IMEI per i cellulari, Numero di serie per il resto")
         var.trace_add("write", lambda *_: self._fill_apparati())
+        self._entry("Dettaglio del totale", "totale_dettaglio", 50,
+                    hint="facoltativo, esempio: 6 Samsung Chromebook – 1 Galaxy Book")
         self._apparati_box()
 
     def _oggetto_picked(self, event=None):
@@ -10132,8 +10416,9 @@ class VerbaleDialog(ModalDialog):
         box.grid(row=self.row, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         self.row += 1
         box.columnconfigure(0, weight=1)
-        self.tv_app = self._tree(box, (("n", "N.", 44), ("marca", "Marca", 170),
-                                       ("modello", "Modello", 170), ("codice", "Codice", 280)), 7)
+        self.tv_app = self._tree(box, (("n", "N.", 44), ("marca", "Marca", 130),
+                                       ("modello", "Modello", 150), ("descrizione", "Descrizione", 170),
+                                       ("codice", "Codice", 230)), 7)
         self.tv_app.grid(row=0, column=0, sticky="ew")
         self.tv_app.bind("<Double-1>", lambda e: self._edit_apparato())
         self.tv_app.bind("<Delete>", lambda e: self._del_apparati())
@@ -10144,9 +10429,11 @@ class VerbaleDialog(ModalDialog):
         self.v_marca = tk.StringVar(value=last.get("marca", ""))
         self.v_modello = tk.StringVar(value=last.get("modello", ""))
         self.v_codice = tk.StringVar()
-        for label, var, width, campo in (("Marca", self.v_marca, 16, "ap_marca"),
-                                         ("Modello", self.v_modello, 16, "ap_modello"),
-                                         ("Codice", self.v_codice, 24, "")):
+        self.v_descr = tk.StringVar()
+        for label, var, width, campo in (("Marca", self.v_marca, 13, "ap_marca"),
+                                         ("Modello", self.v_modello, 13, "ap_modello"),
+                                         ("Descrizione", self.v_descr, 14, "ap_descrizione"),
+                                         ("Codice", self.v_codice, 20, "")):
             ttk.Label(add, text=label).pack(side="left", padx=(0, 4))
             if campo:
                 values = self._hist(campo)
@@ -10174,7 +10461,9 @@ class VerbaleDialog(ModalDialog):
         self.lbl_count.pack(side="right")
         ttk.Label(box, style="Hint.TLabel", wraplength=800, justify="left",
                   text="Marca e modello restano scritti: per i prossimi apparecchi basta il codice "
-                       "e Invio. Doppio clic su una riga per correggerla.").grid(
+                       "e Invio. La descrizione è facoltativa (esempio: Sala riunioni 1): se non c'è, la "
+                       "colonna non compare nel Word; senza marca resta una sola colonna «Marca/Modello». "
+                       "Doppio clic su una riga per correggerla.").grid(
             row=3, column=0, sticky="w", pady=(6, 0))
         self.lbl_warn = ttk.Label(box, foreground=RED, wraplength=800, justify="left")
         self.lbl_warn.grid(row=4, column=0, sticky="w", pady=(4, 0))
@@ -10186,7 +10475,8 @@ class VerbaleDialog(ModalDialog):
         self.tv_app.delete(*self.tv_app.get_children())
         for i, r in enumerate(self.apparati):
             self.tv_app.insert("", "end", iid=str(i), values=(
-                i + 1, r.get("marca", ""), r.get("modello", ""), r.get("codice", "")))
+                i + 1, r.get("marca", ""), r.get("modello", ""), r.get("descrizione", ""),
+                r.get("codice", "")))
         self.lbl_count.configure(text="Totale: %d" % len(self.apparati))
         col = self.v["col_codice"].get() or "IMEI"
         avvisi = VB.controlla_apparati(self.apparati, col)
@@ -10197,11 +10487,16 @@ class VerbaleDialog(ModalDialog):
     def _add_apparato(self):
         marca, modello = self.v_marca.get().strip(), self.v_modello.get().strip()
         codice = self.v_codice.get().strip()
+        descr = self.v_descr.get().strip()
         if not (marca or modello or codice):
             return
-        self.apparati.append({"marca": marca, "modello": modello, "codice": codice})
+        riga = {"marca": marca, "modello": modello, "codice": codice}
+        if descr:
+            riga["descrizione"] = descr
+        self.apparati.append(riga)
         self._marca_auto = marca                     # per il prossimo resta scritta questa
         self.v_codice.set("")
+        self.v_descr.set("")
         self._fill_apparati()
         self.e_codice.focus_set()
 
@@ -10221,6 +10516,7 @@ class VerbaleDialog(ModalDialog):
         self._marca_auto = ""
         self.v_marca.set(r.get("marca", ""))
         self.v_modello.set(r.get("modello", ""))
+        self.v_descr.set(r.get("descrizione", ""))
         self.v_codice.set(r.get("codice", ""))
         self._fill_apparati()
         self.e_codice.focus_set()
@@ -10395,6 +10691,7 @@ class VerbaleDialog(ModalDialog):
     # ----- creazione -----
     def _flush_pending(self):
         """Se hai scritto un apparecchio o un oggetto e non hai premuto «Aggiungi», lo aggiungo io."""
+        self._rb_flush()
         if self.tipo == "censimento" and self.v_codice.get().strip():
             self._add_apparato()
         if self.tipo == "assegnazione":
@@ -10415,6 +10712,10 @@ class VerbaleDialog(ModalDialog):
             d["apparati"] = [dict(r) for r in self.apparati]
         if self.tipo == "assegnazione":
             d["dotazione"] = [dict(r) for r in self.dotazione]
+        if self.tipo == "trasferimento":
+            d["altri_apparati"] = [dict(r) for r in self.altri_apparati]
+        if self.tipo == "restituzione":
+            d["apparati"] = [dict(r) for r in self.app_rest]
         return d
 
     def validate(self, d):
@@ -10454,6 +10755,20 @@ class VerbaleDialog(ModalDialog):
                 return ("Hai scelto «Allegata al verbale» ma non c'è nessuna copia della denuncia.\n"
                         "Aggiungi la foto, la scansione o il PDF, oppure scegli "
                         "«Da consegnare appena disponibile».")
+        if self.tipo == "custodia_dispositivo":
+            if not d["utente"]:
+                return "Scrivi l'utente assegnatario."
+            if not d["dispositivo"]:
+                return "Scrivi il dispositivo (esempio: Computer portatile DELL 15.5\")."
+            for k, nome in (("data_ricezione", "di ricezione"), ("data_config", "di configurazione"),
+                            ("data_visione", "di presa visione")):
+                if d.get(k):
+                    dd = parse_date(d[k])
+                    if not dd:
+                        return "La data %s non è valida.\nScrivila così: gg/mm/aaaa." % nome
+                    d[k] = fmt_date(dd)
+        if self.tipo == "restituzione" and not d["apparati"]:
+            return "Aggiungi almeno un dispositivo da restituire."
         if self.tipo == "censimento":
             if not d["oggetto"]:
                 return "Scrivi l'oggetto del verbale (esempio: Dispositivi Microsoft Lumia 950)."
@@ -11077,6 +11392,8 @@ if RG is not None and registri_ui is not None:
         RUI.update(backup_ui.install(sys.modules[__name__]))
     if scambio_ui is not None:
         RUI.update(scambio_ui.install(sys.modules[__name__]))
+    if avvisi_ui is not None and oggi_ui is not None:
+        RUI.update(avvisi_ui.install(sys.modules[__name__]))
 
 
 class App(tk.Tk):
@@ -11162,6 +11479,7 @@ class App(tk.Tk):
         self.after(7000, self.controlla_oggi_avvio)
         self.after(12000, self.controlla_backup_avvio)
         self.after(25000, self.controlla_scambio_avvio)
+        self.avvisi_avvio()
 
     # ---------------- promemoria di fine mese: «invia per email le presenze» ----------------
     def controlla_promemoria_presenze(self, oggi=None):
@@ -11385,6 +11703,8 @@ class App(tk.Tk):
             st.add_separator()
             st.add_command(label="Cerca tutto…  (Ctrl+K)", command=self.open_cerca)
             st.add_command(label="Da fare oggi…", command=self.open_oggi)
+            st.add_command(label="Avvisi e promemoria…", command=self.open_avvisi)
+            st.add_command(label="Livelli toner dalle stampanti…", command=self.open_livelli)
             st.add_command(label="Cartellini ed etichette delle stampanti (QR)…", command=self.open_cartellini)
             st.add_command(label="Foglio per chi mi sostituisce…", command=self.open_sostituto)
             st.add_command(label="Giro delle stampanti (dal telefono)…", command=self.open_giro)
@@ -11492,6 +11812,29 @@ class App(tk.Tk):
             messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file sostituto.py e sostituto_ui.py.")
             return None
         return RUI["SostitutoDialog"](self)
+
+    def avvisi_avvio(self):
+        """Fa partire il controllo degli avvisi (promemoria, toner, bolle, interventi fermi) mentre il programma è aperto."""
+        if RUI and "avvisi_avvio" in RUI:
+            return RUI["avvisi_avvio"](self)
+        return None
+
+    def avvisi_segna_visti(self, res, oggi):
+        if RUI and "avvisi_segna_visti" in RUI:
+            return RUI["avvisi_segna_visti"](self, res, oggi)
+        return None
+
+    def open_avvisi(self):
+        if not RUI or "AvvisiDialog" not in RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file degli avvisi (avvisi.py e avvisi_ui.py).")
+            return None
+        return RUI["AvvisiDialog"](self)
+
+    def open_livelli(self):
+        if not RUI or "LivelliDialog" not in RUI:
+            messagebox.showinfo(APP_NAME, "In questa copia del programma mancano i file dei livelli toner (snmp_toner.py e avvisi_ui.py).")
+            return None
+        return RUI["LivelliDialog"](self)
 
     def open_oggi(self):
         if not RUI or "OggiDialog" not in RUI:
@@ -15207,21 +15550,25 @@ class App(tk.Tk):
             return
         top = ttk.LabelFrame(v, text="Crea un nuovo verbale Word", padding=10)
         top.grid(row=0, column=0, sticky="ew")
+        riga_tipi = ttk.Frame(top)
+        riga_tipi.pack(fill="x")
         for tipo in VB.TIPI_ORDINE:
-            ttk.Button(top, text=VB.TIPI[tipo][0] + "…", style="Primary.TButton",
+            ttk.Button(riga_tipi, text=VB.TIPI[tipo][0] + "…", style="Primary.TButton",
                        command=lambda t=tipo: self.new_verbale(t)).pack(side="left", padx=(0, 8))
-        ttk.Button(top, text="Verbali in serie…", command=self.verbali_serie).pack(
-            side="left", padx=(16, 8))
+        top2 = ttk.Frame(top)
+        top2.pack(fill="x", pady=(8, 0))
+        ttk.Button(top2, text="Verbali in serie…", command=self.verbali_serie).pack(
+            side="left", padx=(0, 8))
         if VX is not None:
-            ttk.Button(top, text="Da un mio modello Word…", command=self.verbale_da_modello_word).pack(
+            ttk.Button(top2, text="Da un mio modello Word…", command=self.verbale_da_modello_word).pack(
                 side="left", padx=(0, 8))
-        mb = ttk.Menubutton(top, text="Modelli Word")
+        mb = ttk.Menubutton(top2, text="Modelli Word")
         menu = tk.Menu(mb, tearoff=0)
         menu.add_command(label="Apri la cartella dei modelli", command=self.open_templates_folder)
         menu.add_command(label="Ripristina i modelli originali…", command=self.restore_verbali_models)
         mb["menu"] = menu
         mb.pack(side="right")
-        ttk.Button(top, text="Dati per i verbali…", command=self.verbali_settings).pack(
+        ttk.Button(top2, text="Dati per i verbali…", command=self.verbali_settings).pack(
             side="right", padx=(0, 8))
 
         sf = ttk.Frame(v)
@@ -15367,6 +15714,9 @@ class App(tk.Tk):
             ini = {"utente": nome, "matricola": user["matricola"]}
         elif tipo == "smarrimento_furto":
             ini = {"utente": nome, "matricola": user["matricola"], "sede": user.get("sede") or ""}
+        elif tipo == "custodia_dispositivo":
+            ini = {"utente": nome, "matricola": user["matricola"],
+                   "contatti": " – ".join(x for x in (user["telefono"], user.get("email") or "") if x)}
         else:
             ini = {}
         self.new_verbale(tipo, ini)
@@ -15905,7 +16255,7 @@ class App(tk.Tk):
                    "seriale": r["seriale_pc"] or ""}
         elif tipo == "assegnazione":
             ini = {"utente": nome, "matricola": mat, "ticket": inc}
-        elif tipo == "smarrimento_furto":
+        elif tipo in ("smarrimento_furto", "custodia_dispositivo"):
             ini = {"utente": nome, "matricola": mat, "ticket": inc}
         else:
             ini = {"ticket": inc}

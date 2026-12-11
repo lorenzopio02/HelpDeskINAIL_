@@ -142,8 +142,9 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
 .dc p{margin:5px 0}.dc p.bd{font-weight:700}
 .dc .dk{margin:2px 0}.dc .dm div{margin:1px 0}.dc ul{margin:4px 0;padding-left:20px}
 .dc .dtb{width:100%;border-collapse:collapse;font-size:12.5px;margin:6px 0}
-.dc .dtb th{background:var(--navy);color:#fff;text-align:left;padding:4px 6px}
-.dc .dtb td{border-bottom:1px solid var(--border);padding:4px 6px;word-break:break-all}
+.dc .dtb th{background:var(--navy);color:#fff;text-align:left;padding:4px 5px;font-size:11px}
+.dc .dtb td{border-bottom:1px solid var(--border);padding:4px 5px;word-break:normal;overflow-wrap:anywhere;vertical-align:top}
+.dc .dtb .nw{white-space:nowrap}
 .sg{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
 .slot{flex:1 1 150px;border:1px dashed #9fb2c8;border-radius:10px;padding:8px;text-align:center;background:#fbfdff}
 .slot .sgl{font-size:12px;font-weight:700;color:var(--navy);margin-bottom:4px}
@@ -366,6 +367,8 @@ button.btn.sm,a.btn.sm{text-decoration:none;font-weight:700;border-radius:10px;p
    <button type="button" data-t="assegnazione">Assegnazione materiale<small>notebook, smartphone, SIM…</small></button>
    <button type="button" data-t="censimento">Censimento materiale<small>elenco IMEI, foto obbligatoria</small></button>
    <button type="button" data-t="smarrimento_furto">Smarrimento o furto<small>dichiarazione con denuncia allegata</small></button>
+   <button type="button" data-t="custodia_dispositivo">Configurazione e custodia<small>PC configurato, consegnato in custodia</small></button>
+   <button type="button" data-t="restituzione">Restituzione alla DCOD<small>lettera con elenco dei dispositivi</small></button>
   </div>
   <div class="row"><div><label for="vTipo">Mostra</label><select id="vTipo"></select></div><div><label for="vSearch">Cerca</label><input id="vSearch" type="search" placeholder="Nome, apparato…"></div></div>
   <div class="hint" id="vCount"></div>

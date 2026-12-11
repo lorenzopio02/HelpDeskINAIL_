@@ -99,10 +99,16 @@ def persona_di(tipo, d):
     """(nome, matricola) della persona di un verbale; ('', '') se il verbale non è di una persona (censimento)."""
     d = d or {}
     if tipo == "trasferimento":
-        return (d.get("assegnatario") or "").strip(), ""
+        if any(isinstance(r, dict) and any((v or "").strip() for v in r.values() if isinstance(v, str))
+               for r in d.get("altri_apparati") or []):
+            return "", ""                       # più apparati (di più persone): cartella col titolo
+        return (d.get("assegnatario") or "").strip(), (d.get("matricola") or "").strip()
     if tipo == "presa_in_carico":
         u = (d.get("utente") or "").strip()
         return re.sub(r"\s*\(.*?\)", "", u).strip(), matricola_da_utente(u)
+    if tipo == "custodia_dispositivo":
+        u = (d.get("utente") or "").strip()
+        return re.sub(r"\s*\(.*?\)", "", u).strip(), (d.get("matricola") or "").strip() or matricola_da_utente(u)
     if tipo in ("assegnazione", "smarrimento_furto"):
         return (d.get("utente") or "").strip(), (d.get("matricola") or "").strip()
     return "", ""
@@ -216,7 +222,10 @@ def cartella_verbale(base, titolo_tipo, tipo, d, matricola=""):
     nome, mat = persona_di(tipo, d)
     sub = nome_cartella_persona(nome, matricola or mat)
     if not sub:
-        sub = pulisci_nome(" - ".join(x for x in ((d or {}).get("oggetto"), (d or {}).get("data")) if x)) or "Senza nome"
+        import verbali as _VB
+        titolo = (d or {}).get("oggetto") or _VB.oggetto_automatico(tipo, d)
+        giorno = re.sub(r"[/.\s]+", "-", str((d or {}).get("data") or "").strip())
+        sub = pulisci_nome(" - ".join(x for x in (titolo, giorno) if x)) or "Senza nome"
     return os.path.join(base, pulisci_nome(titolo_tipo), sub)
 
 

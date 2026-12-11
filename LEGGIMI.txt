@@ -1,7 +1,7 @@
 HELP DESK INAIL - PC + app per iPhone
 =====================================
 
-NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RICERCHE)
+NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE, RICERCHE E AVVISI)
  - TUTTO IN UN'UNICA VERSIONE: PC e telefono hanno le stesse funzioni nuove e si scambiano tutto con il solito file.
    Nel PC c'e' il nuovo menu "Aiuto" (Come si usa / Novita'); nel telefono: Altro > "Aiuto: come si usa", con
    guide passo-passo e 4 brevi video fatti con le schermate vere del telefono.
@@ -10,6 +10,75 @@ NOVITA' DI QUESTA VERSIONE (VERSIONE 3: VERBALI, STAMPANTI, LISTE, PRESENZE E RI
    barra a destra, oppure il tasto Tab che porta in vista il campo scelto) e "Salva intervento" / "Svuota" stanno in
    una barra fissa in fondo, sempre visibili. Dopo "Svuota" o un salvataggio il modulo torna in cima. Sopra una
    tendina (Utente, Sede, Stato) la rotellina scorre il modulo e non cambia la voce scelta.
+ - NOVITA' (versione 56, PC + TELEFONO): AVVISI, PROMEMORIA E LIVELLO TONER LETTO DALLA STAMPANTE.
+   * AVVISI (PC): finestrella in basso a destra, mentre il programma e' aperto, e se vuoi anche notifica di Windows. Si avvisa di:
+     toner quasi finito, toner arrivato e non ancora montato, interventi aperti da troppi giorni, scorte finite, promemoria in scadenza.
+     Un avviso di toner/bolle/fermi/scorte compare UNA volta al giorno (se non cambia niente non si ripete); un promemoria compare
+     all'ora scelta. Strumenti > «Avvisi e promemoria…»: si accendono e spengono, si scelgono le soglie e c'e' «Prova l'avviso».
+     Le soglie di partenza (uguali su PC e telefono): toner al 20%, bolla arrivata da 5 giorni, intervento fermo da 3 giorni, toner
+     senza cambi registrati da 270 giorni; con 0 quell'avviso e' spento. Nessun avviso cambia qualcosa da solo.
+   * PROMEMORIA (PC + TELEFONO): nuova lista «Promemoria» (cosa, giorno, ora facoltativa, stato Da fare/Fatto). Quando arriva il momento
+     compare l'avviso con «Fatto», «Tra 15 minuti» (e «Tra 1 ora» sul PC) e «Chiudi». Senza ora compare al primo controllo del giorno.
+     Un promemoria passato e non fatto resta in «Da fare oggi» come «scaduto il…». La lista viaggia con lo scambio PC <-> telefono.
+   * DA FARE OGGI: nuovi gruppi «Promemoria», «Toner arrivati e non montati» (la riga apre la scheda della bolla), «Interventi fermi da
+     troppo tempo» (al posto di «Interventi aperti» quando hai scelto i giorni) e «Toner senza cambi registrati». Sul telefono c'e' in
+     fondo la scheda «🔔 Quando avvisarmi» con le stesse soglie (si salvano solo se sono numeri interi nei limiti).
+   * LIVELLI TONER LETTI (SOLO PC): Strumenti > «Livelli toner dalle stampanti…». Il programma chiede alla stampante, all'indirizzo IP
+     scritto nella sua scheda, quanto toner e' rimasto (SNMP, senza programmi in piu': e' scritto nel programma). Si legge a mano
+     («Leggi tutte adesso») oppure da solo ogni N ore mentre il programma e' aperto (di partenza SPENTO). Il livello letto vale 3 giorni e
+     passa avanti alla stima: in «Da fare oggi» compare «letto dalla stampante: 12%». Se la stampante non risponde, la riga dice perche'.
+   * NON HO POTUTO PROVARE (importante):
+     - la lettura SNMP con una stampante VERA: l'ho provata con pacchetti scritti a mano e con una stampante finta nel PC. Perche'
+       funzioni serve l'indirizzo IP nella scheda della stampante, l'SNMP acceso sulla stampante (di solito lo e' di serie, community
+       «public») e la porta UDP 161 non bloccata dalla rete. Se la tua rete la blocca, resta la stima di prima: non si rompe niente;
+     - la notifica di Windows: la parte che la mostra non l'ho potuta provare su un Windows vero (con «Non disturbare» acceso o con
+       PowerShell bloccato dai criteri puo' non comparire; la finestrella del programma compare lo stesso);
+     - gli avvisi compaiono SOLO finche' il programma (o l'app sul telefono) e' aperto: a programma chiuso non c'e' nessun avviso,
+       e sul telefono non ci sono notifiche push (a app chiusa l'iPhone non puo' avvisare);
+     - il telefono non legge le stampanti: usa la stima dai cambi; i livelli letti restano solo sul PC;
+     - le immagini dei moduli del PC sono DISEGNATE, non schermate vere; quelle del telefono sono schermate della prova automatica,
+       NON di un iPhone vero.
+   COSA E' CAMBIATO (file): PC = avvisi.py (NUOVO), avvisi_ui.py (NUOVO), snmp_toner.py (NUOVO), oggi.py, oggi_ui.py, registri.py,
+   registri_ui.py, helpdesk.py, .github/workflows/build.yml (aggiunti i tre file nuovi), LEGGIMI.txt. Telefono = cartella "docs"
+   (oggi.js, registri.js, aiuto.js, tema.css, sw.js; versione "helpdesk-v56"). PER AGGIORNARE: come la versione 49
+   (file su GitHub, Actions verde, nuovo .exe; sul telefono chiudi e riapri l'app due volte).
+ - NOVITA' (versione 55, PC + TELEFONO): QUATTRO VERBALI NUOVI O RIFATTI, SULLA BASE DEI TUOI WORD.
+   Ora i tipi di verbale sono sette. Nell'elenco dei verbali (PC e telefono) ci sono due pulsanti in piu': «Configurazione e custodia» e
+   «Restituzione alla DCOD». I modelli Word sono nuovi o aggiornati e NON contengono nomi veri: i nomi li scrive il programma.
+   * TRASFERIMENTO APPARATO (cambiato): la tabella ha le colonne APPARATO, ASSEGNATARIO, MATRICOLA, S/N. Nel modulo c'e' il campo
+     «Matricola» (si compila dalla scheda della persona) e il riquadro «Altri apparati nello stesso verbale»: per spedire piu' apparati
+     con UN SOLO verbale li aggiungi uno per uno (nome, assegnatario, matricola, S/N) e ognuno diventa una riga. «Apparato gia' noto»
+     compila la riga dai verbali e dalle schede precedenti. Se un'informazione manca per tutte le righe (esempio: nessuno ha una
+     matricola) quella colonna non compare. Se hai scritto una riga e non hai premuto «Aggiungi», la aggiunge il programma quando salvi.
+     Con piu' apparati la frase passa al plurale e il nome del file e la cartella usano un nome automatico (esempio: «Trasferimento Notebook Dell e altri 2»).
+   * CENSIMENTO MATERIALE (cambiato): ogni riga puo' avere una «Descrizione» facoltativa (esempio: Sala riunioni 1). Le colonne N.,
+     Marca/Modello (o solo Modello), Descrizione e codice compaiono solo se servono; il titolo della colonna del codice si sceglie (IMEI,
+     Numero di serie…); se manca un codice la tabella scrive «N/D». Nuovo campo «Dettaglio del totale» (esempio: «6 Samsung Chromebook
+     – 1 Galaxy Book»). La foto resta obbligatoria.
+   * CONFIGURAZIONE E CUSTODIA (NUOVO): il PC e' stato configurato ma l'utente non puo' ritirarlo e resta custodito nel CED/IT. Si scrivono
+     utente assegnatario (matricola e contatti si compilano dalla scheda), dispositivo, numero seriale (anche con la fotocamera) e tre date:
+     ricezione, configurazione e presa visione dell'utente; una data lasciata vuota resta una riga da scrivere a mano. Firme: tecnico
+     (obbligatoria) e utente (facoltativa: di solito firma quando ritira il PC, anche su carta).
+   * RESTITUZIONE ALLA DCOD (NUOVO): lettera con l'elenco dei dispositivi da restituire. Il destinatario (DCOD, via del Santuario Regina
+     degli Apostoli, Roma) e' gia' scritto e si puo' cambiare. Si scrivono che cosa restituisci (tablet, PC, Samsung Chromebook…), la
+     tabella dei dispositivi (nome, assegnatario e matricola facoltativi, S/N), la sede di appartenenza, la motivazione e, se serve, la
+     collega con cui hai concordato la spedizione. TRE TESTI PRONTI per la motivazione («Ferma in giacenza dopo il riordino del CED»,
+     «Mai utilizzata (progetto non realizzato)», «Dismessa, di un noleggio (nessun ritiro richiesto)»): si inseriscono con un tasto e si
+     possono correggere; il testo passa da solo al singolare o al plurale. Firma: tecnico di presidio.
+   * CARTELLE E NOMI: «Verbali Help Desk INAIL» > «Configurazione e custodia» > «Cognome Nome - matricola»; per la restituzione, che non
+     ha una persona, la sottocartella e' «Restituzione tablet - 09-12-2026» (oggetto e data). Anche le cartelle dei censimenti ora hanno
+     la data con i trattini. «Oggi» segnala la custodia e la restituzione finche' manca la firma del tecnico.
+   * MODELLI WORD: i modelli vecchi che NON hai mai modificato si aggiornano da soli al primo avvio. Un modello che hai modificato tu
+     NON viene toccato: se vuoi quello nuovo usa «Modelli Word» > «Ripristina i modelli originali» (il tuo viene salvato prima, con
+     «prima del ripristino» nel nome). Se il trasferimento o il censimento ti mostrano ancora la vecchia impaginazione, e' per questo.
+   * CORREZIONI: la tabella dell'anteprima sul telefono non spezza piu' matricola e numero di serie; il titolo «DCOD» resta in
+     maiuscolo nel nome del file.
+   * NON HO POTUTO PROVARE: i Word li ho controllati con lo strumento di verifica e disegnati con LibreOffice, NON con il tuo Word; il
+     telefono l'ho provato con una prova automatica (anche confrontando riga per riga il testo del telefono con quello del Word), NON su
+     un iPhone vero; il programma per Windows non l'ho potuto aprire qui: le immagini dei moduli del PC sono DISEGNATE, non schermate vere.
+   COSA E' CAMBIATO (file): PC = verbali.py, verbali_modelli.py, verbali_extra.py, helpdesk.py, oggi.py, LEGGIMI.txt. Telefono = cartella
+   "docs" (verbali.js, export.js, oggi.js, aiuto.js, index.html, sw.js; versione "helpdesk-v55"). PER AGGIORNARE: come la versione 49
+   (file su GitHub, Actions verde, nuovo .exe; sul telefono chiudi e riapri l'app due volte).
  - NOVITA' (versione 54, PC + TELEFONO): NUOVO VERBALE «SMARRIMENTO O FURTO» CON LA DENUNCIA ALLEGATA.
    Il pulsante «📵 Telefono perso o rubato» nella scheda della persona ora si chiama «📵 Smarrimento o furto…» e, oltre alla mail
    per chi gestisce le SIM, ha il nuovo pulsante «📝 Crea verbale». Si sceglie anche il DISPOSITIVO: «Cellulare con SIM» oppure

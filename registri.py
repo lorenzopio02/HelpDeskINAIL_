@@ -32,6 +32,7 @@ TIPI_VUOTI = ["Ritiro", "Già in ufficio (partenza)"]
 TIPI_ASSENZA = ["Ferie", "Permesso", "Malattia", "Visita medica", "Altro"]
 COPERTURE = ["Service Desk e risorsa sostitutiva", "Service Desk", "Risorsa sostitutiva", "Altra modalità"]
 STATI_ASSENZA = ["Da inviare", "Inviata", "Approvata", "Rifiutata"]
+STATI_PROMEMORIA = ["Da fare", "Fatto"]
 SOGLIA_VUOTI = 6                # toner vuoti in ufficio: da qui «Da fare oggi» ti avvisa
 GIORNI_SPEDIZIONE = 5           # giorni dopo i quali una spedizione non arrivata compare in «Da fare oggi»
 SOSTITUTO_TITOLO = "Istruzioni per chi mi sostituisce"      # la guida che il foglio per il sostituto stampa in fondo
@@ -55,6 +56,17 @@ def _c(k, l, t="t", **kw):
 
 
 SCHEMA = {
+    "promemoria": {
+        "titolo": "Promemoria", "una": "promemoria", "icona": "⏰",
+        "campi": [_c("testo", "Cosa devo ricordare", "a", r=1, max=400),
+                  _c("data", "Giorno", "d", r=1, default="oggi"),
+                  _c("ora", "Alle ore (facoltativa: senza ora vale tutta la giornata)", "o", ab="Ora"),
+                  _c("stato", "Stato", "s", opz=STATI_PROMEMORIA, default="Da fare", ab="Stato"),
+                  _c("note", "Note", "a")],
+        "titolo_voce": ["testo"], "sotto_voce": ["data", "ora"],
+        "colonne": ["data", "ora", "testo", "stato"],
+        "ordina": [("stato", "asc"), ("data", "asc"), ("ora", "asc")],
+        "filtri": ["stato"], "persone": False},
     "trasferta": {
         "titolo": "Trasferte e appuntamenti", "una": "voce", "icona": "🚗",
         "campi": [_c("tipo", "Tipo", "s", opz=["Trasferta", "Appuntamento"], default="Trasferta"),
@@ -317,7 +329,7 @@ SCHEMA = {
         "filtri": [], "persone": False},
 }
 
-COLL_ORDINE = ["assenza", "trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale", "ore", "messaggio", "guida",
+COLL_ORDINE = ["promemoria", "assenza", "trasferta", "banco", "checklist", "rubrica", "linea", "sala", "rete", "presa", "materiale", "ore", "messaggio", "guida",
               "errore", "vuoti", "spedizione", "accesso"]
 
 

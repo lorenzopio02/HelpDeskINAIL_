@@ -69,12 +69,13 @@
   async function semina() { if (seminato) return; seminato = true; try { await R.seminaMessaggi(); } catch (e) { seminato = false; } }
   async function hub() {
     await semina();
-    st = { v: "hub" }; F = null; torna = null;
+    const mio = (st = { v: "hub" }); F = null; torna = null;
     const cards = [];
     for (const c of R.COLL_ORDINE) {
       const righe = await R.lista(c);
       cards.push(`<button type="button" data-coll="${c}">${S[c].icona} ${esc(S[c].titolo)}<small>${esc(R.riepilogo(c, righe, c === "vuoti" ? { cambi: await cambiToner() } : undefined))}</small></button>`);
     }
+    if (st !== mio) return;      /* nel frattempo si è aperta una lista o uno strumento (es. dal «Da fare oggi»): l'elenco non deve coprirli */
     const tools = TOOLS.map(t => `<button type="button" data-tool="${t.id}">${t.icona} ${esc(t.titolo)}<small>${esc(t.sotto || "")}</small></button>`);
     body().innerHTML = `<h2>Altro</h2><div class="hint">Le liste e gli strumenti che non stanno nelle altre schede. Quello che scrivi qui parte verso il PC insieme al resto, da «Scambio».</div>
       <div class="vgrid" id="othGrid">${cards.join("")}</div>

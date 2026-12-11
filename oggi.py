@@ -3,12 +3,16 @@ Sono funzioni pure: ricevono i dati già pronti e restituiscono i gruppi di righ
 telefono sta in docs/oggi.js e un test (parity_oggi) controlla che diano lo stesso risultato.
 
 I gruppi, nell'ordine in cui compaiono (quelli vuoti non compaiono):
+  promemoria      i tuoi promemoria di oggi (o scaduti) non ancora segnati «Fatto»
   presenze        invia le presenze del mese (ultimo giorno lavorativo, o in ritardo fino al 10 del mese dopo)
+  fermi           interventi «Aperto» o «In attesa» da almeno N giorni (N si sceglie in «Avvisi e promemoria»)
   interventi      interventi «Aperto» o «In attesa», dal più vecchio
   verbali         verbali con una firma obbligatoria ancora mancante (ultimi 30 giorni)
   tecnico         interventi chiesti al tecnico Konica e non ancora eseguiti
-  toner           toner stimato al 20% o meno
+  toner           toner stimato (o letto dalla stampante) al 20% o meno
+  arrivati        toner arrivati con la bolla e non ancora montati da almeno N giorni
   scorte          scorta toner finita o in esaurimento
+  cambi           toner il cui ultimo cambio registrato è più vecchio di N giorni
   vuoti           da 6 toner vuoti in ufficio in su (da smaltire)
   spedizioni      spedizioni con un problema, o partite da 5 giorni e non ancora arrivate
   fuori_servizio  stampanti segnate «fuori servizio»"""
@@ -17,6 +21,8 @@ import math
 import re
 
 SOGLIA_TONER = 20          # come la barretta rossa delle stampanti
+GIORNI_ARRIVATI = 5        # toner arrivato e non montato: da qui compare
+OPZ_PREDEFINITE = {"soglia_toner": SOGLIA_TONER, "giorni_arrivati": GIORNI_ARRIVATI, "giorni_fermi": 0, "giorni_cambio": 0}
 GIORNI_VERBALI = 30        # i verbali più vecchi non si ripropongono ogni giorno
 SOGLIA_VUOTI = 6           # toner vuoti in ufficio: da qui compare l'avviso (come registri.SOGLIA_VUOTI)
 GIORNI_SPEDIZIONE = 5      # giorni dopo i quali una spedizione non arrivata compare (come registri.GIORNI_SPEDIZIONE)
@@ -32,10 +38,14 @@ TIPI_VERBALE = {
     "censimento": ("Censimento materiale", [("tecnico", "firma tecnico di presidio")]),
     "smarrimento_furto": ("Smarrimento o furto", [("utente", "firma del dichiarante"),
                                                   ("tecnico", "firma tecnico CED/IT")]),
+    "custodia_dispositivo": ("Configurazione e custodia", [("tecnico", "firma tecnico CED/IT")]),
+    "restituzione": ("Restituzione alla DCOD", [("tecnico", "firma tecnico di presidio")]),
 }
-GRUPPI = [("presenze", "Presenze del mese"), ("interventi", "Interventi aperti"),
+GRUPPI = [("promemoria", "Promemoria"), ("presenze", "Presenze del mese"), ("fermi", "Interventi fermi da troppo tempo"),
+          ("interventi", "Interventi aperti"),
           ("verbali", "Verbali da firmare"), ("tecnico", "Tecnico Konica da far venire"),
-          ("toner", "Toner quasi finito"), ("scorte", "Scorta toner"),
+          ("toner", "Toner quasi finito"), ("arrivati", "Toner arrivati e non ancora montati"), ("scorte", "Scorta toner"),
+          ("cambi", "Toner senza cambio da molto tempo"),
           ("vuoti", "Toner vuoti da smaltire"), ("spedizioni", "Spedizioni da controllare"),
           ("fuori_servizio", "Stampanti fuori servizio")]
 
@@ -79,6 +89,26 @@ def _r(x):
     return int(math.floor(x + 0.5))
 
 
+def ora_pulita(x):
+    """«9:5», «09:05», «9.05» -> «09:05»; qualsiasi altra cosa -> «» (senza ora vale tutta la giornata)."""
+    m = re.match(r"^\s*(\d{1,2})\s*[:.]\s*(\d{2})\s*$", _s(x), re.ASCII)
+    if not m:
+        return ""
+    h, mi = int(m.group(1)), int(m.group(2))
+    return "%02d:%02d" % (h, mi) if h <= 23 and mi <= 59 else ""
+
+
+def opzioni(opz):
+    """Le soglie scelte dall'utente: numeri interi da 0 in su; quello che non è valido torna al valore di partenza."""
+    out = dict(OPZ_PREDEFINITE)
+    if isinstance(opz, dict):
+        for k in out:
+            v = _num(opz.get(k))
+            if v is not None and v >= 0:
+                out[k] = int(v)
+    return out
+
+
 def da_giorni(n):
     if n <= 0:
         return "oggi"
@@ -91,10 +121,12 @@ def _chiave(r):
     return (_s(r.get("_ord")), _s(r.get("id")))
 
 
-def compila(dati, oggi):
-    """dati = {interventi, verbali, toner, scorte, tecnico, vuoti, spedizioni, fuori_servizio, presenze}; oggi = «aaaa-mm-gg».
+def compila(dati, oggi, opz=None):
+    """dati = {interventi, verbali, toner, scorte, tecnico, vuoti, spedizioni, fuori_servizio, presenze, promemoria, arrivati, cambi};
+    oggi = «aaaa-mm-gg»; opz = {soglia_toner, giorni_arrivati, giorni_fermi, giorni_cambio} (0 = quell'avviso è spento).
     -> {"oggi": …, "gruppi": [{"chiave", "titolo", "righe": [{"tipo", "id", "titolo", "sotto"}]}], "totale": n}"""
     dati = dati if isinstance(dati, dict) else {}
+    op = opzioni(opz)
     oggi_d = _data(oggi)
     if oggi_d is None:
         return {"oggi": "", "gruppi": [], "totale": 0}
@@ -104,6 +136,15 @@ def compila(dati, oggi):
         return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
     out = {k: [] for k, _ in GRUPPI}
+    # promemoria: [{id, testo, data, ora, stato}] — quelli di oggi o scaduti, non ancora «Fatto»
+    for p in lista("promemoria"):
+        d = _data(p.get("data"))
+        if d is None or d > oggi_d or _s(p.get("stato")).strip().lower() == "fatto":
+            continue
+        ora = ora_pulita(p.get("ora"))
+        quando = ("oggi alle %s" % ora) if d == oggi_d and ora else ("oggi" if d == oggi_d else "scaduto il %s%s" % (_it(d), (" alle " + ora) if ora else ""))
+        out["promemoria"].append({"_ord": d.isoformat() + (ora or "00:00"), "tipo": "promemoria", "id": _s(p.get("id")),
+                                  "titolo": una_riga(p.get("testo"), 70) or "Promemoria", "sotto": quando})
     # presenze: [{mese, anno, m, ritardo}]
     for p in lista("presenze"):
         m, a = _num(p.get("m")), _num(p.get("anno"))
@@ -126,7 +167,8 @@ def compila(dati, oggi):
             extra.append(una_riga(tk, 24))
         nome = una_riga(i.get("utente"), 40)
         rich = una_riga(i.get("richiesta"), 70)
-        out["interventi"].append({"_ord": d.isoformat() if d else "9999", "tipo": "intervento", "id": _s(i.get("id")),
+        fermo = op["giorni_fermi"] > 0 and d is not None and giorni >= op["giorni_fermi"]
+        out["fermi" if fermo else "interventi"].append({"_ord": d.isoformat() if d else "9999", "tipo": "intervento", "id": _s(i.get("id")),
                                   "titolo": " · ".join(x for x in (nome, rich) if x) or "Intervento senza testo",
                                   "sotto": " · ".join(x for x in extra if x)})
     # verbali con firme obbligatorie mancanti
@@ -159,14 +201,32 @@ def compila(dati, oggi):
                                "titolo": "%s · intervento del tecnico da eseguire" % (una_riga(t.get("stampante"), 50) or "Stampante"),
                                "sotto": " · ".join(sotto)})
     # toner stimato basso
+    bassi = set()
     for t in lista("toner"):
         pct = _num(t.get("pct"))
-        if pct is None or pct > SOGLIA_TONER:
+        if pct is None or pct > op["soglia_toner"]:
             continue
+        bassi.add((_s(t.get("id")), _s(t.get("colore")).lower()))
+        letto = t.get("letto") is True
         nome = una_riga(t.get("stampante"), 50) or "Stampante"
         out["toner"].append({"_ord": "%03d" % max(0, min(999, _r(pct))) + nome.lower() + _s(t.get("colore")), "tipo": "stampante",
                              "id": _s(t.get("id")), "titolo": ("%s · vaschetta" % nome) if _s(t.get("colore")).lower() == "vaschetta" else "%s · toner %s" % (nome, _s(t.get("colore")).lower()),
-                             "sotto": ("stimato circa %d%%" % _r(pct)) if _r(pct) > 0 else "stimato finito"})
+                             "sotto": (("letto dalla stampante: %d%%" % _r(pct)) if _r(pct) > 0 else "letto dalla stampante: finito (0%)") if letto
+                             else (("stimato circa %d%%" % _r(pct)) if _r(pct) > 0 else "stimato finito")})
+    # toner arrivati con la bolla e non ancora montati: [{id, colore, dove, modello, data_arrivo, stato}]
+    for b in lista("arrivati"):
+        d = _data(b.get("data_arrivo"))
+        if op["giorni_arrivati"] <= 0 or d is None or _s(b.get("stato")) != "da_montare":
+            continue
+        giorni = (oggi_d - d).days
+        if giorni < op["giorni_arrivati"]:
+            continue
+        col = _s(b.get("colore")).strip()
+        cosa = "Vaschetta di recupero" if col.lower() == "vaschetta" else ("Toner %s" % col.lower() if col else "Toner")
+        dove = una_riga(b.get("dove"), 50)
+        out["arrivati"].append({"_ord": d.isoformat() + _s(b.get("id")), "tipo": "bolla", "id": _s(b.get("id")),
+                                "titolo": " · ".join(x for x in (cosa, dove) if x),
+                                "sotto": "arrivato %s e non ancora montato (bolla del %s)" % (da_giorni(giorni), _it(d))})
     # scorte
     for r in lista("scorte"):
         q, sg = _num(r.get("quantita")), _num(r.get("soglia"))
@@ -180,6 +240,19 @@ def compila(dati, oggi):
                               "tipo": "scorta", "id": _s(r.get("modello")) + "|" + _s(r.get("colore")),
                               "titolo": "%s · scorta %s" % (una_riga(r.get("modello"), 40) or "Modello", _s(r.get("colore")).lower()),
                               "sotto": "finita" if finito else "in esaurimento, ne restano %d" % int(q)})
+    # toner senza cambio da molto tempo: [{id, stampante, colore, ultimo}] (solo se non sono già nell'elenco dei toner bassi)
+    for c in lista("cambi"):
+        d = _data(c.get("ultimo"))
+        if op["giorni_cambio"] <= 0 or d is None or (_s(c.get("id")), _s(c.get("colore")).lower()) in bassi:
+            continue
+        giorni = (oggi_d - d).days
+        if giorni < op["giorni_cambio"]:
+            continue
+        nome = una_riga(c.get("stampante"), 50) or "Stampante"
+        col = _s(c.get("colore")).lower()
+        out["cambi"].append({"_ord": d.isoformat() + nome.lower() + col, "tipo": "stampante", "id": _s(c.get("id")),
+                             "titolo": ("%s · vaschetta" % nome) if col == "vaschetta" else "%s · toner %s" % (nome, col),
+                             "sotto": "ultimo cambio il %s, %s: controlla il livello" % (_it(d), da_giorni(giorni))})
     # toner vuoti in ufficio: dati = [{toner, vaschette, ultimo_ritiro}]
     for v in lista("vuoti"):
         t, vs = _num(v.get("toner")), _num(v.get("vaschette"))
